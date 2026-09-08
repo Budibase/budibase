@@ -4276,6 +4276,32 @@ if (descriptions.length) {
       })
 
       describe("Formula JS protection", () => {
+        it("should evaluate ordinary formulas within the aggregate timeout", async () => {
+          const js = encodeJS(`return $("[text]").toUpperCase()`)
+          const table = await config.api.table.save(
+            saveTableRequest({
+              schema: {
+                text: {
+                  name: "text",
+                  type: FieldType.STRING,
+                },
+                formula: {
+                  name: "formula",
+                  type: FieldType.FORMULA,
+                  formula: js,
+                  formulaType: FormulaType.DYNAMIC,
+                },
+              },
+            })
+          )
+
+          await config.api.row.save(table._id!, { text: "ordinary" })
+          const { rows } = await config.api.row.search(table._id!)
+
+          expect(rows).toHaveLength(1)
+          expect(rows[0].formula).toBe("ORDINARY")
+        })
+
         it("should time out JS execution if a single cell takes too long", async () => {
           await withEnv({ JS_PER_INVOCATION_TIMEOUT_MS: 40 }, async () => {
             const js = encodeJS(
@@ -4314,7 +4340,7 @@ if (descriptions.length) {
           })
         })
 
-        it("should time out JS execution if a multiple cells take too long", async () => {
+        it("should apply an explicit aggregate timeout across formula cells", async () => {
           await withEnv(
             {
               JS_PER_INVOCATION_TIMEOUT_MS: 40,

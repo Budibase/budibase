@@ -2,6 +2,7 @@ import fs from "fs"
 import path from "path"
 import { IsolatedVM } from "../vm"
 import { iifeWrapper } from "@budibase/string-templates"
+import env from "../../environment"
 
 function runJSWithIsolatedVM(script: string, context: Record<string, any>) {
   const runner = new IsolatedVM()
@@ -11,6 +12,28 @@ function runJSWithIsolatedVM(script: string, context: Record<string, any>) {
 }
 
 describe("Test isolated vm directly", () => {
+  it("uses a default request timeout", () => {
+    expect(env.JS_PER_REQUEST_TIMEOUT_MS).toBe(10000)
+  })
+
+  it("uses an explicit request timeout", () => {
+    const original = process.env.JS_PER_REQUEST_TIME_LIMIT_MS
+    process.env.JS_PER_REQUEST_TIME_LIMIT_MS = "25000"
+
+    try {
+      jest.isolateModules(() => {
+        const configuredEnv = require("../../environment").default
+        expect(configuredEnv.JS_PER_REQUEST_TIMEOUT_MS).toBe(25000)
+      })
+    } finally {
+      if (original === undefined) {
+        delete process.env.JS_PER_REQUEST_TIME_LIMIT_MS
+      } else {
+        process.env.JS_PER_REQUEST_TIME_LIMIT_MS = original
+      }
+    }
+  })
+
   it("should handle a very large file", () => {
     const marked = fs.readFileSync(
       path.join(__dirname, "largeJSExample.txt"),
