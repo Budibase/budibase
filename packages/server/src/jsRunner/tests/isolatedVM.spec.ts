@@ -2,7 +2,6 @@ import fs from "fs"
 import path from "path"
 import { IsolatedVM } from "../vm"
 import { iifeWrapper } from "@budibase/string-templates"
-import env from "../../environment"
 
 function runJSWithIsolatedVM(script: string, context: Record<string, any>) {
   const runner = new IsolatedVM()
@@ -13,7 +12,21 @@ function runJSWithIsolatedVM(script: string, context: Record<string, any>) {
 
 describe("Test isolated vm directly", () => {
   it("uses a default request timeout", () => {
-    expect(env.JS_PER_REQUEST_TIMEOUT_MS).toBe(10000)
+    const original = process.env.JS_PER_REQUEST_TIME_LIMIT_MS
+    delete process.env.JS_PER_REQUEST_TIME_LIMIT_MS
+
+    try {
+      jest.isolateModules(() => {
+        const defaultEnv = require("../../environment").default
+        expect(defaultEnv.JS_PER_REQUEST_TIMEOUT_MS).toBe(10000)
+      })
+    } finally {
+      if (original === undefined) {
+        delete process.env.JS_PER_REQUEST_TIME_LIMIT_MS
+      } else {
+        process.env.JS_PER_REQUEST_TIME_LIMIT_MS = original
+      }
+    }
   })
 
   it("uses an explicit request timeout", () => {
