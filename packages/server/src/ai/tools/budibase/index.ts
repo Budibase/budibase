@@ -28,6 +28,7 @@ export const getBudibaseTools = (
         tableName: table.name || table._id!,
         tableSourceType: table.sourceType,
         tableSchema: table.schema,
+        primaryDisplay: table.primaryDisplay,
         sourceLabel: isExternal
           ? datasourceNamesById[table.sourceId] || "External"
           : "Budibase",
@@ -43,4 +44,3 @@ export const getBudibaseTools = (
 export default getBudibaseTools
 export { createTableTools } from "./tables"
 export { createKnowledgeFilesTool, createKnowledgeSearchTool }
-export { createEscalatePlaceholderTool, createEscalateTool } from "./escalate"

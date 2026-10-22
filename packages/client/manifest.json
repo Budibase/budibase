@@ -6024,17 +6024,19 @@
         "type": "dataSource/s3",
         "label": "S3 datasource",
         "key": "datasourceId",
-        "info": "This component can't be used with S3 datasources that use custom endpoints"
+        "supportsConditions": false
       },
       {
         "type": "text",
         "label": "Bucket",
-        "key": "bucket"
+        "key": "bucket",
+        "supportsConditions": false
       },
       {
         "type": "text",
         "label": "File name",
         "key": "key",
+        "supportsConditions": false,
         "nested": true
       },
       {
@@ -9126,10 +9128,29 @@
         "defaultValue": true
       },
       {
+        "type": "userGroups",
+        "label": "Groups",
+        "key": "userGroups",
+        "license": "business",
+        "placeholder": "All groups"
+      },
+      {
         "type": "boolean",
         "label": "Workspace users",
         "key": "workspaceUsersOnly",
         "defaultValue": false
+      },
+      {
+        "type": "role",
+        "label": "Workspace role",
+        "key": "workspaceRole",
+        "allowPublic": false,
+        "placeholder": "All roles",
+        "dependsOn": {
+          "setting": "workspaceUsersOnly",
+          "value": true
+        },
+        "resetOn": "workspaceUsersOnly"
       },
       {
         "type": "boolean",
@@ -9248,10 +9269,29 @@
         "defaultValue": true
       },
       {
+        "type": "userGroups",
+        "label": "Groups",
+        "key": "userGroups",
+        "license": "business",
+        "placeholder": "All groups"
+      },
+      {
         "type": "boolean",
         "label": "Workspace users",
         "key": "workspaceUsersOnly",
         "defaultValue": false
+      },
+      {
+        "type": "role",
+        "label": "Workspace role",
+        "key": "workspaceRole",
+        "allowPublic": false,
+        "placeholder": "All roles",
+        "dependsOn": {
+          "setting": "workspaceUsersOnly",
+          "value": true
+        },
+        "resetOn": "workspaceUsersOnly"
       },
       {
         "type": "boolean",
@@ -10141,6 +10181,12 @@
         "type": "boolean",
         "label": "Show day names",
         "key": "showDayNames",
+        "defaultValue": true
+      },
+      {
+        "type": "boolean",
+        "label": "Show weekend",
+        "key": "showWeekend",
         "defaultValue": true
       },
       {

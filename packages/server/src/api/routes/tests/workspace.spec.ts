@@ -19,6 +19,7 @@ import {
   DocumentType,
   Feature,
   PermissionLevel,
+  RowValue,
   Screen,
   SEPARATOR,
   Theme,
@@ -357,6 +358,29 @@ describe("/applications", () => {
 
         const tables = await config.api.table.fetch()
         expect(tables.length).toEqual(1)
+      })
+    })
+
+    it("ignores a client supplied file path when creating an app", async () => {
+      const response = await config.api.workspace.request
+        .post("/api/applications")
+        .set(await config.api.workspace.getHeaders())
+        .send({
+          name: generateAppName(),
+          file: {
+            path: path.resolve(__dirname, "data", "old-app.txt"),
+          },
+        })
+        .expect(200)
+
+      const newApp = response.body as Workspace
+      expect(events.app.fileImported).not.toHaveBeenCalled()
+
+      await config.withApp(newApp, async () => {
+        const definition = await config.api.workspace.getDefinition(
+          newApp.appId
+        )
+        expect(definition.screens).toHaveLength(0)
       })
     })
 
@@ -1663,6 +1687,49 @@ describe("/applications", () => {
 
       expect(prodRows).toHaveLength(1)
       expect(prodRows[0]._id).toEqual(devRow._id)
+    })
+
+    it("propagates row deletions and purges their tombstones after publish", async () => {
+      const table = await config.api.table.save(basicTable())
+      const row = await config.api.row.save(table._id!, { name: "Delete me" })
+      await config.publish()
+
+      await config.api.row.delete(table._id!, { _id: row._id! })
+      const devDb = db.getDB(config.getDevWorkspaceId())
+      const prodDb = db.getDB(config.getProdWorkspaceId())
+      const deletedRow = await devDb.allDocs<RowValue>({
+        keys: [row._id!],
+      })
+      const deletedRev = deletedRow.rows[0].value.rev
+      expect(deletedRow.rows[0].value.deleted).toBe(true)
+
+      await config.publish()
+
+      await config.withProdApp(async () => {
+        expect(await config.api.row.fetch(table._id!)).toHaveLength(0)
+      })
+
+      const [devRow, prodRow] = await Promise.all([
+        devDb.allDocs({ keys: [row._id!] }),
+        prodDb.allDocs({ keys: [row._id!] }),
+      ])
+      expect(devRow.rows[0]).toEqual(
+        expect.objectContaining({ error: "not_found" })
+      )
+      expect(prodRow.rows[0]).toEqual(
+        expect.objectContaining({ error: "not_found" })
+      )
+
+      const [devRevisionDiff, prodRevisionDiff] = await Promise.all([
+        db.getPouchDB(config.getDevWorkspaceId()).revsDiff({
+          [row._id!]: [deletedRev],
+        }),
+        db.getPouchDB(config.getProdWorkspaceId()).revsDiff({
+          [row._id!]: [deletedRev],
+        }),
+      ])
+      expect(devRevisionDiff[row._id!]?.missing).toContain(deletedRev)
+      expect(prodRevisionDiff[row._id!]?.missing).toContain(deletedRev)
     })
 
     // API to publish filtered resources currently disabled, skip test while not needed
