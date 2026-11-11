@@ -18,7 +18,7 @@ describe("Test isolated vm directly", () => {
     try {
       jest.isolateModules(() => {
         const defaultEnv = require("../../environment").default
-        expect(defaultEnv.JS_PER_REQUEST_TIMEOUT_MS).toBe(10000)
+        expect(defaultEnv.JS_PER_REQUEST_TIMEOUT_MS).toBe(60000)
       })
     } finally {
       if (original === undefined) {
