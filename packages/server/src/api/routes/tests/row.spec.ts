@@ -30,6 +30,7 @@ import {
   FormulaType,
   INTERNAL_TABLE_SOURCE_ID,
   JsonFieldSubType,
+  Operation,
   PermissionLevel,
   QuotaUsageType,
   RelationSchemaField,
@@ -57,6 +58,7 @@ import { setupDefaultCompletionsAIConfig } from "../../../tests/utilities/aiConf
 import { mockAISDKChatGPTResponse } from "../../../tests/utilities/mocks/ai/openai"
 import { isDate } from "../../../utilities"
 import { outputProcessing } from "../../../utilities/rowProcessor"
+import { ExternalRequest } from "../../controllers/row/ExternalRequest"
 
 const timestamp = new Date("2023-01-26T11:48:57.597Z").toISOString()
 tk.freeze(timestamp)
@@ -3581,6 +3583,113 @@ if (descriptions.length) {
             await config.api.row.save(table1._id!, {
               name: "foo",
               relation: [row1, row2],
+            })
+          })
+
+          it("does not evaluate template expressions in relationship IDs", async () => {
+            const related = await config.api.row.save(table2._id!, {
+              name: "target",
+            })
+
+            await config.api.row.save(
+              table1._id!,
+              {
+                name: "unsafe",
+                relation: [`{{ js "return ${related.table2_id_bar}" }}`],
+              },
+              { status: 400 }
+            )
+          })
+
+          it("extracts a literal text ID from an object-form relationship", async () => {
+            const textTarget: Table = {
+              ...table2,
+              primary: ["code"],
+              schema: {
+                code: { name: "code", type: FieldType.STRING },
+              },
+            }
+            const request = await ExternalRequest.for(
+              Operation.CREATE,
+              table1,
+              {
+                datasource: {
+                  ...datasource!,
+                  entities: {
+                    ...datasource!.entities,
+                    [table2.name]: textTarget,
+                  },
+                },
+              }
+            )
+
+            const result = request.inputProcessing(
+              { relation: [{ _id: "ACME-{{name}}" }] },
+              table1
+            )
+
+            expect(result.manyRelationships).toEqual([
+              expect.objectContaining({
+                relatedValues: { table2_id: "ACME-{{name}}" },
+              }),
+            ])
+          })
+
+          it("preserves literal text relationship IDs when patching another field", async () => {
+            const suffix = generator.guid().substring(0, 8)
+            const parentName = `parents_${suffix}`
+            const targetName = `targets_${suffix}`
+            const joinName = `links_${suffix}`
+            await client!.schema
+              .createTable(parentName, table => {
+                table.increments("id").primary()
+                table.string("name")
+              })
+              .createTable(targetName, table => {
+                table.string("code").primary()
+              })
+              .createTable(joinName, table => {
+                table.integer("parent_id")
+                table.string("target_code")
+                table.primary(["parent_id", "target_code"])
+              })
+
+            const { datasource: imported } =
+              await config.api.datasource.fetchSchema({
+                datasourceId: datasource!._id!,
+              })
+            const parent = imported.entities![parentName]
+            const target = imported.entities![targetName]
+            parent.schema.targets = {
+              name: "targets",
+              type: FieldType.LINK,
+              tableId: target._id!,
+              relationshipType: RelationshipType.MANY_TO_MANY,
+              fieldName: "code",
+              through: imported.entities![joinName]._id!,
+              throughFrom: "target_code",
+              throughTo: "parent_id",
+            }
+            await config.api.table.save(parent)
+
+            const related = await config.api.row.save(target._id!, {
+              code: "ACME-{{name}}",
+            })
+            const row = await config.api.row.save(parent._id!, {
+              name: "original",
+              targets: [related._id!],
+            })
+            await config.api.row.patch(parent._id!, {
+              _id: row._id!,
+              _rev: row._rev!,
+              tableId: parent._id!,
+              name: "updated",
+            })
+
+            const updated = await config.api.row.get(parent._id!, row._id!)
+            expect(updated).toMatchObject({
+              name: "updated",
+              targets: [{ _id: related._id }],
             })
           })
 
