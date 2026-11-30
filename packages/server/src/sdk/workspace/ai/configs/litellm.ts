@@ -521,38 +521,47 @@ async function regenerateWorkspaceKey() {
 
 export async function syncKeyVectorStores(additionalStoreIds: string[] = []) {
   const workspaceId = context.getOrThrowWorkspaceId()
-  const workspaceIds = new Set([
-    dbCore.getDevWorkspaceID(workspaceId),
-    dbCore.getProdWorkspaceID(workspaceId),
-  ])
-  const legacyStoreIds: string[] = []
-  const runtimeStoreIds: string[] = []
-  for (const id of workspaceIds) {
-    await context.doInWorkspaceContext(id, async () => {
-      const workspaceDb = context.getWorkspaceDB()
-      if (!(await workspaceDb.exists())) {
-        return
-      }
-      const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
-      legacyStoreIds.push(
-        ...knowledgeBases
-          .filter(kb => kb.type === KnowledgeBaseType.GEMINI)
-          .map(kb => kb.config.googleFileStoreId)
-          .filter((storeId): storeId is string => !!storeId)
-      )
-      const stores = await sdk.ai.knowledgeBase.listWorkspaceGeminiStores()
-      runtimeStoreIds.push(...stores.map(store => store.storeId))
-    })
-  }
-  const vectorStoreIds = Array.from(
-    new Set([...legacyStoreIds, ...runtimeStoreIds, ...additionalStoreIds])
-  ).sort()
-
   const { keyId } = await getKeySettings()
-  await updateKey({
-    keyId,
-    vectorStoreIds,
-  })
+  await locks.doWithLock(
+    {
+      name: LockName.LITELLM_KEY,
+      type: LockType.AUTO_EXTEND,
+      resource: dbCore.getProdWorkspaceID(workspaceId),
+    },
+    async () => {
+      const workspaceIds = new Set([
+        dbCore.getDevWorkspaceID(workspaceId),
+        dbCore.getProdWorkspaceID(workspaceId),
+      ])
+      const legacyStoreIds: string[] = []
+      const runtimeStoreIds: string[] = []
+      for (const id of workspaceIds) {
+        await context.doInWorkspaceContext(id, async () => {
+          const workspaceDb = context.getWorkspaceDB()
+          if (!(await workspaceDb.exists())) {
+            return
+          }
+          const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
+          legacyStoreIds.push(
+            ...knowledgeBases
+              .filter(kb => kb.type === KnowledgeBaseType.GEMINI)
+              .map(kb => kb.config.googleFileStoreId)
+              .filter((storeId): storeId is string => !!storeId)
+          )
+          const stores = await sdk.ai.knowledgeBase.listWorkspaceGeminiStores()
+          runtimeStoreIds.push(...stores.map(store => store.storeId))
+        })
+      }
+      const vectorStoreIds = Array.from(
+        new Set([...legacyStoreIds, ...runtimeStoreIds, ...additionalStoreIds])
+      ).sort()
+
+      await updateKey({
+        keyId,
+        vectorStoreIds,
+      })
+    }
+  )
 }
 
 export async function syncKeyModels() {

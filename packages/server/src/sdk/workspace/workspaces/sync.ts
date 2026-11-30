@@ -193,12 +193,19 @@ export async function syncWorkspace(
       }
       await replication.replicate(replOpts)
       if (!opts?.automationOnly) {
-        await context.doInWorkspaceContext(workspaceId, async () => {
-          const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
-          await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
-            knowledgeBases,
+        try {
+          await context.doInWorkspaceContext(workspaceId, async () => {
+            const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
+            await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
+              knowledgeBases,
+            })
           })
-        })
+        } catch (error) {
+          console.log("Failed to rebuild workspace Gemini stores after sync", {
+            workspaceId,
+            error,
+          })
+        }
       }
     } catch (err) {
       error = err

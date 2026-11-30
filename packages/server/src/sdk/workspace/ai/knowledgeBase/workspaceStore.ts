@@ -111,6 +111,21 @@ export const listWorkspaceGeminiStores = async () => {
   )
 }
 
+const rememberReplacedStoreForPublish = async (
+  store: WorkspaceGeminiStore
+): Promise<void> => {
+  const db = context.getWorkspaceDB()
+  const pending = await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)
+  if (
+    !pending ||
+    pending.previousStores.some(previous => previous.storeId === store.storeId)
+  ) {
+    return
+  }
+  pending.previousStores.push(store)
+  await db.put(pending)
+}
+
 export const beginWorkspaceGeminiPublish = async (): Promise<void> => {
   const db = context.getWorkspaceDB()
   if (await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)) {
@@ -164,24 +179,39 @@ export const invalidateWorkspaceGeminiPublishStore = async (
 export const invalidateActiveWorkspaceGeminiStore = async (
   knowledgeBaseId: string
 ): Promise<void> => {
-  await invalidateWorkspaceGeminiPublishStore(knowledgeBaseId)
-  const db = context.getWorkspaceDB()
-  const existing = await db.tryGet<WorkspaceGeminiStore>(
-    storeRecordId(knowledgeBaseId)
+  const workspaceId = context.getOrThrowWorkspaceId()
+  await locks.doWithLock(
+    {
+      name: LockName.GEMINI_KNOWLEDGE_STORE_BUILD,
+      type: LockType.AUTO_EXTEND,
+      resource: dbCore.getProdWorkspaceID(workspaceId),
+    },
+    async () => {
+      await invalidateWorkspaceGeminiPublishStore(knowledgeBaseId)
+      const db = context.getWorkspaceDB()
+      const existing = await db.tryGet<WorkspaceGeminiStore>(
+        storeRecordId(knowledgeBaseId)
+      )
+      if (!existing) {
+        return
+      }
+      await db.remove(existing)
+      await syncKeyVectorStores().catch(error => {
+        console.error("Failed to refresh workspace Gemini store permissions", {
+          storeId: existing.storeId,
+          error,
+        })
+      })
+      await deleteGeminiVectorStore(existing.storeId, {
+        allowNotFound: false,
+      }).catch(error => {
+        console.error("Failed to delete reset workspace Gemini store", {
+          storeId: existing.storeId,
+          error,
+        })
+      })
+    }
   )
-  if (!existing) {
-    return
-  }
-  await db.remove(existing)
-  await syncKeyVectorStores()
-  await deleteGeminiVectorStore(existing.storeId, {
-    allowNotFound: false,
-  }).catch(error => {
-    console.error("Failed to delete reset workspace Gemini store", {
-      storeId: existing.storeId,
-      error,
-    })
-  })
 }
 
 export const ensureWorkspaceGeminiStore = async (
@@ -221,8 +251,17 @@ export const ensureWorkspaceGeminiStore = async (
       const existing = await db.tryGet<WorkspaceGeminiStore>(id)
       if (!files.length) {
         if (existing) {
+          await rememberReplacedStoreForPublish(existing)
           await db.remove(existing)
-          await syncKeyVectorStores()
+          await syncKeyVectorStores().catch(error => {
+            console.error(
+              "Failed to refresh workspace Gemini store permissions",
+              {
+                storeId: existing.storeId,
+                error,
+              }
+            )
+          })
           if (!pending) {
             await deleteGeminiVectorStore(existing.storeId, {
               allowNotFound: false,
@@ -241,6 +280,10 @@ export const ensureWorkspaceGeminiStore = async (
           await markProcessingFilesReady(files)
         }
         return existing
+      }
+
+      if (existing) {
+        await rememberReplacedStoreForPublish(existing)
       }
 
       const storeId = await createGeminiFileStore(
