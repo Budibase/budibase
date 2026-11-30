@@ -298,8 +298,10 @@ describe("rag files", () => {
         source: undefined,
       }
       mockKnowledgeBaseListFiles.mockResolvedValue([sharePointFile, manualFile])
-      const agent = {
+      const agent: Agent = {
         _id: "agent_1",
+        name: "Agent",
+        aiconfig: "config_1",
         operations: [
           {
             id: "operation_1",
@@ -307,9 +309,10 @@ describe("rag files", () => {
             live: true,
             knowledgeBases: [],
             knowledgeSources: [],
+            allowKnowledgeSourceDownload: false,
           },
         ],
-      } as Agent
+      }
 
       await removeDisconnectedSharePointFiles({
         agents: [agent],
