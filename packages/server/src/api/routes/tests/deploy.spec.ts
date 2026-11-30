@@ -1169,6 +1169,7 @@ describe("/api/deploy", () => {
             appId: config.getDevWorkspaceId(),
             status: DeploymentStatus.PENDING,
             updatedAt: Date.now() - 60 * 60 * 1000,
+            fileUploadProgress: { completed: 2, total: 4 },
           },
         })
 
@@ -1180,6 +1181,7 @@ describe("/api/deploy", () => {
             err: "Timed out",
           })
         )
+        expect(res[0].fileUploadProgress).toBeUndefined()
       })
     })
   })

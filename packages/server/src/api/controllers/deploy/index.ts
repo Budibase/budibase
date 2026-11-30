@@ -93,6 +93,7 @@ function checkAllDeployments(deployments: DeploymentDoc): {
     ) {
       deployment.status = DeploymentStatus.FAILURE
       deployment.err = "Timed out"
+      delete deployment.fileUploadProgress
       updated = true
     }
   }

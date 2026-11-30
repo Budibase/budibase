@@ -105,6 +105,7 @@ class DeploymentStore extends DerivedBudiStore<
     }
     let progressPoll: ReturnType<typeof setInterval> | undefined
     let polling = false
+    let progressPollActive = true
     try {
       this.update(state => ({
         ...state,
@@ -112,7 +113,7 @@ class DeploymentStore extends DerivedBudiStore<
         fileUploadProgress: undefined,
       }))
       progressPoll = setInterval(async () => {
-        if (polling) {
+        if (!progressPollActive || polling) {
           return
         }
         polling = true
@@ -121,9 +122,20 @@ class DeploymentStore extends DerivedBudiStore<
           const pending = deployments.find(
             deployment => deployment.status === DeploymentStatus.PENDING
           )
+          if (!progressPollActive) {
+            return
+          }
+          const progress = pending?.fileUploadProgress
+          const currentProgress = get(this.store.store).fileUploadProgress
+          if (
+            progress?.completed === currentProgress?.completed &&
+            progress?.total === currentProgress?.total
+          ) {
+            return
+          }
           this.update(state => ({
             ...state,
-            fileUploadProgress: pending?.fileUploadProgress,
+            fileUploadProgress: progress,
           }))
         } catch (_error) {
           // The publish request remains the source of success or failure.
@@ -132,6 +144,9 @@ class DeploymentStore extends DerivedBudiStore<
         }
       }, 1000)
       await API.publishAppChanges(get(workspaceStore).appId, opts)
+      progressPollActive = false
+      clearInterval(progressPoll)
+      progressPoll = undefined
       await this.completePublish()
       this.update(state => ({
         ...state,
@@ -150,6 +165,7 @@ class DeploymentStore extends DerivedBudiStore<
       }
       return false
     } finally {
+      progressPollActive = false
       if (progressPoll) {
         clearInterval(progressPoll)
       }
