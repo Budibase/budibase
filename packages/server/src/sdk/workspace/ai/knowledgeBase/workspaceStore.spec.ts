@@ -63,6 +63,7 @@ import {
 
 describe("workspace Gemini store", () => {
   const documents = new Map<string, Map<string, any>>()
+  let failStoreWrite = false
   const knowledgeBase = {
     _id: "kb_1",
     name: "Knowledge",
@@ -80,6 +81,7 @@ describe("workspace Gemini store", () => {
   beforeEach(() => {
     jest.resetAllMocks()
     documents.clear()
+    failStoreWrite = false
     mockCreateStore
       .mockResolvedValueOnce("dev-store")
       .mockResolvedValueOnce("prod-store")
@@ -118,6 +120,9 @@ describe("workspace Gemini store", () => {
             .map(doc => ({ doc })),
         }),
         put: async (doc: any) => {
+          if (failStoreWrite && doc._id === "geminiknowledgestore_kb_1") {
+            throw new Error("store write failed")
+          }
           docs!.set(doc._id, doc)
           return { rev: "2-test" }
         },
@@ -351,6 +356,33 @@ describe("workspace Gemini store", () => {
 
     expect(processingFile.status).toBe(KnowledgeBaseFileStatus.PROCESSING)
     expect(mockUpdateFile).not.toHaveBeenCalled()
+  })
+
+  it("restores PROCESSING files when the replacement store write fails", async () => {
+    mockGetWorkspaceId.mockReturnValue("app_1")
+    mockListFiles.mockResolvedValue([readyFile])
+    const previous = await ensureWorkspaceGeminiStore(knowledgeBase)
+    await beginWorkspaceGeminiPublish()
+    const processingFile = {
+      ...readyFile,
+      _id: "file_2",
+      objectStoreKey: "objects/processing.md",
+      status: KnowledgeBaseFileStatus.PROCESSING,
+    }
+    mockListFiles.mockResolvedValue([readyFile, processingFile])
+    failStoreWrite = true
+
+    await expect(
+      reconcileWorkspaceGeminiStores({
+        knowledgeBases: [knowledgeBase],
+        includeProcessingFiles: true,
+      })
+    ).rejects.toThrow("store write failed")
+
+    expect(processingFile.status).toBe(KnowledgeBaseFileStatus.PROCESSING)
+    expect((await ensureWorkspaceGeminiStore(knowledgeBase))?.storeId).toBe(
+      previous?.storeId
+    )
   })
 
   it("blocks the previous snapshot when its file is explicitly deleted", async () => {

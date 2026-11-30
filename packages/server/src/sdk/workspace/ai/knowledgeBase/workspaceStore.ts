@@ -326,10 +326,43 @@ export const ensureWorkspaceGeminiStore = async (
             "Knowledge files changed while rebuilding Gemini store"
           )
         }
-        if (options.includeProcessing) {
-          await markProcessingFilesReady(currentFiles)
+        const promotedFiles: Array<{
+          original: KnowledgeBaseFile
+          updated: KnowledgeBaseFile
+        }> = []
+        let rev: string
+        try {
+          if (options.includeProcessing) {
+            for (const file of currentFiles) {
+              if (file.status !== KnowledgeBaseFileStatus.PROCESSING) {
+                continue
+              }
+              const original = { ...file }
+              const updated = await updateKnowledgeBaseFile({
+                ...file,
+                status: KnowledgeBaseFileStatus.READY,
+                processedAt: new Date().toISOString(),
+                errorMessage: undefined,
+              })
+              promotedFiles.push({ original, updated })
+            }
+          }
+          const result = await db.put(candidate)
+          rev = result.rev
+        } catch (error) {
+          for (const { original, updated } of promotedFiles) {
+            await updateKnowledgeBaseFile({
+              ...original,
+              _rev: updated._rev,
+            }).catch(rollbackError => {
+              console.error("Failed to restore knowledge file status", {
+                fileId: original._id,
+                rollbackError,
+              })
+            })
+          }
+          throw error
         }
-        const { rev } = await db.put(candidate)
         candidate._rev = rev
         await syncKeyVectorStores().catch(error => {
           console.error(
