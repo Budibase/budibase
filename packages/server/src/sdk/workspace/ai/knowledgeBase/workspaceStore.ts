@@ -17,7 +17,7 @@ import {
 import { ObjectStoreBuckets } from "../../../../constants"
 import { syncKeyVectorStores } from "../configs/litellm"
 import { prepareTabularKnowledgeFileForRagIngestion } from "../rag/processors/tabularText"
-import { listKnowledgeBaseFiles } from "./files"
+import { listKnowledgeBaseFiles, updateKnowledgeBaseFile } from "./files"
 import {
   createGeminiFileStore,
   deleteGeminiVectorStore,
@@ -45,15 +45,37 @@ const publishRecordId = `${DocumentType.GEMINI_KNOWLEDGE_PUBLISH}_active`
 const storeRecordId = (knowledgeBaseId: string) =>
   `${DocumentType.GEMINI_KNOWLEDGE_STORE}_${knowledgeBaseId}`
 
-const readyFilesForStore = (files: KnowledgeBaseFile[]) =>
+const filesForStore = ({
+  files,
+  includeProcessing,
+}: {
+  files: KnowledgeBaseFile[]
+  includeProcessing: boolean
+}) =>
   files
     .filter(
       file =>
         file._id &&
         file.objectStoreKey &&
-        file.status === KnowledgeBaseFileStatus.READY
+        (file.status === KnowledgeBaseFileStatus.READY ||
+          (includeProcessing &&
+            file.status === KnowledgeBaseFileStatus.PROCESSING))
     )
     .sort((a, b) => a._id!.localeCompare(b._id!))
+
+const markProcessingFilesReady = async (files: KnowledgeBaseFile[]) => {
+  for (const file of files) {
+    if (file.status !== KnowledgeBaseFileStatus.PROCESSING) {
+      continue
+    }
+    await updateKnowledgeBaseFile({
+      ...file,
+      status: KnowledgeBaseFileStatus.READY,
+      processedAt: new Date().toISOString(),
+      errorMessage: undefined,
+    })
+  }
+}
 
 const matchesReadyFiles = (
   store: WorkspaceGeminiStore,
@@ -164,7 +186,10 @@ export const invalidateActiveWorkspaceGeminiStore = async (
 
 export const ensureWorkspaceGeminiStore = async (
   knowledgeBase: GeminiKnowledgeBase,
-  options: { force?: boolean } = {}
+  options: {
+    force?: boolean
+    includeProcessing?: boolean
+  } = {}
 ): Promise<WorkspaceGeminiStore | undefined> => {
   const knowledgeBaseId = knowledgeBase._id
   if (!knowledgeBaseId) {
@@ -188,9 +213,10 @@ export const ensureWorkspaceGeminiStore = async (
           store => store._id === storeRecordId(knowledgeBaseId)
         )
       }
-      const files = readyFilesForStore(
-        await listKnowledgeBaseFiles(knowledgeBaseId)
-      )
+      const files = filesForStore({
+        files: await listKnowledgeBaseFiles(knowledgeBaseId),
+        includeProcessing: !!options.includeProcessing,
+      })
       const id = storeRecordId(knowledgeBaseId)
       const existing = await db.tryGet<WorkspaceGeminiStore>(id)
       if (!files.length) {
@@ -211,6 +237,9 @@ export const ensureWorkspaceGeminiStore = async (
         return undefined
       }
       if (existing && matchesReadyFiles(existing, files)) {
+        if (options.includeProcessing) {
+          await markProcessingFilesReady(files)
+        }
         return existing
       }
 
@@ -239,9 +268,10 @@ export const ensureWorkspaceGeminiStore = async (
           })
         }
 
-        const currentFiles = readyFilesForStore(
-          await listKnowledgeBaseFiles(knowledgeBaseId)
-        )
+        const currentFiles = filesForStore({
+          files: await listKnowledgeBaseFiles(knowledgeBaseId),
+          includeProcessing: !!options.includeProcessing,
+        })
         const candidate: WorkspaceGeminiStore = {
           _id: id,
           _rev: existing?._rev,
@@ -252,6 +282,9 @@ export const ensureWorkspaceGeminiStore = async (
           throw new Error(
             "Knowledge files changed while rebuilding Gemini store"
           )
+        }
+        if (options.includeProcessing) {
+          await markProcessingFilesReady(currentFiles)
         }
         const { rev } = await db.put(candidate)
         candidate._rev = rev
@@ -297,9 +330,13 @@ export const ensureWorkspaceGeminiStore = async (
   return result
 }
 
-export const reconcileWorkspaceGeminiStores = async (
+export const reconcileWorkspaceGeminiStores = async ({
+  knowledgeBases,
+  includeProcessingFiles = false,
+}: {
   knowledgeBases: KnowledgeBase[]
-): Promise<void> => {
+  includeProcessingFiles?: boolean
+}): Promise<void> => {
   const existingStores = await listWorkspaceGeminiStores()
   if (!existingStores.length && !knowledgeBases.length) {
     return
@@ -330,7 +367,10 @@ export const reconcileWorkspaceGeminiStores = async (
     })
   }
   for (const knowledgeBase of knowledgeBases) {
-    await ensureWorkspaceGeminiStore(knowledgeBase, { force: true })
+    await ensureWorkspaceGeminiStore(knowledgeBase, {
+      force: true,
+      includeProcessing: includeProcessingFiles,
+    })
   }
   if (removedStore) {
     await syncKeyVectorStores()

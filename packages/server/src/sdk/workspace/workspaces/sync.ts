@@ -195,9 +195,9 @@ export async function syncWorkspace(
       if (!opts?.automationOnly) {
         await context.doInWorkspaceContext(workspaceId, async () => {
           const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
-          await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores(
-            knowledgeBases
-          )
+          await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
+            knowledgeBases,
+          })
         })
       }
     } catch (err) {

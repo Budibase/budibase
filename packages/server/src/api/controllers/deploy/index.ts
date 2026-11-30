@@ -508,9 +508,10 @@ export const publishWorkspaceInternal = async (
 
         await context.doInWorkspaceContext(prodId, async () => {
           const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
-          await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores(
-            knowledgeBases
-          )
+          await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
+            knowledgeBases,
+            includeProcessingFiles: true,
+          })
           await sdk.ai.knowledgeBase.completeWorkspaceGeminiPublish()
         })
 
