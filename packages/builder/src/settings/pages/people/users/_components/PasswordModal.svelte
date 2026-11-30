@@ -98,8 +98,8 @@
   }
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <ModalContent
   size="L"
   {title}
@@ -131,7 +131,7 @@
       Take note of these passwords or download the CSV file.
     </Body>
 
-    <div class="container" on:click={downloadCsvFile}>
+    <div class="container" onclick={downloadCsvFile}>
       <div class="inner">
         <Icon name="download" />
 
