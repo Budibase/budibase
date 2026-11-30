@@ -64,7 +64,6 @@ export const publishWorkspaceKnowledge = async (): Promise<void> => {
   })
   await reconcileWorkspaceGeminiStores({
     knowledgeBases,
-    includeProcessingFiles: true,
   })
   for (const agent of agents) {
     if (!agent._id) {

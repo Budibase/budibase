@@ -1,3 +1,4 @@
+jest.mock("./ragQueue", () => ({ enqueueWorkspaceGeminiSync: async () => {} }))
 const mockDoWithLock = jest.fn()
 const mockAgentsGetOrThrow = jest.fn()
 const mockAgentsUpdate = jest.fn()
@@ -69,7 +70,8 @@ jest.mock("./sources/knowledgeSourceSyncQueue", () => ({
 }))
 
 jest.mock("../knowledgeBase/workspaceStore", () => ({
-  ensureWorkspaceGeminiStore: (...args: any[]) =>
+  syncWorkspaceGeminiStore: jest.fn(),
+  findWorkspaceGeminiStore: (...args: any[]) =>
     mockEnsureWorkspaceGeminiStore(...args),
 }))
 
@@ -100,7 +102,6 @@ import { GeminiRagProcessor } from "./processors/gemini"
 import {
   deleteKnowledgeBaseFileChunks,
   deleteFileForAgent,
-  ingestKnowledgeBaseFile,
   cleanupKnowledgeForOperation,
   retrieveContextForOperation,
 } from "./files"
@@ -127,73 +128,6 @@ describe("rag files", () => {
     mockDoWithLock.mockImplementation(async (_opts: unknown, fn: any) => ({
       result: await fn(),
     }))
-  })
-
-  describe("ingestKnowledgeBaseFile", () => {
-    it("delegates ingestion to the Gemini processor", async () => {
-      const knowledgeBase: KnowledgeBase = {
-        _id: "kb_123",
-        name: "Knowledge Base",
-        type: KnowledgeBaseType.GEMINI,
-        config: {
-          googleFileStoreId: "file-store-1",
-        },
-      }
-
-      const knowledgeBaseFile: KnowledgeBaseFile = {
-        _id: "file_123",
-        knowledgeBaseId: "kb_123",
-        filename: "test.txt",
-        objectStoreKey: "key",
-        ragSourceId: "rag_source_123",
-        status: KnowledgeBaseFileStatus.PROCESSING,
-        uploadedBy: "user_123",
-      }
-
-      const fileBuffer = Buffer.from("hello world")
-
-      await ingestKnowledgeBaseFile(
-        knowledgeBase,
-        knowledgeBaseFile,
-        fileBuffer
-      )
-
-      expect(GeminiRagProcessor).toHaveBeenCalledTimes(1)
-      expect(GeminiRagProcessor).toHaveBeenCalledWith(knowledgeBase)
-      expect(mockProcessorIngest).toHaveBeenCalledTimes(1)
-      expect(mockProcessorIngest).toHaveBeenCalledWith(
-        knowledgeBaseFile,
-        fileBuffer
-      )
-    })
-
-    it("throws when knowledge base id is missing", async () => {
-      const knowledgeBase = {
-        name: "Knowledge Base",
-        type: KnowledgeBaseType.GEMINI,
-        config: {
-          googleFileStoreId: "file-store-1",
-        },
-      } as KnowledgeBase
-
-      const knowledgeBaseFile: KnowledgeBaseFile = {
-        _id: "file_123",
-        knowledgeBaseId: "kb_123",
-        filename: "test.txt",
-        objectStoreKey: "key",
-        ragSourceId: "rag_source_123",
-        status: KnowledgeBaseFileStatus.PROCESSING,
-        uploadedBy: "user_123",
-      }
-
-      await expect(
-        ingestKnowledgeBaseFile(
-          knowledgeBase,
-          knowledgeBaseFile,
-          Buffer.from("x")
-        )
-      ).rejects.toThrow("Knowledge base id not set")
-    })
   })
 
   describe("deleteKnowledgeBaseFileChunks", () => {
@@ -450,6 +384,16 @@ describe("rag files", () => {
 
     it.each([
       ["new file", []],
+      [
+        "removed file",
+        [
+          {
+            fileId: "removed_file",
+            objectStoreKey: "objects/removed.md",
+            sourceId: "removed-source",
+          },
+        ],
+      ],
       [
         "replaced file",
         [
@@ -716,21 +660,16 @@ describe("rag files", () => {
         objectStoreKey: "objects/dev.md",
       }
       mockKnowledgeBaseFind.mockResolvedValue(defaultKnowledgeBase)
-      mockKnowledgeBaseListFiles
-        .mockResolvedValueOnce([baseFile, devFile])
-        .mockResolvedValueOnce([baseFile])
-        .mockResolvedValueOnce([baseFile, devFile])
-        .mockResolvedValueOnce([baseFile])
-      mockEnsureWorkspaceGeminiStore
-        .mockResolvedValueOnce({
+      const stores = [
+        {
           storeId: "dev-store",
           files: [baseFile, devFile].map(file => ({
             fileId: file._id,
             objectStoreKey: file.objectStoreKey,
             sourceId: file._id,
           })),
-        })
-        .mockResolvedValueOnce({
+        },
+        {
           storeId: "prod-old-store",
           files: [
             {
@@ -739,16 +678,16 @@ describe("rag files", () => {
               sourceId: baseFile._id,
             },
           ],
-        })
-        .mockResolvedValueOnce({
+        },
+        {
           storeId: "prod-new-store",
           files: [baseFile, devFile].map(file => ({
             fileId: file._id,
             objectStoreKey: file.objectStoreKey,
             sourceId: file._id,
           })),
-        })
-        .mockResolvedValueOnce({
+        },
+        {
           storeId: "dev-rebuilt-store",
           files: [
             {
@@ -757,7 +696,8 @@ describe("rag files", () => {
               sourceId: baseFile._id,
             },
           ],
-        })
+        },
+      ]
       const answersByStore = new Map([
         ["dev-store", "Dev answer"],
         ["prod-old-store", "Prod old answer"],
@@ -772,6 +712,11 @@ describe("rag files", () => {
 
       const answers = []
       for (let index = 0; index < 4; index++) {
+        mockEnsureWorkspaceGeminiStore.mockResolvedValue(stores[index])
+        const files = index % 2 === 0 ? [baseFile, devFile] : [baseFile]
+        mockKnowledgeBaseListFiles
+          .mockResolvedValueOnce(files)
+          .mockResolvedValueOnce(files)
         const result = await retrieveContextForOperation(
           defaultAgent,
           "operation_1",

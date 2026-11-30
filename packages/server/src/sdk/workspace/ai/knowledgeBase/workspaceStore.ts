@@ -1,6 +1,7 @@
 import {
   context,
   db as dbCore,
+  events,
   locks,
   objectStore,
 } from "@budibase/backend-core"
@@ -9,12 +10,16 @@ import {
   Document,
   GeminiKnowledgeBase,
   KnowledgeBase,
-  KnowledgeBaseFile,
   KnowledgeBaseFileStatus,
   LockName,
   LockType,
 } from "@budibase/types"
 import { ObjectStoreBuckets } from "../../../../constants"
+import {
+  GeminiRateLimitError,
+  throwIfGeminiIngestionCoolingDown,
+} from "../rag/geminiRateLimit"
+import { enqueueWorkspaceGeminiSync } from "../rag/ragQueue"
 import { syncKeyVectorStores } from "../configs/litellm"
 import { prepareTabularKnowledgeFileForRagIngestion } from "../rag/processors/tabularText"
 import { listKnowledgeBaseFiles, updateKnowledgeBaseFile } from "./files"
@@ -22,6 +27,9 @@ import {
   createGeminiFileStore,
   deleteGeminiVectorStore,
   ingestGeminiFile,
+  GeminiIndexingFailedError,
+  resolveGeminiDocument,
+  deleteWorkspaceGeminiDocument,
 } from "./geminiFileStore"
 
 interface IndexedFile {
@@ -33,53 +41,16 @@ interface IndexedFile {
 export interface WorkspaceGeminiStore extends Document {
   storeId: string
   files: IndexedFile[]
+  upload?: { fileId: string; objectStoreKey: string; operation?: string }
 }
 
 const storeRecordId = (knowledgeBaseId: string) =>
   `${DocumentType.GEMINI_KNOWLEDGE_STORE}_${knowledgeBaseId}`
 
-const filesForStore = ({
-  files,
-  includeProcessing,
-}: {
-  files: KnowledgeBaseFile[]
-  includeProcessing: boolean
-}) =>
-  files
-    .filter(
-      file =>
-        file._id &&
-        file.objectStoreKey &&
-        (file.status === KnowledgeBaseFileStatus.READY ||
-          (includeProcessing &&
-            file.status === KnowledgeBaseFileStatus.PROCESSING))
-    )
-    .sort((a, b) => a._id!.localeCompare(b._id!))
-
-const markProcessingFilesReady = async (files: KnowledgeBaseFile[]) => {
-  for (const file of files) {
-    if (file.status !== KnowledgeBaseFileStatus.PROCESSING) {
-      continue
-    }
-    await updateKnowledgeBaseFile({
-      ...file,
-      status: KnowledgeBaseFileStatus.READY,
-      processedAt: new Date().toISOString(),
-      errorMessage: undefined,
-    })
-  }
-}
-
-const matchesReadyFiles = (
-  store: WorkspaceGeminiStore,
-  files: KnowledgeBaseFile[]
-) =>
-  store.files.length === files.length &&
-  files.every(
-    (file, index) =>
-      store.files[index].fileId === file._id &&
-      store.files[index].objectStoreKey === file.objectStoreKey
-  )
+export const findWorkspaceGeminiStore = (knowledgeBaseId: string) =>
+  context
+    .getWorkspaceDB()
+    .tryGet<WorkspaceGeminiStore>(storeRecordId(knowledgeBaseId))
 
 const loadFile = async (objectStoreKey: string): Promise<Buffer> => {
   const { stream } = await objectStore.getReadStream(
@@ -141,18 +112,19 @@ export const invalidateActiveWorkspaceGeminiStore = async (
   )
 }
 
-export const ensureWorkspaceGeminiStore = async (
-  knowledgeBase: GeminiKnowledgeBase,
-  options: {
-    includeProcessing?: boolean
-  } = {}
-): Promise<WorkspaceGeminiStore | undefined> => {
+export const syncWorkspaceGeminiStore = async ({
+  knowledgeBase,
+  targetFileId,
+}: {
+  knowledgeBase: GeminiKnowledgeBase
+  targetFileId?: string
+}): Promise<void> => {
   const knowledgeBaseId = knowledgeBase._id
   if (!knowledgeBaseId) {
     throw new Error("Knowledge base id not set")
   }
   const workspaceId = context.getOrThrowWorkspaceId()
-  const { result } = await locks.doWithLock(
+  await locks.doWithLock(
     {
       name: LockName.GEMINI_KNOWLEDGE_STORE_BUILD,
       type: LockType.AUTO_EXTEND,
@@ -160,204 +132,150 @@ export const ensureWorkspaceGeminiStore = async (
     },
     async () => {
       const db = context.getWorkspaceDB()
-      const files = filesForStore({
-        files: await listKnowledgeBaseFiles(knowledgeBaseId),
-        includeProcessing: !!options.includeProcessing,
-      })
       const id = storeRecordId(knowledgeBaseId)
-      const existing = await db.tryGet<WorkspaceGeminiStore>(id)
-      if (!files.length) {
-        if (existing) {
-          await db.remove(existing)
-          await syncKeyVectorStores().catch(error => {
-            console.error(
-              "Failed to refresh workspace Gemini store permissions",
-              {
-                storeId: existing.storeId,
-                error,
-              }
-            )
-          })
-          await deleteGeminiVectorStore(existing.storeId, {
-            allowNotFound: false,
-          }).catch(error => {
-            console.error("Failed to delete empty workspace Gemini store", {
-              storeId: existing.storeId,
-              error,
-            })
-          })
-        }
-        return undefined
-      }
-      if (existing && matchesReadyFiles(existing, files)) {
-        if (options.includeProcessing) {
-          await markProcessingFilesReady(files)
-        }
-        return existing
+      const files = (await listKnowledgeBaseFiles(knowledgeBaseId)).filter(
+        file =>
+          file._id &&
+          file.objectStoreKey &&
+          file.status !== KnowledgeBaseFileStatus.FAILED
+      )
+      let store = await findWorkspaceGeminiStore(knowledgeBaseId)
+      if (!store && !files.length) {
+        return
       }
 
-      const storeId = await createGeminiFileStore(
-        `${knowledgeBase.name} (${workspaceId})`
+      const save = async (record: WorkspaceGeminiStore) => {
+        const { rev } = await db.put(record)
+        return { ...record, _rev: rev }
+      }
+
+      // An interrupted upload without an operation ID may have reached Gemini.
+      // Replace that store because its contents can no longer be accounted for.
+      if (!store || (store.upload && !store.upload.operation)) {
+        const previous = store
+        const storeId = await createGeminiFileStore(
+          `${knowledgeBase.name} (${workspaceId})`
+        )
+        store = await save({
+          _id: id,
+          _rev: previous?._rev,
+          storeId,
+          files: [],
+        })
+        if (previous) {
+          await deleteGeminiVectorStore(previous.storeId)
+        }
+      }
+      await syncKeyVectorStores()
+
+      const completeUpload = async (record: WorkspaceGeminiStore) => {
+        const upload = record.upload
+        if (!upload?.operation) {
+          return record
+        }
+        const { fileId, objectStoreKey, operation } = upload
+        const sourceId = await resolveGeminiDocument(operation).catch(
+          async error => {
+            if (error instanceof GeminiIndexingFailedError) {
+              await save({ ...record, upload: { fileId, objectStoreKey } })
+            }
+            throw error
+          }
+        )
+        if (!sourceId) {
+          throw new Error("Gemini is still indexing the document")
+        }
+        return save({
+          ...record,
+          upload: undefined,
+          files: [...record.files, { fileId, objectStoreKey, sourceId }],
+        })
+      }
+      store = await completeUpload(store)
+
+      const desired = new Map(
+        files.map(file => [file._id, file.objectStoreKey])
       )
-      try {
-        await syncKeyVectorStores([storeId])
-        const indexedFiles: IndexedFile[] = []
-        for (const file of files) {
+      for (const indexed of store.files) {
+        if (desired.get(indexed.fileId) === indexed.objectStoreKey) {
+          continue
+        }
+        const document = await resolveGeminiDocument(indexed.sourceId)
+        if (!document) {
+          throw new Error("Gemini is still indexing an obsolete document")
+        }
+        await deleteWorkspaceGeminiDocument({
+          storeId: store.storeId,
+          document,
+        })
+        store = await save({
+          ...store,
+          files: store.files.filter(file => file.fileId !== indexed.fileId),
+        })
+      }
+
+      const uploads = targetFileId
+        ? files.filter(file => file._id === targetFileId)
+        : files
+      for (const file of uploads) {
+        const fileId = file._id!
+        if (!store.files.some(indexed => indexed.fileId === fileId)) {
+          const objectStoreKey = file.objectStoreKey
           const prepared = prepareTabularKnowledgeFileForRagIngestion({
             filename: file.filename,
             mimetype: file.mimetype,
-            buffer: await loadFile(file.objectStoreKey),
+            buffer: await loadFile(objectStoreKey),
           })
-          const ingested = await ingestGeminiFile({
-            vectorStoreId: storeId,
-            filename: prepared.filename,
-            mimetype: prepared.mimetype,
-            buffer: prepared.buffer,
-          })
-          indexedFiles.push({
-            fileId: file._id!,
-            objectStoreKey: file.objectStoreKey,
-            sourceId: ingested.fileId,
-          })
-        }
-
-        const currentFiles = filesForStore({
-          files: await listKnowledgeBaseFiles(knowledgeBaseId),
-          includeProcessing: !!options.includeProcessing,
-        })
-        const candidate: WorkspaceGeminiStore = {
-          _id: id,
-          _rev: existing?._rev,
-          storeId,
-          files: indexedFiles,
-        }
-        if (!matchesReadyFiles(candidate, currentFiles)) {
-          throw new Error(
-            "Knowledge files changed while rebuilding Gemini store"
-          )
-        }
-        const promotedFiles: Array<{
-          original: KnowledgeBaseFile
-          updated: KnowledgeBaseFile
-        }> = []
-        let rev: string
-        try {
-          if (options.includeProcessing) {
-            for (const file of currentFiles) {
-              if (file.status !== KnowledgeBaseFileStatus.PROCESSING) {
-                continue
-              }
-              const original = { ...file }
-              const updated = await updateKnowledgeBaseFile({
-                ...file,
-                status: KnowledgeBaseFileStatus.READY,
-                processedAt: new Date().toISOString(),
-                errorMessage: undefined,
-              })
-              promotedFiles.push({ original, updated })
+          await throwIfGeminiIngestionCoolingDown()
+          store = await save({ ...store, upload: { fileId, objectStoreKey } })
+          const { fileId: operation } = await ingestGeminiFile({
+            vectorStoreId: store.storeId,
+            ...prepared,
+          }).catch(async error => {
+            if (error instanceof GeminiRateLimitError) {
+              store = await save({ ...store!, upload: undefined })
             }
-          }
-          const result = await db.put(candidate)
-          rev = result.rev
-        } catch (error) {
-          for (const { original, updated } of promotedFiles) {
-            await updateKnowledgeBaseFile({
-              ...original,
-              _rev: updated._rev,
-            }).catch(rollbackError => {
-              console.error("Failed to restore knowledge file status", {
-                fileId: original._id,
-                rollbackError,
-              })
-            })
-          }
-          throw error
+            throw error
+          })
+          store = await save({
+            ...store,
+            upload: { fileId, objectStoreKey, operation },
+          })
+          store = await completeUpload(store)
         }
-        candidate._rev = rev
-        await syncKeyVectorStores().catch(error => {
-          console.error(
-            "Failed to refresh workspace Gemini store permissions",
-            {
-              storeId,
-              error,
-            }
-          )
-        })
-        if (existing) {
-          await deleteGeminiVectorStore(existing.storeId, {
-            allowNotFound: false,
-          }).catch(error => {
-            console.error("Failed to delete previous workspace Gemini store", {
-              storeId: existing.storeId,
-              error,
-            })
+        if (file.status === KnowledgeBaseFileStatus.PROCESSING) {
+          await updateKnowledgeBaseFile({
+            ...file,
+            status: KnowledgeBaseFileStatus.READY,
+            processedAt: new Date().toISOString(),
+            errorMessage: undefined,
+          })
+          events.ai.ragFileProcessed({
+            knowledgeBaseId,
+            fileId,
+            sourceType: file.source?.type,
+            processor: knowledgeBase.type,
           })
         }
-        return candidate
-      } catch (error) {
-        await syncKeyVectorStores().catch(permissionError => {
-          console.error("Failed to remove incomplete Gemini store permission", {
-            storeId,
-            permissionError,
-          })
-        })
-        await deleteGeminiVectorStore(storeId, {
-          allowNotFound: false,
-        }).catch(cleanupError => {
-          console.error("Failed to delete incomplete workspace Gemini store", {
-            storeId,
-            cleanupError,
-          })
-        })
-        throw error
       }
     }
   )
-  return result
 }
 
 export const reconcileWorkspaceGeminiStores = async ({
   knowledgeBases,
-  includeProcessingFiles = false,
 }: {
   knowledgeBases: KnowledgeBase[]
-  includeProcessingFiles?: boolean
 }): Promise<void> => {
-  const existingStores = await listWorkspaceGeminiStores()
-  if (!existingStores.length && !knowledgeBases.length) {
-    return
-  }
-  const activeIds = new Set(
-    knowledgeBases.map(knowledgeBase => knowledgeBase._id)
+  const ids = new Set(
+    knowledgeBases.flatMap(base => (base._id ? [base._id] : []))
   )
-  let removedStore = false
-  for (const store of existingStores) {
-    if (!store._id) {
-      continue
+  for (const store of await listWorkspaceGeminiStores()) {
+    if (store._id) {
+      ids.add(store._id.slice(`${DocumentType.GEMINI_KNOWLEDGE_STORE}_`.length))
     }
-    const knowledgeBaseId = store._id.slice(
-      `${DocumentType.GEMINI_KNOWLEDGE_STORE}_`.length
-    )
-    if (activeIds.has(knowledgeBaseId)) {
-      continue
-    }
-    await context.getWorkspaceDB().remove(store)
-    removedStore = true
-    await deleteGeminiVectorStore(store.storeId, {
-      allowNotFound: false,
-    }).catch(error => {
-      console.error("Failed to delete removed knowledge base Gemini store", {
-        storeId: store.storeId,
-        error,
-      })
-    })
   }
-  for (const knowledgeBase of knowledgeBases) {
-    await ensureWorkspaceGeminiStore(knowledgeBase, {
-      includeProcessing: includeProcessingFiles,
-    })
-  }
-  if (removedStore) {
-    await syncKeyVectorStores()
+  for (const id of ids) {
+    await enqueueWorkspaceGeminiSync({ knowledgeBaseId: id })
   }
 }

@@ -1,17 +1,14 @@
-import type { Job } from "bull"
 import {
-  context,
-  HTTPError,
-  objectStore,
-  queue,
-  utils,
-} from "@budibase/backend-core"
+  invalidateActiveWorkspaceGeminiStore,
+  syncWorkspaceGeminiStore,
+} from "../knowledgeBase/workspaceStore"
+import type { Job } from "bull"
+import { context, HTTPError, queue, utils } from "@budibase/backend-core"
 import {
   KnowledgeBase,
   KnowledgeBaseFile,
   KnowledgeBaseFileStatus,
 } from "@budibase/types"
-import { ObjectStoreBuckets } from "../../../../constants"
 import { ingestKnowledgeBaseFile } from "./files"
 import { knowledgeBase } from ".."
 import {
@@ -31,6 +28,7 @@ export interface RagIngestionJob {
   workspaceId: string
   knowledgeBaseId: string
   fileId: string
+  syncStore?: boolean
   objectStoreKey?: string
   rateLimitDeferrals?: number
   rateLimitResponses?: number
@@ -97,6 +95,15 @@ export function init(concurrency = DEFAULT_CONCURRENCY) {
         attempts: job.opts.attempts,
       })
       await context.doInWorkspaceContext(workspaceId, async () => {
+        if (job.data.syncStore) {
+          const config = await knowledgeBase.find(knowledgeBaseId)
+          if (config) {
+            await syncWorkspaceGeminiStore({ knowledgeBase: config })
+          } else {
+            await invalidateActiveWorkspaceGeminiStore(knowledgeBaseId)
+          }
+          return
+        }
         let knowledgeBaseConfig: KnowledgeBase | undefined
         let knowledgeBaseFile: KnowledgeBaseFile | undefined
 
@@ -154,14 +161,8 @@ export function init(concurrency = DEFAULT_CONCURRENCY) {
         let ingestionStarted = false
         try {
           await throwIfGeminiIngestionCoolingDown()
-          const buffer = await loadFileBuffer(knowledgeBaseFile.objectStoreKey)
-          await throwIfGeminiIngestionCoolingDown()
           ingestionStarted = true
-          await ingestKnowledgeBaseFile(
-            knowledgeBaseConfig,
-            knowledgeBaseFile,
-            buffer
-          )
+          await ingestKnowledgeBaseFile(knowledgeBaseConfig, knowledgeBaseFile)
           console.log("Completed RAG ingestion queue job", {
             workspaceId,
             knowledgeBaseId,
@@ -228,6 +229,26 @@ export function init(concurrency = DEFAULT_CONCURRENCY) {
   }
 }
 
+export const enqueueWorkspaceGeminiSync = async ({
+  knowledgeBaseId,
+  initialize = false,
+}: {
+  knowledgeBaseId: string
+  initialize?: boolean
+}) => {
+  init()
+  const workspaceId = context.getOrThrowWorkspaceId()
+  await getQueue().add(
+    { workspaceId, knowledgeBaseId, fileId: "", syncStore: true },
+    initialize
+      ? {
+          jobId: `initialize-${workspaceId}-${knowledgeBaseId}`,
+          removeOnFail: true,
+        }
+      : undefined
+  )
+}
+
 export async function enqueueRagFileIngestion(job: RagIngestionJob) {
   init()
   console.log("Enqueueing RAG ingestion job", {
@@ -250,19 +271,6 @@ export async function removeRagFileIngestionJob(fileId: string): Promise<void> {
   }
   const settled = await getQueue().getBullQueue().getJob(fileId)
   await settled?.remove()
-}
-
-const loadFileBuffer = async (objectKey: string): Promise<Buffer> => {
-  const { stream } = await objectStore.getReadStream(
-    ObjectStoreBuckets.APPS,
-    objectKey
-  )
-
-  const chunks: Uint8Array[] = []
-  for await (const chunk of stream) {
-    chunks.push(new Uint8Array(chunk))
-  }
-  return Buffer.concat(chunks)
 }
 
 const handleProcessingError = async ({

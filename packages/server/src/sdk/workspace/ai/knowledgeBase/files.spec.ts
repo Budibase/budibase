@@ -1,3 +1,4 @@
+jest.mock("../rag/ragQueue", () => ({ enqueueWorkspaceGeminiSync: jest.fn() }))
 import { KnowledgeBaseFileStatus, KnowledgeBaseType } from "@budibase/types"
 import { ObjectStoreBuckets } from "../../../../constants"
 

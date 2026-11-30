@@ -19,6 +19,7 @@ import {
   ToDocCreateMetadata,
   WithRequired,
 } from "@budibase/types"
+import { enqueueWorkspaceGeminiSync } from "../rag/ragQueue"
 import { ObjectStoreBuckets } from "../../../../constants"
 
 interface CreateKnowledgeBaseFileOptions {
@@ -166,4 +167,5 @@ export const removeKnowledgeBaseFile = async (
       })
     }
   )
+  await enqueueWorkspaceGeminiSync({ knowledgeBaseId: file.knowledgeBaseId })
 }

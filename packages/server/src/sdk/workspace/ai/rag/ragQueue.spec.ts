@@ -1,3 +1,7 @@
+jest.mock("../knowledgeBase/workspaceStore", () => ({
+  invalidateActiveWorkspaceGeminiStore: jest.fn(),
+  syncWorkspaceGeminiStore: jest.fn(),
+}))
 import Bull, { type Job } from "bull"
 import { randomUUID } from "crypto"
 import { Readable } from "stream"
@@ -308,28 +312,6 @@ describe("RAG ingestion retries", () => {
       attempts: 6,
       backoff: { type: "fixed", delay: 1_200_500 },
     })
-    expect(file.status).toBe(KnowledgeBaseFileStatus.PROCESSING)
-  })
-
-  it("rechecks the cooldown after loading the file", async () => {
-    const now = Date.now()
-    jest.spyOn(Date, "now").mockReturnValue(now)
-    const job = makeJob({ rateLimitResponses: 3 })
-    jest
-      .mocked(rateLimit.throwIfGeminiIngestionCoolingDown)
-      .mockResolvedValueOnce()
-      .mockRejectedValueOnce(
-        new rateLimit.GeminiRateLimitError({ retryAt: now + 60_000 })
-      )
-
-    await expect(processJob(job)).rejects.toBeInstanceOf(
-      rateLimit.GeminiRateLimitError
-    )
-
-    expect(mockIngest).not.toHaveBeenCalled()
-    expect(rateLimit.extendGeminiIngestionCooldown).not.toHaveBeenCalled()
-    expect(job.data.rateLimitResponses).toBe(3)
-    expect(job.opts.backoff).toEqual({ type: "fixed", delay: 60_500 })
     expect(file.status).toBe(KnowledgeBaseFileStatus.PROCESSING)
   })
 
