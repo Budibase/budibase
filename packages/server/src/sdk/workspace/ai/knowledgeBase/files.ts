@@ -20,7 +20,6 @@ import {
   WithRequired,
 } from "@budibase/types"
 import { ObjectStoreBuckets } from "../../../../constants"
-import { invalidateWorkspaceGeminiPublishStore } from "./workspaceStore"
 
 interface CreateKnowledgeBaseFileOptions {
   id: string
@@ -127,7 +126,6 @@ export const removeKnowledgeBaseFile = async (
       resource: db.getProdWorkspaceID(workspaceId),
     },
     async () => {
-      await invalidateWorkspaceGeminiPublishStore(file.knowledgeBaseId)
       let isFileReferencedInOtherWorkspace = false
 
       try {

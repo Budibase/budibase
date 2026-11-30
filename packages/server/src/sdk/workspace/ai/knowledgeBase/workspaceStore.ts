@@ -35,13 +35,6 @@ export interface WorkspaceGeminiStore extends Document {
   files: IndexedFile[]
 }
 
-interface WorkspaceGeminiPublish extends Document {
-  previousStores: WorkspaceGeminiStore[]
-  blockedKnowledgeBaseIds: string[]
-}
-
-const publishRecordId = `${DocumentType.GEMINI_KNOWLEDGE_PUBLISH}_active`
-
 const storeRecordId = (knowledgeBaseId: string) =>
   `${DocumentType.GEMINI_KNOWLEDGE_STORE}_${knowledgeBaseId}`
 
@@ -111,56 +104,6 @@ export const listWorkspaceGeminiStores = async () => {
   )
 }
 
-export const beginWorkspaceGeminiPublish = async (): Promise<void> => {
-  const db = context.getWorkspaceDB()
-  if (await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)) {
-    return
-  }
-  await db.put({
-    _id: publishRecordId,
-    previousStores: await listWorkspaceGeminiStores(),
-    blockedKnowledgeBaseIds: [],
-  } satisfies WorkspaceGeminiPublish)
-}
-
-export const completeWorkspaceGeminiPublish = async (): Promise<void> => {
-  const db = context.getWorkspaceDB()
-  const pending = await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)
-  if (!pending) {
-    return
-  }
-  await db.remove(pending)
-  const activeIds = new Set(
-    (await listWorkspaceGeminiStores()).map(store => store.storeId)
-  )
-  for (const previous of pending.previousStores) {
-    if (!activeIds.has(previous.storeId)) {
-      await deleteGeminiVectorStore(previous.storeId, {
-        allowNotFound: false,
-      }).catch(error => {
-        console.error("Failed to delete previous production Gemini store", {
-          storeId: previous.storeId,
-          error,
-        })
-      })
-    }
-  }
-}
-
-export const invalidateWorkspaceGeminiPublishStore = async (
-  knowledgeBaseId: string
-): Promise<void> => {
-  const db = context.getWorkspaceDB()
-  const pending = await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)
-  if (!pending) {
-    return
-  }
-  pending.blockedKnowledgeBaseIds = Array.from(
-    new Set([...(pending.blockedKnowledgeBaseIds || []), knowledgeBaseId])
-  )
-  await db.put(pending)
-}
-
 export const invalidateActiveWorkspaceGeminiStore = async (
   knowledgeBaseId: string
 ): Promise<void> => {
@@ -172,7 +115,6 @@ export const invalidateActiveWorkspaceGeminiStore = async (
       resource: dbCore.getProdWorkspaceID(workspaceId),
     },
     async () => {
-      await invalidateWorkspaceGeminiPublishStore(knowledgeBaseId)
       const db = context.getWorkspaceDB()
       const existing = await db.tryGet<WorkspaceGeminiStore>(
         storeRecordId(knowledgeBaseId)
@@ -202,7 +144,6 @@ export const invalidateActiveWorkspaceGeminiStore = async (
 export const ensureWorkspaceGeminiStore = async (
   knowledgeBase: GeminiKnowledgeBase,
   options: {
-    force?: boolean
     includeProcessing?: boolean
   } = {}
 ): Promise<WorkspaceGeminiStore | undefined> => {
@@ -219,24 +160,12 @@ export const ensureWorkspaceGeminiStore = async (
     },
     async () => {
       const db = context.getWorkspaceDB()
-      const pending = await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)
-      if (pending && !options.force) {
-        if (pending.blockedKnowledgeBaseIds?.includes(knowledgeBaseId)) {
-          return undefined
-        }
-        return pending.previousStores.find(
-          store => store._id === storeRecordId(knowledgeBaseId)
-        )
-      }
       const files = filesForStore({
         files: await listKnowledgeBaseFiles(knowledgeBaseId),
         includeProcessing: !!options.includeProcessing,
       })
       const id = storeRecordId(knowledgeBaseId)
       const existing = await db.tryGet<WorkspaceGeminiStore>(id)
-      const existingIsPublishSnapshot = pending?.previousStores.some(
-        previous => previous.storeId === existing?.storeId
-      )
       if (!files.length) {
         if (existing) {
           await db.remove(existing)
@@ -249,16 +178,14 @@ export const ensureWorkspaceGeminiStore = async (
               }
             )
           })
-          if (!existingIsPublishSnapshot) {
-            await deleteGeminiVectorStore(existing.storeId, {
-              allowNotFound: false,
-            }).catch(error => {
-              console.error("Failed to delete empty workspace Gemini store", {
-                storeId: existing.storeId,
-                error,
-              })
+          await deleteGeminiVectorStore(existing.storeId, {
+            allowNotFound: false,
+          }).catch(error => {
+            console.error("Failed to delete empty workspace Gemini store", {
+              storeId: existing.storeId,
+              error,
             })
-          }
+          })
         }
         return undefined
       }
@@ -356,7 +283,7 @@ export const ensureWorkspaceGeminiStore = async (
             }
           )
         })
-        if (existing && !existingIsPublishSnapshot) {
+        if (existing) {
           await deleteGeminiVectorStore(existing.storeId, {
             allowNotFound: false,
           }).catch(error => {
@@ -427,7 +354,6 @@ export const reconcileWorkspaceGeminiStores = async ({
   }
   for (const knowledgeBase of knowledgeBases) {
     await ensureWorkspaceGeminiStore(knowledgeBase, {
-      force: true,
       includeProcessing: includeProcessingFiles,
     })
   }

@@ -5,17 +5,11 @@ import {
   type KnowledgeBase,
 } from "@budibase/types"
 import { fetch as fetchAgents } from "../agents/crud"
+import { getSharePointKnowledgeSources } from "../agents/knowledgeConfig"
+import { enqueueAgentJobs } from "../rag/sources/knowledgeSourceSyncQueue"
 import { fetch as fetchKnowledgeBases } from "./crud"
 import { listKnowledgeBaseFiles, removeKnowledgeBaseFile } from "./files"
-import {
-  beginWorkspaceGeminiPublish,
-  completeWorkspaceGeminiPublish,
-  reconcileWorkspaceGeminiStores,
-} from "./workspaceStore"
-
-export const beginWorkspaceKnowledgePublish = async (): Promise<void> => {
-  await beginWorkspaceGeminiPublish()
-}
+import { reconcileWorkspaceGeminiStores } from "./workspaceStore"
 
 export const reconcileWorkspaceKnowledge = async (options: {
   knowledgeBases: KnowledgeBase[]
@@ -66,15 +60,33 @@ export const removeDisconnectedSharePointFiles = async ({
   }
 }
 
-export const finishWorkspaceKnowledgePublish = async (): Promise<void> => {
+export const publishWorkspaceKnowledge = async (): Promise<void> => {
   const knowledgeBases = await fetchKnowledgeBases()
+  const agents = await fetchAgents()
   await removeDisconnectedSharePointFiles({
-    agents: await fetchAgents(),
+    agents,
     knowledgeBases,
   })
   await reconcileWorkspaceKnowledge({
     knowledgeBases,
     includeProcessingFiles: true,
   })
-  await completeWorkspaceGeminiPublish()
+  for (const agent of agents) {
+    if (!agent._id) {
+      continue
+    }
+    const sourceIds = Array.from(
+      new Set(
+        getSharePointKnowledgeSources(agent)
+          .filter(source => !!source.config.site.id.trim())
+          .map(source => source.id)
+          .filter((sourceId): sourceId is string => !!sourceId?.trim())
+      )
+    )
+    await enqueueAgentJobs(
+      agent._id,
+      AgentKnowledgeSourceType.SHAREPOINT,
+      sourceIds
+    )
+  }
 }

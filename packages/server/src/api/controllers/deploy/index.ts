@@ -486,10 +486,6 @@ export const publishWorkspaceInternal = async (
         replication = new dbCore.Replication(config)
         const devDb = context.getDevWorkspaceDB()
 
-        await context.doInWorkspaceContext(prodId, async () => {
-          await sdk.ai.knowledgeBase.beginWorkspaceKnowledgePublish()
-        })
-
         const devTablesIds = tablesToPublish
           ? Array.from(tablesToPublish)
           : await sdk.tables.getAllInternalTableIds()
@@ -507,7 +503,7 @@ export const publishWorkspaceInternal = async (
         )
 
         await context.doInWorkspaceContext(prodId, async () => {
-          await sdk.ai.knowledgeBase.finishWorkspaceKnowledgePublish()
+          await sdk.ai.knowledgeBase.publishWorkspaceKnowledge()
         })
 
         const updatedProdTables =

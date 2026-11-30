@@ -53,11 +53,8 @@ jest.mock("../configs/litellm", () => ({
 }))
 
 import {
-  beginWorkspaceGeminiPublish,
-  completeWorkspaceGeminiPublish,
   ensureWorkspaceGeminiStore,
   invalidateActiveWorkspaceGeminiStore,
-  invalidateWorkspaceGeminiPublishStore,
   reconcileWorkspaceGeminiStores,
 } from "./workspaceStore"
 
@@ -257,94 +254,10 @@ describe("workspace Gemini store", () => {
     })
   })
 
-  it("keeps the previous production snapshot until publish completes", async () => {
-    mockGetWorkspaceId.mockReturnValue("app_1")
-    mockListFiles.mockResolvedValue([readyFile])
-    const initial = await ensureWorkspaceGeminiStore(knowledgeBase)
-    await beginWorkspaceGeminiPublish()
-    mockListFiles.mockResolvedValue([
-      readyFile,
-      { ...readyFile, _id: "file_2", objectStoreKey: "objects/second.md" },
-    ])
-    const duringPublish = await ensureWorkspaceGeminiStore(knowledgeBase)
-    await reconcileWorkspaceGeminiStores({
-      knowledgeBases: [knowledgeBase],
-    })
-    const beforeCompletion = await ensureWorkspaceGeminiStore(knowledgeBase)
-    await completeWorkspaceGeminiPublish()
-    const afterCompletion = await ensureWorkspaceGeminiStore(knowledgeBase)
-
-    expect(duringPublish?.storeId).toBe(initial?.storeId)
-    expect(beforeCompletion?.storeId).toBe(initial?.storeId)
-    expect(afterCompletion?.storeId).toBe("prod-store")
-    expect(mockIngestFile).toHaveBeenCalledTimes(3)
-  })
-
-  it("deletes stores from earlier attempts when a publish is retried", async () => {
-    mockGetWorkspaceId.mockReturnValue("app_1")
-    mockListFiles.mockResolvedValue([readyFile])
-    await ensureWorkspaceGeminiStore(knowledgeBase)
-    await beginWorkspaceGeminiPublish()
-
-    mockListFiles.mockResolvedValue([
-      readyFile,
-      { ...readyFile, _id: "file_2", objectStoreKey: "objects/second.md" },
-    ])
-    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
-
-    await beginWorkspaceGeminiPublish()
-    mockListFiles.mockResolvedValue([
-      readyFile,
-      { ...readyFile, _id: "file_2", objectStoreKey: "objects/second.md" },
-      { ...readyFile, _id: "file_3", objectStoreKey: "objects/third.md" },
-    ])
-    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
-    await completeWorkspaceGeminiPublish()
-
-    expect(mockDeleteStore).toHaveBeenCalledWith("dev-store", {
-      allowNotFound: false,
-    })
-    expect(mockDeleteStore).toHaveBeenCalledWith("prod-store", {
-      allowNotFound: false,
-    })
-    expect(mockDeleteStore).not.toHaveBeenCalledWith("replacement-store", {
-      allowNotFound: false,
-    })
-  })
-
-  it("keeps a new knowledge base hidden while cleaning up a failed attempt", async () => {
-    mockGetWorkspaceId.mockReturnValue("app_1")
-    mockListFiles.mockResolvedValue([readyFile])
-    await beginWorkspaceGeminiPublish()
-
-    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
-    expect(await ensureWorkspaceGeminiStore(knowledgeBase)).toBeUndefined()
-
-    await beginWorkspaceGeminiPublish()
-    mockListFiles.mockResolvedValue([
-      readyFile,
-      { ...readyFile, _id: "file_2", objectStoreKey: "objects/second.md" },
-    ])
-    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
-
-    expect(await ensureWorkspaceGeminiStore(knowledgeBase)).toBeUndefined()
-    expect(mockDeleteStore).toHaveBeenCalledWith("dev-store", {
-      allowNotFound: false,
-    })
-    await completeWorkspaceGeminiPublish()
-    expect((await ensureWorkspaceGeminiStore(knowledgeBase))?.storeId).toBe(
-      "prod-store"
-    )
-    expect(mockDeleteStore).not.toHaveBeenCalledWith("prod-store", {
-      allowNotFound: false,
-    })
-  })
-
   it("publishes new PROCESSING files after production ingestion succeeds", async () => {
     mockGetWorkspaceId.mockReturnValue("app_1")
     mockListFiles.mockResolvedValue([readyFile])
     await ensureWorkspaceGeminiStore(knowledgeBase)
-    await beginWorkspaceGeminiPublish()
     const processingFile = {
       ...readyFile,
       _id: "file_2",
@@ -390,7 +303,6 @@ describe("workspace Gemini store", () => {
     mockGetWorkspaceId.mockReturnValue("app_1")
     mockListFiles.mockResolvedValue([readyFile])
     const previous = await ensureWorkspaceGeminiStore(knowledgeBase)
-    await beginWorkspaceGeminiPublish()
     const processingFile = {
       ...readyFile,
       _id: "file_2",
@@ -411,19 +323,6 @@ describe("workspace Gemini store", () => {
     expect((await ensureWorkspaceGeminiStore(knowledgeBase))?.storeId).toBe(
       previous?.storeId
     )
-  })
-
-  it("blocks the previous snapshot when its file is explicitly deleted", async () => {
-    mockGetWorkspaceId.mockReturnValue("app_1")
-    mockListFiles.mockResolvedValue([readyFile])
-    await ensureWorkspaceGeminiStore(knowledgeBase)
-    await beginWorkspaceGeminiPublish()
-
-    await invalidateWorkspaceGeminiPublishStore("kb_1")
-
-    await expect(
-      ensureWorkspaceGeminiStore(knowledgeBase)
-    ).resolves.toBeUndefined()
   })
 
   it("does not activate an incomplete replacement store", async () => {
@@ -450,66 +349,5 @@ describe("workspace Gemini store", () => {
     expect(mockDeleteStore).not.toHaveBeenCalledWith(initial?.storeId, {
       allowNotFound: false,
     })
-  })
-
-  it("keeps dev and prod file sets independent through add, publish, and deletion", async () => {
-    let nextStore = 0
-    mockCreateStore.mockReset().mockImplementation(async () => {
-      nextStore++
-      return `workspace-store-${nextStore}`
-    })
-    const addedFile = {
-      ...readyFile,
-      _id: "dev_added",
-      objectStoreKey: "objects/dev-added.md",
-    }
-    const filesByWorkspace = new Map([
-      ["app_dev_1", [readyFile]],
-      ["app_1", [readyFile]],
-    ])
-    mockListFiles.mockImplementation(async () =>
-      filesByWorkspace.get(mockGetWorkspaceId())
-    )
-    const queryFiles = async (workspaceId: string) => {
-      mockGetWorkspaceId.mockReturnValue(workspaceId)
-      const store = await ensureWorkspaceGeminiStore(knowledgeBase)
-      return {
-        storeId: store?.storeId,
-        fileIds: store?.files.map(file => file.fileId) || [],
-      }
-    }
-
-    const initialDev = await queryFiles("app_dev_1")
-    const initialProd = await queryFiles("app_1")
-    expect(initialDev.fileIds).toEqual(["file_1"])
-    expect(initialProd.fileIds).toEqual(["file_1"])
-    expect(initialDev.storeId).not.toBe(initialProd.storeId)
-
-    filesByWorkspace.set("app_dev_1", [readyFile, addedFile])
-    expect((await queryFiles("app_dev_1")).fileIds).toEqual([
-      "dev_added",
-      "file_1",
-    ])
-    expect((await queryFiles("app_1")).fileIds).toEqual(["file_1"])
-
-    mockGetWorkspaceId.mockReturnValue("app_1")
-    await beginWorkspaceGeminiPublish()
-    filesByWorkspace.set("app_1", [readyFile, addedFile])
-    expect((await queryFiles("app_1")).fileIds).toEqual(["file_1"])
-    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
-    expect((await queryFiles("app_1")).fileIds).toEqual(["file_1"])
-    await completeWorkspaceGeminiPublish()
-    expect((await queryFiles("app_1")).fileIds).toEqual(["dev_added", "file_1"])
-
-    filesByWorkspace.set("app_dev_1", [readyFile])
-    expect((await queryFiles("app_dev_1")).fileIds).toEqual(["file_1"])
-    expect((await queryFiles("app_1")).fileIds).toEqual(["dev_added", "file_1"])
-
-    mockGetWorkspaceId.mockReturnValue("app_1")
-    await beginWorkspaceGeminiPublish()
-    filesByWorkspace.set("app_1", [readyFile])
-    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
-    await completeWorkspaceGeminiPublish()
-    expect((await queryFiles("app_1")).fileIds).toEqual(["file_1"])
   })
 })

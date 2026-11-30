@@ -4,7 +4,6 @@ import { ObjectStoreBuckets } from "../../../../constants"
 let workspaceId = "app_dev_123"
 const workspaceFiles = new Map<string, Map<string, object>>()
 const mockDeleteObject = jest.fn()
-const mockInvalidatePublishStore = jest.fn()
 const mockLockOptions = jest.fn()
 let otherWorkspaceError: Error | undefined
 
@@ -57,11 +56,6 @@ jest.mock("@budibase/backend-core", () => {
   }
 })
 
-jest.mock("./workspaceStore", () => ({
-  invalidateWorkspaceGeminiPublishStore: (...args: any[]) =>
-    mockInvalidatePublishStore(...args),
-}))
-
 import { removeKnowledgeBaseFile } from "./files"
 
 describe("removeKnowledgeBaseFile", () => {
@@ -86,7 +80,6 @@ describe("removeKnowledgeBaseFile", () => {
     workspaceFiles.clear()
     otherWorkspaceError = undefined
     workspaceFiles.set("app_dev_123", new Map([[file._id, file]]))
-    mockInvalidatePublishStore.mockResolvedValue(undefined)
     mockDeleteObject.mockResolvedValue(undefined)
   })
 
@@ -98,7 +91,6 @@ describe("removeKnowledgeBaseFile", () => {
     expect(mockDeleteObject).not.toHaveBeenCalled()
     expect(workspaceFiles.get("app_dev_123")?.has(file._id)).toBe(false)
     expect(workspaceFiles.get("app_123")?.has(file._id)).toBe(true)
-    expect(mockInvalidatePublishStore).toHaveBeenCalledWith("kb_1")
     expect(mockLockOptions).toHaveBeenCalledWith(
       expect.objectContaining({ resource: "app_123" })
     )
