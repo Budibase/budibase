@@ -222,12 +222,11 @@ export const removeDisconnectedSharePointFiles = async ({
 
   for (const knowledgeBase of knowledgeBases) {
     const knowledgeBaseId = knowledgeBase._id
-    const activeSiteIds = knowledgeBaseId
-      ? activeSiteIdsByKnowledgeBase.get(knowledgeBaseId)
-      : undefined
-    if (!knowledgeBaseId || !activeSiteIds) {
+    if (!knowledgeBaseId) {
       continue
     }
+    const activeSiteIds =
+      activeSiteIdsByKnowledgeBase.get(knowledgeBaseId) || new Set<string>()
     const files = await knowledgeBaseSdk.listKnowledgeBaseFiles(knowledgeBaseId)
     for (const file of files) {
       if (

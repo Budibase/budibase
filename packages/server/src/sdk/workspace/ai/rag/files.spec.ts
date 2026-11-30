@@ -269,6 +269,60 @@ describe("rag files", () => {
   })
 
   describe("removeDisconnectedSharePointFiles", () => {
+    it("removes SharePoint files when no operation references the knowledge base", async () => {
+      const knowledgeBase: KnowledgeBase = {
+        _id: "kb_123",
+        name: "Knowledge Base",
+        type: KnowledgeBaseType.GEMINI,
+        config: { googleFileStoreId: "store_1" },
+      }
+      const sharePointFile: KnowledgeBaseFile = {
+        _id: "sharepoint_file",
+        knowledgeBaseId: "kb_123",
+        filename: "sharepoint.md",
+        objectStoreKey: "objects/sharepoint.md",
+        status: KnowledgeBaseFileStatus.READY,
+        uploadedBy: "sharepoint:source_1",
+        source: {
+          type: KnowledgeBaseFileSourceType.SHAREPOINT_SITE,
+          knowledgeSourceId: "source_1",
+          siteId: "removed_site",
+          driveId: "drive_1",
+          itemId: "sharepoint_file",
+          path: "sharepoint.md",
+        },
+      }
+      const manualFile: KnowledgeBaseFile = {
+        ...sharePointFile,
+        _id: "manual_file",
+        source: undefined,
+      }
+      mockKnowledgeBaseListFiles.mockResolvedValue([sharePointFile, manualFile])
+      const agent = {
+        _id: "agent_1",
+        operations: [
+          {
+            id: "operation_1",
+            name: "Main operation",
+            live: true,
+            knowledgeBases: [],
+            knowledgeSources: [],
+          },
+        ],
+      } as Agent
+
+      await removeDisconnectedSharePointFiles({
+        agents: [agent],
+        knowledgeBases: [knowledgeBase],
+      })
+
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledWith(
+        knowledgeBase,
+        sharePointFile
+      )
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledTimes(1)
+    })
+
     it("removes production files for a disconnected site and keeps other knowledge", async () => {
       const knowledgeBase: KnowledgeBase = {
         _id: "kb_123",
