@@ -97,13 +97,12 @@ class SecretUpgradeTests(unittest.TestCase):
         fixture.write_text(json.dumps(values))
         if options.kind:
             action = "install" if stage == 1 else "upgrade"
-            run(self.helm + [action, "budibase", str(chart), "-n", self.namespace, "-f", str(fixture), "--wait", "--timeout", "15m"])
+            run(self.helm + [action, "budibase", str(chart), "-n", self.namespace, "-f", str(fixture), "--timeout", "15m"])
             documents = yaml_documents(run(self.helm + ["get", "manifest", "budibase", "-n", self.namespace]))
             documents += yaml_documents(run(self.helm + ["get", "hooks", "budibase", "-n", self.namespace]))
             secret = json.loads(run(self.kubectl + ["get", "secret", "budibase-budibase", "-o", "json"]))
-            if stage > 1:
-                job = json.loads(run(self.kubectl + ["get", "job", "litellm-migrations", "-o", "json"]))
-                self.assertEqual(job.get("status", {}).get("succeeded"), 1, "Migration hook must complete")
+            job = json.loads(run(self.kubectl + ["get", "job", "litellm-migrations", "-o", "json"]))
+            self.assertEqual(job.get("status", {}).get("succeeded"), 1, "Migration hook must complete")
         else:
             # An actual Helm render with only the Kubernetes lookup response mocked.
             # Render each stage from a fresh archive so no mock or cached data leaks.
@@ -170,7 +169,11 @@ class SecretUpgradeTests(unittest.TestCase):
         self.assertNotEqual(checksum, self.checksum, "Credential rotation must change the pod template")
         self.assert_references_resolve()
         if options.kind:
-            password = run(self.kubectl + ["exec", "deployment/worker-service", "--", "printenv", "SMTP_PASSWORD"]).strip()
+            run(self.kubectl + ["rollout", "status", "deployment/worker-service", "--timeout=15m"])
+            pods = json.loads(run(self.kubectl + ["get", "pods", "-l", "io.kompose.service=worker-service", "-o", "json"]))["items"]
+            pod = max((pod for pod in pods if not pod["metadata"].get("deletionTimestamp")),
+                      key=lambda pod: pod["metadata"]["creationTimestamp"])
+            password = run(self.kubectl + ["exec", pod["metadata"]["name"], "--", "printenv", "SMTP_PASSWORD"]).strip()
             self.assertTrue(password == "kind-test-smtp-after", "Running worker must receive the rotated credential")
         type(self).completed = 3
 
