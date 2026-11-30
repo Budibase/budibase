@@ -122,7 +122,18 @@
   {:else}
     <Icon size="M" name="arrow-circle-up" weight="fill" />
   {/if}
-  <span>Publish</span>
+  <span>
+    {#if $deploymentStore.isPublishing}
+      {#if $deploymentStore.fileUploadProgress && $deploymentStore.fileUploadProgress.completed < $deploymentStore.fileUploadProgress.total}
+        Uploading agent knowledge {$deploymentStore.fileUploadProgress
+          .completed + 1}/{$deploymentStore.fileUploadProgress.total}
+      {:else}
+        Publishing…
+      {/if}
+    {:else}
+      Publish
+    {/if}
+  </span>
 </div>
 
 <Popover
@@ -211,6 +222,7 @@
     display: flex;
     gap: var(--spacing-s);
     align-items: center;
+    white-space: nowrap;
     font-size: var(--font-size-m);
     font-weight: 500;
   }

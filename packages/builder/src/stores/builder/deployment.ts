@@ -1,7 +1,11 @@
 import { type Writable, get, type Readable, derived } from "svelte/store"
 import { API } from "@/api"
 import { notifications } from "@budibase/bbui"
-import { DeploymentProgressResponse, DeploymentStatus } from "@budibase/types"
+import {
+  DeploymentProgressResponse,
+  DeploymentStatus,
+  KnowledgeFileUploadProgress,
+} from "@budibase/types"
 import analytics, { Events, EventSource } from "@/analytics"
 import { workspacesStore } from "@/stores/portal/workspaces"
 import { DerivedBudiStore } from "@/stores/BudiStore"
@@ -17,6 +21,7 @@ import { agentsStore } from "@/stores/portal/agents"
 interface DeploymentState {
   deployments: DeploymentProgressResponse[]
   isPublishing: boolean
+  fileUploadProgress?: KnowledgeFileUploadProgress
   publishCount: number
 }
 
@@ -70,6 +75,7 @@ class DeploymentStore extends DerivedBudiStore<
       {
         deployments: [],
         isPublishing: false,
+        fileUploadProgress: undefined,
         publishCount: 0,
       },
       makeDerivedStore
@@ -97,8 +103,34 @@ class DeploymentStore extends DerivedBudiStore<
       notifications.warning("A publish is already in progress")
       return false
     }
+    let progressPoll: ReturnType<typeof setInterval> | undefined
+    let polling = false
     try {
-      this.update(state => ({ ...state, isPublishing: true }))
+      this.update(state => ({
+        ...state,
+        isPublishing: true,
+        fileUploadProgress: undefined,
+      }))
+      progressPoll = setInterval(async () => {
+        if (polling) {
+          return
+        }
+        polling = true
+        try {
+          const deployments = await API.getAppDeployments()
+          const pending = deployments.find(
+            deployment => deployment.status === DeploymentStatus.PENDING
+          )
+          this.update(state => ({
+            ...state,
+            fileUploadProgress: pending?.fileUploadProgress,
+          }))
+        } catch (_error) {
+          // The publish request remains the source of success or failure.
+        } finally {
+          polling = false
+        }
+      }, 1000)
       await API.publishAppChanges(get(workspaceStore).appId, opts)
       await this.completePublish()
       this.update(state => ({
@@ -118,7 +150,14 @@ class DeploymentStore extends DerivedBudiStore<
       }
       return false
     } finally {
-      this.update(state => ({ ...state, isPublishing: false }))
+      if (progressPoll) {
+        clearInterval(progressPoll)
+      }
+      this.update(state => ({
+        ...state,
+        isPublishing: false,
+        fileUploadProgress: undefined,
+      }))
     }
   }
 

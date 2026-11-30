@@ -11,6 +11,7 @@ import {
   KnowledgeBase,
   KnowledgeBaseFile,
   KnowledgeBaseFileStatus,
+  KnowledgeFileUploadProgress,
   LockName,
   LockType,
 } from "@budibase/types"
@@ -219,6 +220,7 @@ export const ensureWorkspaceGeminiStore = async (
   options: {
     force?: boolean
     includeProcessing?: boolean
+    onFileIngested?: (file: KnowledgeBaseFile) => Promise<void>
   } = {}
 ): Promise<WorkspaceGeminiStore | undefined> => {
   const knowledgeBaseId = knowledgeBase._id
@@ -309,6 +311,7 @@ export const ensureWorkspaceGeminiStore = async (
             objectStoreKey: file.objectStoreKey,
             sourceId: ingested.fileId,
           })
+          await options.onFileIngested?.(file)
         }
 
         const currentFiles = filesForStore({
@@ -409,9 +412,13 @@ export const ensureWorkspaceGeminiStore = async (
 export const reconcileWorkspaceGeminiStores = async ({
   knowledgeBases,
   includeProcessingFiles = false,
+  onFileUploadProgress,
 }: {
   knowledgeBases: KnowledgeBase[]
   includeProcessingFiles?: boolean
+  onFileUploadProgress?: (
+    progress: KnowledgeFileUploadProgress
+  ) => Promise<void>
 }): Promise<void> => {
   const existingStores = await listWorkspaceGeminiStores()
   if (!existingStores.length && !knowledgeBases.length) {
@@ -420,6 +427,40 @@ export const reconcileWorkspaceGeminiStores = async ({
   const activeIds = new Set(
     knowledgeBases.map(knowledgeBase => knowledgeBase._id)
   )
+  const newFilesByKnowledgeBase = new Map<string, Map<string, string>>()
+  let totalFilesToUpload = 0
+  if (onFileUploadProgress) {
+    const pending = await context
+      .getWorkspaceDB()
+      .tryGet<WorkspaceGeminiPublish>(publishRecordId)
+    const previousStores = pending?.previousStores ?? existingStores
+    for (const knowledgeBase of knowledgeBases) {
+      const knowledgeBaseId = knowledgeBase._id
+      if (!knowledgeBaseId) {
+        continue
+      }
+      const previous = previousStores.find(
+        store => store._id === storeRecordId(knowledgeBaseId)
+      )
+      const previousFiles = new Map(
+        previous?.files.map(file => [file.fileId, file.objectStoreKey]) ?? []
+      )
+      const newFiles = new Map<string, string>()
+      for (const file of filesForStore({
+        files: await listKnowledgeBaseFiles(knowledgeBaseId),
+        includeProcessing: includeProcessingFiles,
+      })) {
+        if (previousFiles.get(file._id!) !== file.objectStoreKey) {
+          newFiles.set(file._id!, file.objectStoreKey)
+        }
+      }
+      newFilesByKnowledgeBase.set(knowledgeBaseId, newFiles)
+      totalFilesToUpload += newFiles.size
+    }
+    if (totalFilesToUpload) {
+      await onFileUploadProgress({ completed: 0, total: totalFilesToUpload })
+    }
+  }
   let removedStore = false
   for (const store of existingStores) {
     if (!store._id) {
@@ -442,10 +483,25 @@ export const reconcileWorkspaceGeminiStores = async ({
       })
     })
   }
+  let completedFiles = 0
   for (const knowledgeBase of knowledgeBases) {
+    const newFiles = knowledgeBase._id
+      ? newFilesByKnowledgeBase.get(knowledgeBase._id)
+      : undefined
     await ensureWorkspaceGeminiStore(knowledgeBase, {
       force: true,
       includeProcessing: includeProcessingFiles,
+      onFileIngested: onFileUploadProgress
+        ? async file => {
+            if (file._id && newFiles?.get(file._id) === file.objectStoreKey) {
+              completedFiles++
+              await onFileUploadProgress({
+                completed: completedFiles,
+                total: totalFilesToUpload,
+              })
+            }
+          }
+        : undefined,
     })
   }
   if (removedStore) {

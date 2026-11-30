@@ -1,5 +1,5 @@
 import { context, utils } from "@budibase/backend-core"
-import { DeploymentStatus } from "@budibase/types"
+import { DeploymentStatus, KnowledgeFileUploadProgress } from "@budibase/types"
 
 /**
  * This is used to pass around information about the deployment that is occurring
@@ -10,6 +10,7 @@ export default class Deployment {
   status?: DeploymentStatus
   err?: any
   appUrl?: string
+  fileUploadProgress?: KnowledgeFileUploadProgress
 
   constructor(id = null) {
     this._id = id || utils.newid()
@@ -28,6 +29,9 @@ export default class Deployment {
 
   setStatus(status: DeploymentStatus, err?: any) {
     this.status = status
+    if (status !== DeploymentStatus.PENDING) {
+      this.fileUploadProgress = undefined
+    }
     if (err) {
       this.err = err
     }
@@ -50,6 +54,9 @@ export default class Deployment {
     }
     if (this.err) {
       obj.err = this.err
+    }
+    if (this.fileUploadProgress) {
+      obj.fileUploadProgress = this.fileUploadProgress
     }
     if (this.verification && this.verification.cfDistribution) {
       obj.cfDistribution = this.verification.cfDistribution

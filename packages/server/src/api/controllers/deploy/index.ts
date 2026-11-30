@@ -117,6 +117,9 @@ async function storeDeploymentHistory(deployment: Deployment) {
     ...deploymentJSON,
     updatedAt: Date.now(),
   }
+  if (!deployment.fileUploadProgress) {
+    delete entry.fileUploadProgress
+  }
   if (entry.err) {
     entry.err = entry.err.substring(0, MAX_DEPLOYMENT_ERROR_LENGTH)
   }
@@ -515,9 +518,36 @@ export const publishWorkspaceInternal = async (
           await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
             knowledgeBases,
             includeProcessingFiles: true,
+            onFileUploadProgress: async progress => {
+              deployment.fileUploadProgress = progress
+              try {
+                await context.doInWorkspaceContext(devId, () =>
+                  storeDeploymentHistory(deployment)
+                )
+              } catch (error) {
+                console.warn(
+                  "Failed to update agent knowledge publish progress",
+                  {
+                    error,
+                  }
+                )
+              }
+            },
           })
           await sdk.ai.knowledgeBase.completeWorkspaceGeminiPublish()
         })
+        if (deployment.fileUploadProgress) {
+          deployment.fileUploadProgress = undefined
+          try {
+            await context.doInWorkspaceContext(devId, () =>
+              storeDeploymentHistory(deployment)
+            )
+          } catch (error) {
+            console.warn("Failed to clear agent knowledge publish progress", {
+              error,
+            })
+          }
+        }
 
         const updatedProdTables =
           await sdk.tables.sqs.withDefinitionRebuildLock(

@@ -266,9 +266,12 @@ describe("workspace Gemini store", () => {
       readyFile,
       { ...readyFile, _id: "file_2", objectStoreKey: "objects/second.md" },
     ])
+    const onFileUploadProgress = jest.fn()
+
     const duringPublish = await ensureWorkspaceGeminiStore(knowledgeBase)
     await reconcileWorkspaceGeminiStores({
       knowledgeBases: [knowledgeBase],
+      onFileUploadProgress,
     })
     const beforeCompletion = await ensureWorkspaceGeminiStore(knowledgeBase)
     await completeWorkspaceGeminiPublish()
@@ -277,6 +280,10 @@ describe("workspace Gemini store", () => {
     expect(duringPublish?.storeId).toBe(initial?.storeId)
     expect(beforeCompletion?.storeId).toBe(initial?.storeId)
     expect(afterCompletion?.storeId).toBe("prod-store")
+    expect(onFileUploadProgress.mock.calls).toEqual([
+      [{ completed: 0, total: 1 }],
+      [{ completed: 1, total: 1 }],
+    ])
     expect(mockIngestFile).toHaveBeenCalledTimes(3)
   })
 
@@ -312,6 +319,30 @@ describe("workspace Gemini store", () => {
     })
   })
 
+  it("counts only newly added files while rebuilding a production store", async () => {
+    mockGetWorkspaceId.mockReturnValue("app_1")
+    mockListFiles.mockResolvedValue([readyFile])
+    await ensureWorkspaceGeminiStore(knowledgeBase)
+    await beginWorkspaceGeminiPublish()
+    mockListFiles.mockResolvedValue([
+      readyFile,
+      { ...readyFile, _id: "file_2", objectStoreKey: "objects/second.md" },
+      { ...readyFile, _id: "file_3", objectStoreKey: "objects/third.md" },
+    ])
+    const onFileUploadProgress = jest.fn()
+
+    await reconcileWorkspaceGeminiStores({
+      knowledgeBases: [knowledgeBase],
+      onFileUploadProgress,
+    })
+
+    expect(onFileUploadProgress.mock.calls).toEqual([
+      [{ completed: 0, total: 2 }],
+      [{ completed: 1, total: 2 }],
+      [{ completed: 2, total: 2 }],
+    ])
+  })
+
   it("publishes new PROCESSING files after production ingestion succeeds", async () => {
     mockGetWorkspaceId.mockReturnValue("app_1")
     mockListFiles.mockResolvedValue([readyFile])
@@ -324,11 +355,18 @@ describe("workspace Gemini store", () => {
       status: KnowledgeBaseFileStatus.PROCESSING,
     }
     mockListFiles.mockResolvedValue([readyFile, processingFile])
+    const onFileUploadProgress = jest.fn()
+
     await reconcileWorkspaceGeminiStores({
       knowledgeBases: [knowledgeBase],
       includeProcessingFiles: true,
+      onFileUploadProgress,
     })
 
+    expect(onFileUploadProgress.mock.calls).toEqual([
+      [{ completed: 0, total: 1 }],
+      [{ completed: 1, total: 1 }],
+    ])
     expect(processingFile.status).toBe(KnowledgeBaseFileStatus.READY)
     expect(mockUpdateFile).toHaveBeenCalledWith(
       expect.objectContaining({
