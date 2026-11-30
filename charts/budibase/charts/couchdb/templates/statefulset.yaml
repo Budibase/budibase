@@ -1,3 +1,6 @@
+{{- if .Values.allowAdminParty }}
+{{- fail "CouchDB 3 does not support allowAdminParty. Set allowAdminParty=false and configure the CouchDB admin Secret." }}
+{{- end }}
 apiVersion:  apps/v1
 kind: StatefulSet
 metadata:
