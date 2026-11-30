@@ -217,6 +217,29 @@ describe("/api/global/email", () => {
     expect(attachments).toEqual(["test data"])
   })
 
+  it("rejects an attachment with an unsigned object store path", async () => {
+    await objectStore.upload({
+      bucket: "testbucket",
+      filename: "another-tenant/secret.txt",
+      body: Buffer.from("secret"),
+    })
+
+    await config.api.emails.sendEmail(
+      {
+        email: "to@example.com",
+        subject: "Test",
+        purpose: EmailTemplatePurpose.WELCOME,
+        attachments: [
+          {
+            url: "/files/signed/testbucket/another-tenant/secret.txt",
+            filename: "secret.txt",
+          },
+        ],
+      },
+      { status: 500 }
+    )
+  })
+
   it("should be able to send email without a userId", async () => {
     const res = await config.api.emails.sendEmail({
       email: "to@example.com",
