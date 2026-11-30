@@ -96,7 +96,7 @@ describe("public roles API", () => {
     expect(user.admin?.global).toBe(false)
   })
 
-  it("allows global admin grants from global admins", async () => {
+  it("allows a global admin API key to grant global admin access without a workspace header", async () => {
     const headers = config.defaultHeaders({
       [constants.Header.API_KEY]: adminRequest.apiKey,
     })
@@ -112,7 +112,7 @@ describe("public roles API", () => {
     expect(user.admin?.global).toBe(true)
   })
 
-  it("allows global admin grants with a workspace header", async () => {
+  it("allows a global admin API key to grant global admin access with a workspace header", async () => {
     await adminRequest.send(
       "post",
       "/roles/assign",
