@@ -196,12 +196,12 @@ export async function syncWorkspace(
         try {
           await context.doInWorkspaceContext(workspaceId, async () => {
             const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
-            await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
+            await sdk.ai.knowledgeBase.reconcileWorkspaceKnowledge({
               knowledgeBases,
             })
           })
         } catch (error) {
-          console.log("Failed to rebuild workspace Gemini stores after sync", {
+          console.log("Failed to rebuild workspace knowledge after sync", {
             workspaceId,
             error,
           })

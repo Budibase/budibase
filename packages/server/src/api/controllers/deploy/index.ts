@@ -487,7 +487,7 @@ export const publishWorkspaceInternal = async (
         const devDb = context.getDevWorkspaceDB()
 
         await context.doInWorkspaceContext(prodId, async () => {
-          await sdk.ai.knowledgeBase.beginWorkspaceGeminiPublish()
+          await sdk.ai.knowledgeBase.beginWorkspaceKnowledgePublish()
         })
 
         const devTablesIds = tablesToPublish
@@ -512,11 +512,11 @@ export const publishWorkspaceInternal = async (
             agents: await sdk.ai.agents.fetch(),
             knowledgeBases,
           })
-          await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
+          await sdk.ai.knowledgeBase.reconcileWorkspaceKnowledge({
             knowledgeBases,
             includeProcessingFiles: true,
           })
-          await sdk.ai.knowledgeBase.completeWorkspaceGeminiPublish()
+          await sdk.ai.knowledgeBase.completeWorkspaceKnowledgePublish()
         })
 
         const updatedProdTables =
