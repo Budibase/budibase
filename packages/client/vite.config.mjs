@@ -61,7 +61,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       svelte({
         emitCss: true,
-        preprocess: vitePreprocess({ script: true }),
+        preprocess: vitePreprocess(),
         onwarn: (warning, handler) => {
           // Ignore some warnings
           if (!ignoredWarnings.includes(warning.code)) {
