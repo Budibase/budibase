@@ -5,6 +5,7 @@ import {
   type Agent,
   type KnowledgeBase,
   type KnowledgeBaseFile,
+  KnowledgeBaseFileSourceType,
   KnowledgeBaseFileStatus,
   KnowledgeBaseType,
   LockName,
@@ -195,6 +196,49 @@ export const listFilesForOperation = async (
       knowledgeBaseIds.map(id => knowledgeBaseSdk.listKnowledgeBaseFiles(id))
     )
   ).flat()
+}
+
+export const removeDisconnectedSharePointFiles = async ({
+  agents,
+  knowledgeBases,
+}: {
+  agents: Agent[]
+  knowledgeBases: KnowledgeBase[]
+}): Promise<void> => {
+  const activeSiteIdsByKnowledgeBase = new Map<string, Set<string>>()
+  for (const agent of agents) {
+    for (const operation of agent.operations || []) {
+      const siteIds = (operation.knowledgeSources || [])
+        .filter(source => source.type === AgentKnowledgeSourceType.SHAREPOINT)
+        .map(source => source.config.site.id)
+      for (const knowledgeBaseId of operation.knowledgeBases || []) {
+        const activeSiteIds =
+          activeSiteIdsByKnowledgeBase.get(knowledgeBaseId) || new Set<string>()
+        siteIds.forEach(siteId => activeSiteIds.add(siteId))
+        activeSiteIdsByKnowledgeBase.set(knowledgeBaseId, activeSiteIds)
+      }
+    }
+  }
+
+  for (const knowledgeBase of knowledgeBases) {
+    const knowledgeBaseId = knowledgeBase._id
+    const activeSiteIds = knowledgeBaseId
+      ? activeSiteIdsByKnowledgeBase.get(knowledgeBaseId)
+      : undefined
+    if (!knowledgeBaseId || !activeSiteIds) {
+      continue
+    }
+    const files = await knowledgeBaseSdk.listKnowledgeBaseFiles(knowledgeBaseId)
+    for (const file of files) {
+      if (
+        (file.source?.type === KnowledgeBaseFileSourceType.SHAREPOINT_SITE ||
+          file.source?.type === KnowledgeBaseFileSourceType.SHAREPOINT_LIST) &&
+        !activeSiteIds.has(file.source.siteId)
+      ) {
+        await knowledgeBaseSdk.removeKnowledgeBaseFile(knowledgeBase, file)
+      }
+    }
+  }
 }
 
 export const uploadFileForOperation = async (

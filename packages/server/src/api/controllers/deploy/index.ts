@@ -508,6 +508,10 @@ export const publishWorkspaceInternal = async (
 
         await context.doInWorkspaceContext(prodId, async () => {
           const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
+          await sdk.ai.rag.removeDisconnectedSharePointFiles({
+            agents: await sdk.ai.agents.fetch(),
+            knowledgeBases,
+          })
           await sdk.ai.knowledgeBase.reconcileWorkspaceGeminiStores({
             knowledgeBases,
             includeProcessingFiles: true,

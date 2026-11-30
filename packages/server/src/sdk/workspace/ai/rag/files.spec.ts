@@ -78,11 +78,13 @@ jest.mock("./processors/gemini", () => ({
 }))
 
 import {
+  AgentKnowledgeSourceType,
   Agent,
   DocumentType,
   KnowledgeBase,
   KnowledgeBaseFile,
   KnowledgeBaseFileStatus,
+  KnowledgeBaseFileSourceType,
   KnowledgeBaseType,
   SEPARATOR,
 } from "@budibase/types"
@@ -93,6 +95,7 @@ import {
   deleteFileForAgent,
   ingestKnowledgeBaseFile,
   cleanupKnowledgeForOperation,
+  removeDisconnectedSharePointFiles,
   retrieveContextForOperation,
 } from "./files"
 import { generator } from "@budibase/backend-core/tests"
@@ -262,6 +265,78 @@ describe("rag files", () => {
         knowledgeBase,
         file
       )
+    })
+  })
+
+  describe("removeDisconnectedSharePointFiles", () => {
+    it("removes production files for a disconnected site and keeps other knowledge", async () => {
+      const knowledgeBase: KnowledgeBase = {
+        _id: "kb_123",
+        name: "Knowledge Base",
+        type: KnowledgeBaseType.GEMINI,
+        config: { googleFileStoreId: "store_1" },
+      }
+      const sharePointFile = (fileId: string, siteId: string) => ({
+        _id: fileId,
+        knowledgeBaseId: "kb_123",
+        filename: `${fileId}.md`,
+        objectStoreKey: `objects/${fileId}.md`,
+        status: KnowledgeBaseFileStatus.READY,
+        uploadedBy: "sharepoint:source_1",
+        source: {
+          type: KnowledgeBaseFileSourceType.SHAREPOINT_SITE,
+          knowledgeSourceId: "source_1",
+          siteId,
+          driveId: "drive_1",
+          itemId: fileId,
+          path: `${fileId}.md`,
+        },
+      })
+      const removedFile = sharePointFile("removed_file", "removed_site")
+      const retainedFile = sharePointFile("retained_file", "retained_site")
+      const manualFile = {
+        ...retainedFile,
+        _id: "manual_file",
+        source: undefined,
+      }
+      const agent = {
+        _id: "agent_1",
+        operations: [
+          {
+            id: "operation_1",
+            name: "Main operation",
+            live: true,
+            knowledgeBases: ["kb_123"],
+            knowledgeSources: [
+              {
+                id: "source_2",
+                type: AgentKnowledgeSourceType.SHAREPOINT,
+                config: {
+                  datasourceId: "datasource_1",
+                  authConfigId: "auth_1",
+                  site: { id: "retained_site" },
+                },
+              },
+            ],
+          },
+        ],
+      } as Agent
+      mockKnowledgeBaseListFiles.mockResolvedValue([
+        removedFile,
+        retainedFile,
+        manualFile,
+      ])
+
+      await removeDisconnectedSharePointFiles({
+        agents: [agent],
+        knowledgeBases: [knowledgeBase],
+      })
+
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledWith(
+        knowledgeBase,
+        removedFile
+      )
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledTimes(1)
     })
   })
 
