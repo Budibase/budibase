@@ -1,4 +1,4 @@
-import { tenancy } from "@budibase/backend-core"
+import { constants, tenancy } from "@budibase/backend-core"
 import { mocks } from "@budibase/backend-core/tests"
 import type { User } from "@budibase/types"
 import * as setup from "../../tests/utilities"
@@ -97,6 +97,22 @@ describe("public roles API", () => {
   })
 
   it("allows global admin grants from global admins", async () => {
+    const headers = config.defaultHeaders({
+      [constants.Header.API_KEY]: adminRequest.apiKey,
+    })
+    delete headers[constants.Header.WORKSPACE_ID]
+
+    await config
+      .request!.post("/api/public/v1/roles/assign")
+      .set(headers)
+      .send({ userIds: [targetUser._id], admin: true })
+      .expect(200)
+
+    const user = await getGlobalUser(targetUser._id!)
+    expect(user.admin?.global).toBe(true)
+  })
+
+  it("rejects global admin grants when the admin is not a workspace builder", async () => {
     await adminRequest.send(
       "post",
       "/roles/assign",
@@ -104,11 +120,11 @@ describe("public roles API", () => {
         userIds: [targetUser._id],
         admin: true,
       },
-      { status: 200 }
+      { status: 403 }
     )
 
     const user = await getGlobalUser(targetUser._id!)
-    expect(user.admin?.global).toBe(true)
+    expect(user.admin?.global).toBe(false)
   })
 
   it("preserves global builder privileges when assigning an app builder", async () => {
