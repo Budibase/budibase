@@ -507,16 +507,7 @@ export const publishWorkspaceInternal = async (
         )
 
         await context.doInWorkspaceContext(prodId, async () => {
-          const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
-          await sdk.ai.rag.removeDisconnectedSharePointFiles({
-            agents: await sdk.ai.agents.fetch(),
-            knowledgeBases,
-          })
-          await sdk.ai.knowledgeBase.reconcileWorkspaceKnowledge({
-            knowledgeBases,
-            includeProcessingFiles: true,
-          })
-          await sdk.ai.knowledgeBase.completeWorkspaceKnowledgePublish()
+          await sdk.ai.knowledgeBase.finishWorkspaceKnowledgePublish()
         })
 
         const updatedProdTables =

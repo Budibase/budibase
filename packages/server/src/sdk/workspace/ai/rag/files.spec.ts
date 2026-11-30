@@ -50,6 +50,13 @@ jest.mock("..", () => ({
   },
 }))
 
+jest.mock("../knowledgeBase/files", () => ({
+  listKnowledgeBaseFiles: (...args: any[]) =>
+    mockKnowledgeBaseListFiles(...args),
+  removeKnowledgeBaseFile: (...args: any[]) =>
+    mockKnowledgeBaseRemoveFile(...args),
+}))
+
 jest.mock("./sources/sharepoint/sharepoint", () => ({
   deleteSharePointFilesForOperationSite: (...args: any[]) =>
     mockDeleteSharePointFilesForOperationSite(...args),
@@ -95,9 +102,9 @@ import {
   deleteFileForAgent,
   ingestKnowledgeBaseFile,
   cleanupKnowledgeForOperation,
-  removeDisconnectedSharePointFiles,
   retrieveContextForOperation,
 } from "./files"
+import { removeDisconnectedSharePointFiles } from "../knowledgeBase/publish"
 import { generator } from "@budibase/backend-core/tests"
 
 describe("rag files", () => {
