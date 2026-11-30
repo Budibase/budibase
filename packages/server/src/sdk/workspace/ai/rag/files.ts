@@ -519,6 +519,17 @@ export const retrieveContextForOperation = async (
     if (!workspaceStore) {
       continue
     }
+    const indexedFiles = new Map(
+      workspaceStore.files.map(file => [file.fileId, file.objectStoreKey])
+    )
+    if (
+      indexedFiles.size !== currentReadyFiles.length ||
+      currentReadyFiles.some(
+        file => !file._id || indexedFiles.get(file._id) !== file.objectStoreKey
+      )
+    ) {
+      continue
+    }
     const sourceByFileId = new Map(
       workspaceStore.files.map(file => [file.fileId, file.sourceId])
     )

@@ -309,6 +309,48 @@ describe("rag files", () => {
       expect(mockProcessorSearch).not.toHaveBeenCalled()
     })
 
+    it.each([
+      ["new file", []],
+      [
+        "replaced file",
+        [
+          {
+            fileId: "file_1",
+            objectStoreKey: "objects/previous.md",
+            sourceId: "source-1",
+          },
+        ],
+      ],
+    ])("withholds answers from a store with a %s", async (_scenario, files) => {
+      mockKnowledgeBaseFind.mockResolvedValue(defaultKnowledgeBase)
+      mockKnowledgeBaseListFiles.mockResolvedValue([
+        {
+          _id: "file_1",
+          knowledgeBaseId: "kb_123",
+          filename: "current.md",
+          objectStoreKey: "objects/current.md",
+          status: KnowledgeBaseFileStatus.READY,
+        },
+      ])
+      mockEnsureWorkspaceGeminiStore.mockResolvedValue({
+        storeId: "previous-store",
+        files,
+      })
+      mockProcessorSearch.mockResolvedValue({
+        chunks: [],
+        answer: "Content from the previous store",
+      })
+
+      const result = await retrieveContextForOperation(
+        defaultAgent,
+        "operation_1",
+        "What is in the file?"
+      )
+
+      expect(result).toEqual({ text: "", chunks: [], sources: [] })
+      expect(mockProcessorSearch).not.toHaveBeenCalled()
+    })
+
     it("throws when the operation is not found on the agent", async () => {
       const agent = {
         _id: "agent_1",
@@ -541,10 +583,38 @@ describe("rag files", () => {
         .mockResolvedValueOnce([baseFile, devFile])
         .mockResolvedValueOnce([baseFile])
       mockEnsureWorkspaceGeminiStore
-        .mockResolvedValueOnce({ storeId: "dev-store", files: [] })
-        .mockResolvedValueOnce({ storeId: "prod-old-store", files: [] })
-        .mockResolvedValueOnce({ storeId: "prod-new-store", files: [] })
-        .mockResolvedValueOnce({ storeId: "dev-rebuilt-store", files: [] })
+        .mockResolvedValueOnce({
+          storeId: "dev-store",
+          files: [baseFile, devFile].map(file => ({
+            fileId: file._id,
+            objectStoreKey: file.objectStoreKey,
+            sourceId: file._id,
+          })),
+        })
+        .mockResolvedValueOnce({
+          storeId: "prod-old-store",
+          files: [{
+            fileId: baseFile._id,
+            objectStoreKey: baseFile.objectStoreKey,
+            sourceId: baseFile._id,
+          }],
+        })
+        .mockResolvedValueOnce({
+          storeId: "prod-new-store",
+          files: [baseFile, devFile].map(file => ({
+            fileId: file._id,
+            objectStoreKey: file.objectStoreKey,
+            sourceId: file._id,
+          })),
+        })
+        .mockResolvedValueOnce({
+          storeId: "dev-rebuilt-store",
+          files: [{
+            fileId: baseFile._id,
+            objectStoreKey: baseFile.objectStoreKey,
+            sourceId: baseFile._id,
+          }],
+        })
       const answersByStore = new Map([
         ["dev-store", "Dev answer"],
         ["prod-old-store", "Prod old answer"],
