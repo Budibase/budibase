@@ -11,12 +11,7 @@ import { fetch as fetchKnowledgeBases } from "./crud"
 import { listKnowledgeBaseFiles, removeKnowledgeBaseFile } from "./files"
 import { reconcileWorkspaceGeminiStores } from "./workspaceStore"
 
-export const reconcileWorkspaceKnowledge = async (options: {
-  knowledgeBases: KnowledgeBase[]
-  includeProcessingFiles?: boolean
-}): Promise<void> => {
-  await reconcileWorkspaceGeminiStores(options)
-}
+export { reconcileWorkspaceGeminiStores as reconcileWorkspaceKnowledge } from "./workspaceStore"
 
 export const removeDisconnectedSharePointFiles = async ({
   agents,
@@ -67,7 +62,7 @@ export const publishWorkspaceKnowledge = async (): Promise<void> => {
     agents,
     knowledgeBases,
   })
-  await reconcileWorkspaceKnowledge({
+  await reconcileWorkspaceGeminiStores({
     knowledgeBases,
     includeProcessingFiles: true,
   })
