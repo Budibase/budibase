@@ -112,7 +112,7 @@ describe("public roles API", () => {
     expect(user.admin?.global).toBe(true)
   })
 
-  it("rejects global admin grants when the admin is not a workspace builder", async () => {
+  it("allows global admin grants with a workspace header", async () => {
     await adminRequest.send(
       "post",
       "/roles/assign",
@@ -120,11 +120,11 @@ describe("public roles API", () => {
         userIds: [targetUser._id],
         admin: true,
       },
-      { status: 403 }
+      { status: 200 }
     )
 
     const user = await getGlobalUser(targetUser._id!)
-    expect(user.admin?.global).toBe(false)
+    expect(user.admin?.global).toBe(true)
   })
 
   it("preserves global builder privileges when assigning an app builder", async () => {

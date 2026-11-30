@@ -53,11 +53,13 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
     // Allow builders to specify their role via a header
     const isBuilder = users.isBuilder(globalUser, workspaceId)
 
-    // If you are using an API key that you have generated through the
-    // builder UI then you can only use it to access workspaces that you are
-    // a builder on.
-    if (isApiKey(ctx) && !ctx.internal && !isBuilder) {
-      ctx.throw(403, "API key requires builder access to this workspace")
+    // API keys require builder or global admin access to the workspace.
+    if (
+      isApiKey(ctx) &&
+      !ctx.internal &&
+      !users.isAdminOrBuilder(globalUser, workspaceId)
+    ) {
+      ctx.throw(403, "API key requires builder or global admin access")
     }
 
     const isDev = workspaceId && isDevWorkspaceID(workspaceId)

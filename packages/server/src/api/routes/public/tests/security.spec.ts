@@ -46,7 +46,7 @@ describe("check public API security", () => {
     )
   })
 
-  it("rejects an API key without workspace builder access even when the table is readable", async () => {
+  it("rejects an API key without builder or global admin access even when the table is readable", async () => {
     await config.api.permission.add({
       roleId: roles.BUILTIN_ROLE_IDS.BASIC,
       resourceId: table._id!,
