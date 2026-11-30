@@ -1,5 +1,5 @@
 import { roles } from "@budibase/backend-core"
-import { Table, User } from "@budibase/types"
+import { PermissionLevel, Table, User } from "@budibase/types"
 import { basicTable } from "../../../../tests/utilities/structures"
 import * as setup from "../../tests/utilities"
 import { PublicAPIRequest } from "./Request"
@@ -44,6 +44,16 @@ describe("check public API security", () => {
         status: 403,
       }
     )
+  })
+
+  it("rejects an API key without workspace builder access even when the table is readable", async () => {
+    await config.api.permission.add({
+      roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+      resourceId: table._id!,
+      level: PermissionLevel.READ,
+    })
+
+    await appUserRequest.rows.search(table._id!, {}, { status: 403 })
   })
 
   it("should re-direct when using cookie", async () => {
