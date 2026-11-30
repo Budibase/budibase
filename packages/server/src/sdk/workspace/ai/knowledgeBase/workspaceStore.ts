@@ -111,21 +111,6 @@ export const listWorkspaceGeminiStores = async () => {
   )
 }
 
-const rememberReplacedStoreForPublish = async (
-  store: WorkspaceGeminiStore
-): Promise<void> => {
-  const db = context.getWorkspaceDB()
-  const pending = await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)
-  if (
-    !pending ||
-    pending.previousStores.some(previous => previous.storeId === store.storeId)
-  ) {
-    return
-  }
-  pending.previousStores.push(store)
-  await db.put(pending)
-}
-
 export const beginWorkspaceGeminiPublish = async (): Promise<void> => {
   const db = context.getWorkspaceDB()
   if (await db.tryGet<WorkspaceGeminiPublish>(publishRecordId)) {
@@ -249,9 +234,11 @@ export const ensureWorkspaceGeminiStore = async (
       })
       const id = storeRecordId(knowledgeBaseId)
       const existing = await db.tryGet<WorkspaceGeminiStore>(id)
+      const existingIsPublishSnapshot = pending?.previousStores.some(
+        previous => previous.storeId === existing?.storeId
+      )
       if (!files.length) {
         if (existing) {
-          await rememberReplacedStoreForPublish(existing)
           await db.remove(existing)
           await syncKeyVectorStores().catch(error => {
             console.error(
@@ -262,7 +249,7 @@ export const ensureWorkspaceGeminiStore = async (
               }
             )
           })
-          if (!pending) {
+          if (!existingIsPublishSnapshot) {
             await deleteGeminiVectorStore(existing.storeId, {
               allowNotFound: false,
             }).catch(error => {
@@ -280,10 +267,6 @@ export const ensureWorkspaceGeminiStore = async (
           await markProcessingFilesReady(files)
         }
         return existing
-      }
-
-      if (existing) {
-        await rememberReplacedStoreForPublish(existing)
       }
 
       const storeId = await createGeminiFileStore(
@@ -373,7 +356,7 @@ export const ensureWorkspaceGeminiStore = async (
             }
           )
         })
-        if (existing && !pending) {
+        if (existing && !existingIsPublishSnapshot) {
           await deleteGeminiVectorStore(existing.storeId, {
             allowNotFound: false,
           }).catch(error => {

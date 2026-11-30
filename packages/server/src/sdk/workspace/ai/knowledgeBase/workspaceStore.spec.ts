@@ -312,6 +312,34 @@ describe("workspace Gemini store", () => {
     })
   })
 
+  it("keeps a new knowledge base hidden while cleaning up a failed attempt", async () => {
+    mockGetWorkspaceId.mockReturnValue("app_1")
+    mockListFiles.mockResolvedValue([readyFile])
+    await beginWorkspaceGeminiPublish()
+
+    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
+    expect(await ensureWorkspaceGeminiStore(knowledgeBase)).toBeUndefined()
+
+    await beginWorkspaceGeminiPublish()
+    mockListFiles.mockResolvedValue([
+      readyFile,
+      { ...readyFile, _id: "file_2", objectStoreKey: "objects/second.md" },
+    ])
+    await reconcileWorkspaceGeminiStores({ knowledgeBases: [knowledgeBase] })
+
+    expect(await ensureWorkspaceGeminiStore(knowledgeBase)).toBeUndefined()
+    expect(mockDeleteStore).toHaveBeenCalledWith("dev-store", {
+      allowNotFound: false,
+    })
+    await completeWorkspaceGeminiPublish()
+    expect((await ensureWorkspaceGeminiStore(knowledgeBase))?.storeId).toBe(
+      "prod-store"
+    )
+    expect(mockDeleteStore).not.toHaveBeenCalledWith("prod-store", {
+      allowNotFound: false,
+    })
+  })
+
   it("publishes new PROCESSING files after production ingestion succeeds", async () => {
     mockGetWorkspaceId.mockReturnValue("app_1")
     mockListFiles.mockResolvedValue([readyFile])
