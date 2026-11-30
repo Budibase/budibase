@@ -1,4 +1,5 @@
 import { KnowledgeBaseFileStatus, KnowledgeBaseType } from "@budibase/types"
+import { ObjectStoreBuckets } from "../../../../constants"
 
 let workspaceId = "app_dev_123"
 const workspaceFiles = new Map<string, Map<string, object>>()
@@ -112,7 +113,7 @@ describe("removeKnowledgeBaseFile", () => {
     await removeKnowledgeBaseFile(knowledgeBase, file)
 
     expect(mockDeleteObject).toHaveBeenCalledWith(
-      expect.anything(),
+      ObjectStoreBuckets.APPS,
       file.objectStoreKey
     )
     expect(workspaceFiles.get("app_123")?.has(file._id)).toBe(true)
@@ -133,7 +134,7 @@ describe("removeKnowledgeBaseFile", () => {
     await removeKnowledgeBaseFile(knowledgeBase, file)
 
     expect(mockDeleteObject).toHaveBeenCalledWith(
-      expect.anything(),
+      ObjectStoreBuckets.APPS,
       file.objectStoreKey
     )
   })
