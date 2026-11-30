@@ -211,6 +211,12 @@ describe("resetKnowledgeBaseStore", () => {
     await resetKnowledgeBaseStore(knowledgeBase as any)
 
     expect(mockCreateGeminiFileStore).toHaveBeenCalledWith("Support Docs")
+    expect(mockInvalidateActiveWorkspaceGeminiStore).toHaveBeenCalledWith(
+      "kb_1"
+    )
+    expect(
+      mockInvalidateActiveWorkspaceGeminiStore.mock.invocationCallOrder[0]
+    ).toBeLessThan(mockDeleteGeminiVectorStore.mock.invocationCallOrder[0])
     expect(mockDeleteGeminiVectorStore).toHaveBeenCalledWith("old-store-id")
     expect(db.put).toHaveBeenCalledWith(
       expect.objectContaining({

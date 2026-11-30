@@ -77,6 +77,19 @@ describe("geminiFileStore", () => {
     await expect(isGeminiFileSearchConfigured()).resolves.toBe(false)
   })
 
+  it("treats a missing store as removed by default but rejects strict deletion", async () => {
+    mockFetch.mockResolvedValue(
+      response({ ok: false, status: 404, text: "Store not found" })
+    )
+
+    await expect(
+      deleteGeminiVectorStore("missing-store")
+    ).resolves.toBeUndefined()
+    await expect(
+      deleteGeminiVectorStore("missing-store", { allowNotFound: false })
+    ).rejects.toMatchObject({ status: 404 })
+  })
+
   it("propagates unexpected LiteLLM credential lookup failures", async () => {
     mockFetch.mockResolvedValue(
       response({ ok: false, status: 500, text: "LiteLLM unavailable" })

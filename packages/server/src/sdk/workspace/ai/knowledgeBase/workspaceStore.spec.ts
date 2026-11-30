@@ -29,7 +29,9 @@ jest.mock("@budibase/backend-core", () => {
     },
     objectStore: {
       ...actual.objectStore,
-      getReadStream: async () => ({ stream: Readable.from(["file content"]) }),
+      getReadStream: async () => ({
+        stream: Readable.from([Buffer.from("file content")]),
+      }),
     },
   }
 })
@@ -258,6 +260,12 @@ describe("workspace Gemini store", () => {
       "geminiknowledgestore_kb_1"
     )
     expect(stored.storeId).toBe(initial?.storeId)
+    expect(mockDeleteStore).toHaveBeenCalledWith("prod-store", {
+      allowNotFound: false,
+    })
+    expect(mockDeleteStore).not.toHaveBeenCalledWith(initial?.storeId, {
+      allowNotFound: false,
+    })
   })
 
   it("keeps dev and prod file sets independent through add, publish, and deletion", async () => {

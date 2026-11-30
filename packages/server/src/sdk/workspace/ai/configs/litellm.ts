@@ -8,8 +8,6 @@ import {
 } from "@budibase/backend-core"
 import {
   AIConfigType,
-  Document,
-  DocumentType,
   BUDIBASE_AI_PROVIDER_ID,
   KnowledgeBaseType,
   LiteLLMKeyConfig,
@@ -542,16 +540,8 @@ export async function syncKeyVectorStores(additionalStoreIds: string[] = []) {
           .map(kb => kb.config.googleFileStoreId)
           .filter((storeId): storeId is string => !!storeId)
       )
-      const stores = await workspaceDb.allDocs<Document & { storeId: string }>({
-        startkey: `${DocumentType.GEMINI_KNOWLEDGE_STORE}_`,
-        endkey: `${DocumentType.GEMINI_KNOWLEDGE_STORE}_\ufff0`,
-        include_docs: true,
-      })
-      runtimeStoreIds.push(
-        ...stores.rows.flatMap(row =>
-          row.doc && !row.doc._deleted ? [row.doc.storeId] : []
-        )
-      )
+      const stores = await sdk.ai.knowledgeBase.listWorkspaceGeminiStores()
+      runtimeStoreIds.push(...stores.map(store => store.storeId))
     })
   }
   const vectorStoreIds = Array.from(

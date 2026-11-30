@@ -4,6 +4,8 @@ let workspaceId = "app_dev_123"
 const workspaceFiles = new Map<string, Map<string, object>>()
 const mockDeleteObject = jest.fn()
 const mockInvalidatePublishStore = jest.fn()
+const mockLockOptions = jest.fn()
+let otherWorkspaceError: Error | undefined
 
 jest.mock("@budibase/backend-core", () => {
   const actual = jest.requireActual("@budibase/backend-core")
@@ -25,7 +27,12 @@ jest.mock("@budibase/backend-core", () => {
         }
       },
       getWorkspaceDB: () => ({
-        tryGet: async (id: string) => workspaceFiles.get(workspaceId)?.get(id),
+        tryGet: async (id: string) => {
+          if (workspaceId === "app_123" && otherWorkspaceError) {
+            throw otherWorkspaceError
+          }
+          return workspaceFiles.get(workspaceId)?.get(id)
+        },
         remove: async (file: { _id: string }) => {
           workspaceFiles.get(workspaceId)?.delete(file._id)
         },
@@ -37,12 +44,10 @@ jest.mock("@budibase/backend-core", () => {
     },
     locks: {
       ...actual.locks,
-      doWithLock: async (
-        _options: unknown,
-        action: () => Promise<unknown>
-      ) => ({
-        result: await action(),
-      }),
+      doWithLock: async (options: unknown, action: () => Promise<unknown>) => {
+        mockLockOptions(options)
+        return { result: await action() }
+      },
     },
     events: {
       ...actual.events,
@@ -78,6 +83,7 @@ describe("removeKnowledgeBaseFile", () => {
     jest.clearAllMocks()
     workspaceId = "app_dev_123"
     workspaceFiles.clear()
+    otherWorkspaceError = undefined
     workspaceFiles.set("app_dev_123", new Map([[file._id, file]]))
     mockInvalidatePublishStore.mockResolvedValue(undefined)
     mockDeleteObject.mockResolvedValue(undefined)
@@ -91,6 +97,36 @@ describe("removeKnowledgeBaseFile", () => {
     expect(mockDeleteObject).not.toHaveBeenCalled()
     expect(workspaceFiles.get("app_dev_123")?.has(file._id)).toBe(false)
     expect(workspaceFiles.get("app_123")?.has(file._id)).toBe(true)
+    expect(mockInvalidatePublishStore).toHaveBeenCalledWith("kb_1")
+    expect(mockLockOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: "app_123" })
+    )
+  })
+
+  it("deletes the blob when production references a different object", async () => {
+    workspaceFiles.set(
+      "app_123",
+      new Map([[file._id, { ...file, objectStoreKey: "objects/new.md" }]])
+    )
+
+    await removeKnowledgeBaseFile(knowledgeBase, file)
+
+    expect(mockDeleteObject).toHaveBeenCalledWith(
+      expect.anything(),
+      file.objectStoreKey
+    )
+    expect(workspaceFiles.get("app_123")?.has(file._id)).toBe(true)
+  })
+
+  it("keeps the blob and record when the production lookup fails", async () => {
+    otherWorkspaceError = new Error("production database unavailable")
+
+    await expect(removeKnowledgeBaseFile(knowledgeBase, file)).rejects.toThrow(
+      "production database unavailable"
+    )
+
+    expect(mockDeleteObject).not.toHaveBeenCalled()
+    expect(workspaceFiles.get("app_dev_123")?.has(file._id)).toBe(true)
   })
 
   it("deletes the blob when no other workspace references it", async () => {

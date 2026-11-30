@@ -286,6 +286,29 @@ describe("rag files", () => {
       ],
     } as Agent
 
+    it("returns no knowledge when the workspace store is blocked", async () => {
+      mockKnowledgeBaseFind.mockResolvedValue(defaultKnowledgeBase)
+      mockKnowledgeBaseListFiles.mockResolvedValue([
+        {
+          _id: "file_1",
+          knowledgeBaseId: "kb_123",
+          filename: "ready.md",
+          objectStoreKey: "objects/ready.md",
+          status: KnowledgeBaseFileStatus.READY,
+        },
+      ])
+      mockEnsureWorkspaceGeminiStore.mockResolvedValue(undefined)
+
+      const result = await retrieveContextForOperation(
+        defaultAgent,
+        "operation_1",
+        "What is in the file?"
+      )
+
+      expect(result).toEqual({ text: "", chunks: [], sources: [] })
+      expect(mockProcessorSearch).not.toHaveBeenCalled()
+    })
+
     it("throws when the operation is not found on the agent", async () => {
       const agent = {
         _id: "agent_1",
@@ -496,7 +519,7 @@ describe("rag files", () => {
       })
     })
 
-    it("routes dev and prod questions to their active workspace stores", async () => {
+    it("passes each resolved workspace store id to the Gemini processor", async () => {
       const baseFile = {
         _id: "base_file",
         knowledgeBaseId: "kb_123",
