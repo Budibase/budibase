@@ -593,11 +593,13 @@ describe("rag files", () => {
         })
         .mockResolvedValueOnce({
           storeId: "prod-old-store",
-          files: [{
-            fileId: baseFile._id,
-            objectStoreKey: baseFile.objectStoreKey,
-            sourceId: baseFile._id,
-          }],
+          files: [
+            {
+              fileId: baseFile._id,
+              objectStoreKey: baseFile.objectStoreKey,
+              sourceId: baseFile._id,
+            },
+          ],
         })
         .mockResolvedValueOnce({
           storeId: "prod-new-store",
@@ -609,11 +611,13 @@ describe("rag files", () => {
         })
         .mockResolvedValueOnce({
           storeId: "dev-rebuilt-store",
-          files: [{
-            fileId: baseFile._id,
-            objectStoreKey: baseFile.objectStoreKey,
-            sourceId: baseFile._id,
-          }],
+          files: [
+            {
+              fileId: baseFile._id,
+              objectStoreKey: baseFile.objectStoreKey,
+              sourceId: baseFile._id,
+            },
+          ],
         })
       const answersByStore = new Map([
         ["dev-store", "Dev answer"],
