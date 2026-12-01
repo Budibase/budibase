@@ -1,12 +1,10 @@
 # -- the initial number of nodes in the CouchDB cluster.
 clusterSize: 3
 
-# -- If allowAdminParty is enabled the cluster will start up without any database
-# administrator account; i.e., all users will be granted administrative
-# access. Otherwise, the system will look for a Secret called
+# -- CouchDB 3 requires an administrator account. Setting allowAdminParty to
+# true is rejected during chart rendering. The chart uses a Secret called
 # <ReleaseName>-couchdb containing `adminUsername`, `adminPassword` and
 # `cookieAuthSecret` keys. See the `createAdminSecret` flag.
-# ref: https://kubernetes.io/docs/concepts/configuration/secret/
 allowAdminParty: false
 
 # Set it to true to automatically enable the cluster after installation.
