@@ -19,6 +19,7 @@ export const componentAttributes = (host, attributes = {}) => {
   let addedClasses = new Map()
   let idTarget
   let previousId = null
+  let hadIdAttribute = false
   let observer
   let classNames = []
   let id
@@ -29,9 +30,14 @@ export const componentAttributes = (host, attributes = {}) => {
     })
     addedClasses = new Map()
     if (previousId !== null && idTarget) {
-      idTarget.id = previousId
+      if (hadIdAttribute) {
+        idTarget.id = previousId
+      } else {
+        idTarget.removeAttribute("id")
+      }
       previousId = null
     }
+    hadIdAttribute = false
     idTarget = null
   }
 
@@ -54,6 +60,7 @@ export const componentAttributes = (host, attributes = {}) => {
     if (id) {
       idTarget = targets[0]
       previousId = idTarget.id
+      hadIdAttribute = idTarget.hasAttribute("id")
       idTarget.id = id
     }
     observeRoot()

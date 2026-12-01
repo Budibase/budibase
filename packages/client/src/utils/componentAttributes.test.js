@@ -97,6 +97,17 @@ describe("component attributes", () => {
     expect(component.id).toBe("existing-id")
   })
 
+  it("does not leave an empty ID attribute after cleanup", () => {
+    const host = document.createElement("div")
+    const component = document.createElement("div")
+    host.append(component)
+    const action = componentAttributes(host, { id: "welcome" })
+
+    action.destroy()
+
+    expect(component.hasAttribute("id")).toBe(false)
+  })
+
   it("applies selectors when the rendered root is replaced", async () => {
     const host = document.createElement("div")
     host.append(document.createElement("div"))
