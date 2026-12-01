@@ -915,6 +915,31 @@ describe("Replication", () => {
       expect((opts.filter as Function)(designDoc, {})).toBe(true)
     })
 
+    it("preserves production SharePoint records while publishing uploaded files", () => {
+      const replication = new Replication({
+        source: `${DocumentType.WORKSPACE_DEV}_source`,
+        target: `${DocumentType.WORKSPACE}_target`,
+      })
+      const protectedId = `${DocumentType.KNOWLEDGE_BASE_FILE}_protected`
+      const uploadedId = `${DocumentType.KNOWLEDGE_BASE_FILE}_uploaded`
+      const opts = replication.appReplicateOpts({
+        preserveSharePointFileIds: new Set([protectedId]),
+        tombstoneIds: [protectedId, uploadedId],
+      })
+      const filter = opts.filter as Function
+      expect(filter({ _id: protectedId, _deleted: true }, {})).toBe(false)
+      expect(filter({ _id: uploadedId, _deleted: true }, {})).toBe(true)
+      expect(
+        filter(
+          {
+            _id: `${DocumentType.KNOWLEDGE_BASE_FILE}_dev_sharepoint`,
+            source: { type: "sharepoint" },
+          },
+          {}
+        )
+      ).toBe(false)
+    })
+
     it("should use custom filter when provided", () => {
       const customFilter = jest.fn().mockReturnValue(false)
 

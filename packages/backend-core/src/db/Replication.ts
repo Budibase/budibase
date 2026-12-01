@@ -1,4 +1,10 @@
-import { Document, DocumentType, RuntimeDocumentTypes } from "@budibase/types"
+import {
+  Document,
+  DocumentType,
+  KnowledgeBaseFileDocument,
+  KnowledgeBaseFileSourceType,
+  RuntimeDocumentTypes,
+} from "@budibase/types"
 import PouchDB from "pouchdb"
 import { DesignDocuments, SEPARATOR } from "../constants"
 import { closePouchDB, getPouchDB } from "./couch"
@@ -31,6 +37,7 @@ type AppReplicationOptions = PouchDB.Replication.ReplicateOptions & {
   tablesToSync?: string[] | "all"
   tombstoneIds?: string[]
   tombstonesOnly?: boolean
+  preserveSharePointFileIds?: ReadonlySet<string>
 }
 
 interface TombstoneRevision {
@@ -564,6 +571,8 @@ class Replication {
     }
 
     const filter = opts.filter
+    const preserveSharePointFileIds = opts.preserveSharePointFileIds
+    delete opts.preserveSharePointFileIds
     const toDev = direction === ReplicationDirection.TO_DEV
     delete opts.filter
 
@@ -614,6 +623,25 @@ class Replication {
           startsWithID(doc._id, DocumentType.AUTO_COLUMN_STATE)
         ) {
           return false
+        }
+        if (
+          preserveSharePointFileIds &&
+          startsWithID(doc._id, DocumentType.AGENT_KNOWLEDGE_SOURCE_SYNC_STATE)
+        ) {
+          return false
+        }
+        if (
+          preserveSharePointFileIds &&
+          startsWithID(doc._id, DocumentType.KNOWLEDGE_BASE_FILE)
+        ) {
+          const sourceType = (doc as KnowledgeBaseFileDocument).source?.type
+          if (
+            preserveSharePointFileIds.has(doc._id) ||
+            sourceType === KnowledgeBaseFileSourceType.SHAREPOINT_SITE ||
+            sourceType === KnowledgeBaseFileSourceType.SHAREPOINT_LIST
+          ) {
+            return false
+          }
         }
         if (isData(doc._id)) {
           const isInSelectedTable =
