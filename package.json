@@ -135,7 +135,6 @@
     "passport": "0.6.0",
     "@azure/identity": "4.2.1",
     "kind-of": "6.0.3",
-    "globals": "15.13.0",
     "esm": "npm:esm-wallaby@3.2.35",
     "@types/koa": "3.0.1",
     "ws": "8.21.0"
