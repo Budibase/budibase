@@ -28,6 +28,23 @@ describe("component attributes", () => {
     expect(host.id).toBe("")
   })
 
+  it("applies classes to every rendered root and the ID to the first", () => {
+    const host = document.createElement("div")
+    const first = document.createElement("div")
+    const second = document.createElement("button")
+    host.append(first, second)
+
+    componentAttributes(host, {
+      classes: "tour-step",
+      id: "welcome-action",
+    })
+
+    expect(first.classList.contains("tour-step")).toBe(true)
+    expect(second.classList.contains("tour-step")).toBe(true)
+    expect(first.id).toBe("welcome-action")
+    expect(second.id).toBe("")
+  })
+
   it("does not change a component when selectors are unset", () => {
     const host = document.createElement("div")
     const component = document.createElement("div")
@@ -85,6 +102,25 @@ describe("component attributes", () => {
 
     expect(replacement.classList.contains("tour-step")).toBe(true)
     expect(replacement.id).toBe("welcome")
+    action.destroy()
+  })
+
+  it("restores selectors overwritten by a component render", async () => {
+    const host = document.createElement("div")
+    const component = document.createElement("div")
+    host.append(component)
+    const action = componentAttributes(host, {
+      classes: "tour-step",
+      id: "welcome",
+    })
+
+    component.className = "dynamic"
+    component.id = "dynamic-id"
+    await Promise.resolve()
+
+    expect(component.classList.contains("dynamic")).toBe(true)
+    expect(component.classList.contains("tour-step")).toBe(true)
+    expect(component.id).toBe("welcome")
     action.destroy()
   })
 })
