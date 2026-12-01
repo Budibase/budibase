@@ -12,11 +12,17 @@
 
   const routing: Readable<Routing> = getContext("routing")
 
-  $: workspaceConnections.select($routing?.params?.id ?? null)
-  $: templateId = $routing?.params?.templateId
-  $: template = templateId ? restTemplates.getById(templateId) : undefined
+  // Runs before the first render, so the editor mounts with the selection
+  $effect.pre(() => {
+    workspaceConnections.select($routing?.params?.id ?? null)
+  })
 
-  $: newConnection = {
+  let templateId = $derived($routing?.params?.templateId)
+  let template = $derived(
+    templateId ? restTemplates.getById(templateId) : undefined
+  )
+
+  let newConnection = $derived({
     source: "datasource",
     sourceId: "",
     name: template?.name || "",
@@ -25,14 +31,15 @@
     icon: undefined,
     auth: [],
     props: {},
-  } satisfies UIWorkspaceConnection
+  } satisfies UIWorkspaceConnection)
 
-  $: selected = $workspaceConnections.selected ?? newConnection
-  $: icon =
+  let selected = $derived($workspaceConnections.selected ?? newConnection)
+  let icon = $derived(
     selected.icon ??
-    (template?.icon
-      ? { type: "asset" as const, value: template.icon }
-      : undefined)
+      (template?.icon
+        ? { type: "asset" as const, value: template.icon }
+        : undefined)
+  )
 </script>
 
 {#if selected}
