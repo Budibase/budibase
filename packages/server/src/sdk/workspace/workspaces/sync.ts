@@ -192,6 +192,21 @@ export async function syncWorkspace(
         delete replOpts.selector
       }
       await replication.replicate(replOpts)
+      if (!opts?.automationOnly) {
+        try {
+          await context.doInWorkspaceContext(workspaceId, async () => {
+            const knowledgeBases = await sdk.ai.knowledgeBase.fetch()
+            await sdk.ai.knowledgeBase.reconcileWorkspaceKnowledge({
+              knowledgeBases,
+            })
+          })
+        } catch (error) {
+          console.log("Failed to rebuild workspace knowledge after sync", {
+            workspaceId,
+            error,
+          })
+        }
+      }
     } catch (err) {
       error = err
     } finally {
