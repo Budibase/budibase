@@ -121,7 +121,6 @@ const isAllowedImportType = (value: unknown): value is ResourceType =>
 
 const MAX_PACKAGE_DOCS = 1000
 const MAX_ENCRYPT_PASSWORD_LENGTH = 1024
-type PipelineDestination = Parameters<typeof pipeline>[1]
 
 const PROJECT_PACKAGE_FILE_ENTRY_TYPES = new Set([
   "File",
@@ -279,7 +278,7 @@ const validateProjectPackageBeforeExtraction = async (file: {
   })
 
   try {
-    await pipeline(stream, parser as PipelineDestination)
+    await pipeline(stream, parser as NodeJS.WritableStream)
     if (entries === 0) {
       throw new HTTPError("Project package is invalid.", 400)
     }
