@@ -21,7 +21,7 @@
     "bull": "4.10.1",
     "dd-trace": "5.131.1",
     "jsonwebtoken": "9.0.2",
-    "isolated-vm": "^6.0.1",
+    "isolated-vm": "^7.0.2",
     "lru-cache": "^7.14.1",
     "memorystream": "^0.3.1",
     "node-fetch": "2.6.7",
