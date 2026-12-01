@@ -51,7 +51,9 @@ if (descriptions.length) {
 
         expect(response).toEqual({
           connected: false,
-          error: expect.stringContaining("unable to verify the first certificate"),
+          error: expect.stringContaining(
+            "unable to verify the first certificate"
+          ),
         })
       })
     }
