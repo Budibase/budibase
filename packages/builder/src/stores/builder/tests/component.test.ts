@@ -819,6 +819,23 @@ describe("Component store", () => {
     expect(provider["dataSource"]).toBeUndefined()
   })
 
+  it("updateComponentSetting - preserves custom component selectors", () => {
+    const component = getComponentFixture(`${COMP_PREFIX}/container`).json()
+
+    expect(
+      testStore.updateComponentSetting(
+        "_customClasses",
+        "tour-step primary"
+      )(component)
+    ).toBe(true)
+    expect(
+      testStore.updateComponentSetting("_customId", "welcome")(component)
+    ).toBe(true)
+
+    expect(component._customClasses).toBe("tour-step primary")
+    expect(component._customId).toBe("welcome")
+  })
+
   it("updateComponentSetting - ignore 'resetOn' behaviour if query datasource is updated but not replaced", () => {
     // A unique scenario where simply altering the datasource and not replacing it
     // should not trigger a reset of related settings like filter.
