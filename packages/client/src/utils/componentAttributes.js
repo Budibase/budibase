@@ -1,15 +1,7 @@
 const getClassNames = classes => {
-  if (typeof classes !== "string") {
-    return []
-  }
-  return [
-    ...new Set(
-      classes
-        .trim()
-        .split(/[\s,]+/)
-        .filter(Boolean)
-    ),
-  ]
+  return typeof classes === "string"
+    ? [...new Set(classes.split(/[\s,]+/).filter(Boolean))]
+    : []
 }
 
 /**
@@ -18,44 +10,46 @@ const getClassNames = classes => {
  * would not provide a useful anchor target or layout element.
  */
 export const componentAttributes = (host, attributes = {}) => {
-  let target
-  let addedClasses = []
+  let targets = []
+  let addedClasses = new Map()
+  let idTarget
   let previousId = null
   let observer
-  let currentAttributes = attributes
+  let classNames = []
+  let id
 
   const clear = () => {
-    if (!target) {
-      return
-    }
-    addedClasses.forEach(className => target.classList.remove(className))
-    addedClasses = []
-    if (previousId !== null) {
-      target.id = previousId
+    addedClasses.forEach((classNames, target) => {
+      target.classList.remove(...classNames)
+    })
+    addedClasses = new Map()
+    if (previousId !== null && idTarget) {
+      idTarget.id = previousId
       previousId = null
     }
+    idTarget = null
   }
 
-  const apply = (nextAttributes = {}) => {
-    currentAttributes = nextAttributes
+  const apply = () => {
     clear()
-    target = host.firstElementChild
-    if (!target) {
+    targets = [...host.children]
+    if (!targets.length) {
       observeRoot()
       return
     }
 
-    getClassNames(nextAttributes.classes).forEach(className => {
-      if (!target.classList.contains(className)) {
-        target.classList.add(className)
-        addedClasses.push(className)
-      }
+    targets.forEach(target => {
+      const classesToAdd = classNames.filter(
+        className => !target.classList.contains(className)
+      )
+      target.classList.add(...classesToAdd)
+      addedClasses.set(target, classesToAdd)
     })
 
-    const id = nextAttributes.id?.trim()
-    if (id && !/\s/.test(id)) {
-      previousId = target.id
-      target.id = id
+    if (id) {
+      idTarget = targets[0]
+      previousId = idTarget.id
+      idTarget.id = id
     }
     observeRoot()
   }
@@ -63,25 +57,49 @@ export const componentAttributes = (host, attributes = {}) => {
   const observeRoot = () => {
     observer?.disconnect()
     observer = null
-    const id = currentAttributes.id?.trim()
-    const hasAttributes =
-      getClassNames(currentAttributes.classes).length > 0 ||
-      (id && !/\s/.test(id))
+    const hasAttributes = classNames.length > 0 || id
     if (!hasAttributes || !window.MutationObserver) {
       return
     }
     observer = new MutationObserver(() => {
-      if (host.firstElementChild !== target) {
-        apply(currentAttributes)
+      if (
+        host.children.length !== targets.length ||
+        [...host.children].some((target, index) => target !== targets[index])
+      ) {
+        apply()
+      } else if (!selectorsAreApplied()) {
+        apply()
       }
     })
     observer.observe(host, { childList: true })
+    targets.forEach(target => {
+      observer.observe(target, {
+        attributes: true,
+        attributeFilter: ["class", "id"],
+      })
+    })
   }
 
-  apply(attributes)
+  const selectorsAreApplied = () => {
+    return (
+      targets.every(target =>
+        classNames.every(className => target.classList.contains(className))
+      ) &&
+      (!id || targets[0]?.id === id)
+    )
+  }
+
+  const update = (attributes = {}) => {
+    classNames = getClassNames(attributes.classes)
+    const customId = attributes.id?.trim()
+    id = customId && !/\s/.test(customId) ? customId : null
+    apply()
+  }
+
+  update(attributes)
 
   return {
-    update: apply,
+    update,
     destroy: () => {
       observer?.disconnect()
       clear()

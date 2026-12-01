@@ -77,7 +77,23 @@
 
   const updateSelector = async (setting, value) => {
     try {
-      await componentStore.updateSetting(setting.key, value)
+      const selectorValue =
+        setting.key === "_customId" && typeof value === "string"
+          ? value.trim()
+          : value
+      if (
+        setting.key === "_customId" &&
+        typeof selectorValue === "string" &&
+        /\s/.test(selectorValue)
+      ) {
+        notifications.error("HTML IDs cannot contain spaces")
+        return
+      }
+      if (onSave) {
+        await onSave(selectorValue, setting.key)
+      } else {
+        await componentStore.updateSetting(setting.key, selectorValue)
+      }
     } catch (error) {
       notifications.error("Error updating CSS selector")
     }
