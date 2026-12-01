@@ -78,27 +78,16 @@ const enrichJsonTemplate = (
 const enrichJsonValue = (
   value: JSONValue,
   parameters: object,
-  options: EnrichJsonOptions,
-  path: string[] = []
+  options: EnrichJsonOptions
 ): JSONValue => {
   if (Array.isArray(value)) {
-    return value.map(item => enrichJsonValue(item, parameters, options, path))
+    return value.map(item => enrichJsonValue(item, parameters, options))
   }
 
   if (value === null || typeof value !== "object") {
-    if (typeof value !== "string") {
-      return value
-    }
-    if (path.join(".") === "steps.value.value") {
-      return JSON.stringify(
-        processJsonStringSync(value, parameters, {
-          noEscaping: true,
-          noHelpers: true,
-          escapeNewlines: false,
-        })
-      )
-    }
-    return processTemplateString(value, parameters, options)
+    return typeof value === "string"
+      ? processTemplateString(value, parameters, options)
+      : value
   }
 
   const enrichedQuery: Record<string, JSONValue> = {}
@@ -114,7 +103,7 @@ const enrichJsonValue = (
     setJsonKey(
       enrichedQuery,
       enrichedKey,
-      enrichJsonValue(fieldValue, parameters, options, [...path, enrichedKey])
+      enrichJsonValue(fieldValue, parameters, options)
     )
   }
   return enrichedQuery
@@ -149,7 +138,7 @@ const enrichContextObject = async (
       setJsonKey(
         enrichedQuery,
         enrichedKey,
-        enrichJsonValue(fieldValue, parameters, jsonOptions, [enrichedKey])
+        enrichJsonValue(fieldValue, parameters, jsonOptions)
       )
     }
   }

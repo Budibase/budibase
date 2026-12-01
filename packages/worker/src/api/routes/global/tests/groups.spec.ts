@@ -248,17 +248,15 @@ describe("/api/global/groups", () => {
           await config.api.groups.saveGroup(structures.groups.UserGroup())
         ).body._id
 
-        await Promise.all(
-          Array.from({ length: 30 }).map(async (_, i) => {
-            const email = `user${i}+${generator.guid()}@example.com`
-            const user = await config.api.users.saveUser({
-              ...structures.users.user(),
-              email,
-            })
-            users.push({ _id: user.body._id, email })
-          })
+        const response = await config.api.users.bulkCreateUsers(
+          Array.from({ length: 21 }).map((_, i) => ({
+            ...structures.users.user(),
+            email: `user${i}+${generator.guid()}@example.com`,
+          }))
         )
-        users = users.sort((a, b) => a._id.localeCompare(b._id))
+        users = (response.created?.successful || []).sort((a, b) =>
+          a._id.localeCompare(b._id)
+        )
         await config.api.groups.updateGroupUsers(groupId, {
           add: users.map(u => u._id),
           remove: [],

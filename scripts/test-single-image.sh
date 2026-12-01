@@ -41,4 +41,8 @@ else
 fi
 
 echo "Testing ${IMAGE} against ${CONFIG}"
-exec "${CST}" test --image "${IMAGE}" --config "${CONFIG}"
+"${CST}" test --image "${IMAGE}" --config "${CONFIG}"
+
+echo "Testing CouchDB credentials in ${IMAGE}"
+./hosting/single/test-couchdb-credentials.sh \
+    "${IMAGE}" "${VULNERABLE_IMAGE:-budibase/budibase:v4.1.0}"
