@@ -37,6 +37,7 @@ import {
   isLogicalSearchOperator,
   isRangeSearchOperator,
   EscalationStepInputs,
+  type ExecuteFunctionStepInputs,
   LoopV2Step,
   LoopV2StepInputs,
   ActionSourceContext,
@@ -358,6 +359,7 @@ class Orchestrator {
   private readonly runId: string
   private emitter: ContextEmitter
   private stopped: boolean
+  private readonly cancellationController = new AbortController()
   private readonly onProgress?: (event: AutomationTestProgressEvent) => void
   private readonly isTestRun: boolean
 
@@ -622,6 +624,7 @@ class Orchestrator {
         }
       } catch (err: any) {
         if (err.errno === "ETIME") {
+          this.cancellationController.abort()
           span.addTags({ timeout: true })
           result.status = AutomationStatus.TIMED_OUT
           stepResults = ctx._stepResults
@@ -743,6 +746,7 @@ class Orchestrator {
           result.inputs?.continueOnError === true &&
           [
             AutomationActionStepId.API_REQUEST,
+            AutomationActionStepId.EXECUTE_FUNCTION,
             AutomationActionStepId.EXECUTE_QUERY,
             AutomationActionStepId.TRIGGER_AUTOMATION_RUN,
           ].includes(result.stepId)
@@ -1133,7 +1137,17 @@ class Orchestrator {
             ? (inputs as EscalationStepInputs)
             : undefined
         const resolutionStrategy = escalationInputs?.resolutionStrategy
-        inputs = await processObject(inputs, ctx)
+        if (step.stepId === AutomationActionStepId.EXECUTE_FUNCTION) {
+          const functionStepInputs = inputs as ExecuteFunctionStepInputs
+          if (typeof functionStepInputs.functionId === "string") {
+            inputs = {
+              ...functionStepInputs,
+              functionId: processStringSync(functionStepInputs.functionId, ctx),
+            }
+          }
+        } else {
+          inputs = await processObject(inputs, ctx)
+        }
         if (escalationInputs && resolutionStrategy !== undefined) {
           ;(inputs as EscalationStepInputs).resolutionStrategy =
             resolutionStrategy
@@ -1147,18 +1161,20 @@ class Orchestrator {
 
       let outputs
       try {
-        outputs = await tracer.trace("fn", () =>
-          fn({
-            inputs,
-            appId: this.appId,
-            emitter: this.emitter,
-            context: ctx,
-            automationId: this.automation._id,
-            automationName: this.automation.name,
-            stepId: step.id,
-            isTestRun: this.isTestRun,
-          })
-        )
+        const actionInput = {
+          inputs,
+          appId: this.appId,
+          emitter: this.emitter,
+          context: ctx,
+          automationId: this.automation._id,
+          automationName: this.automation.name,
+          stepId: step.id,
+          isTestRun: this.isTestRun,
+          ...(step.stepId === AutomationActionStepId.EXECUTE_FUNCTION
+            ? { signal: this.cancellationController.signal }
+            : {}),
+        }
+        outputs = await tracer.trace("fn", () => fn(actionInput))
       } catch (err: any) {
         const errorMessage = automationUtils.getError(err)
         return stepFailure(step, {
@@ -1177,6 +1193,13 @@ class Orchestrator {
       }
       if (
         step.stepId === AutomationActionStepId.TRIGGER_AUTOMATION_RUN &&
+        "status" in outputs &&
+        outputs.status === AutomationStatus.STOPPED
+      ) {
+        this.stopped = true
+      }
+      if (
+        step.stepId === AutomationActionStepId.EXECUTE_FUNCTION &&
         "status" in outputs &&
         outputs.status === AutomationStatus.STOPPED
       ) {
