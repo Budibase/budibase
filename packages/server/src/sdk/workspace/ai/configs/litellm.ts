@@ -1,5 +1,6 @@
 import {
   context,
+  db as dbCore,
   docIds,
   HTTPError,
   locks,
@@ -8,7 +9,6 @@ import {
 import {
   AIConfigType,
   BUDIBASE_AI_PROVIDER_ID,
-  KnowledgeBaseType,
   LiteLLMKeyConfig,
   ReasoningEffort,
   LockName,
@@ -519,18 +519,40 @@ async function regenerateWorkspaceKey() {
 }
 
 export async function syncKeyVectorStores() {
-  const kbs = await sdk.ai.knowledgeBase.fetch()
-  const vectorStoreIds = kbs
-    .filter(kb => kb.type === KnowledgeBaseType.GEMINI)
-    .map(kb => kb.config.googleFileStoreId)
-    .filter((id): id is string => !!id)
-    .sort()
-
+  const workspaceId = context.getOrThrowWorkspaceId()
   const { keyId } = await getKeySettings()
-  await updateKey({
-    keyId,
-    vectorStoreIds,
-  })
+  await locks.doWithLock(
+    {
+      name: LockName.LITELLM_KEY,
+      type: LockType.AUTO_EXTEND,
+      resource: dbCore.getProdWorkspaceID(workspaceId),
+    },
+    async () => {
+      const workspaceIds = new Set([
+        dbCore.getDevWorkspaceID(workspaceId),
+        dbCore.getProdWorkspaceID(workspaceId),
+      ])
+      const runtimeStoreIds: string[] = []
+      for (const id of workspaceIds) {
+        await context.doInWorkspaceContext(id, async () => {
+          const workspaceDb = context.getWorkspaceDB()
+          if (!(await workspaceDb.exists())) {
+            return
+          }
+          const stores = await sdk.ai.knowledgeBase.listWorkspaceGeminiStores()
+          runtimeStoreIds.push(
+            ...stores.flatMap(store => (store.storeId ? [store.storeId] : []))
+          )
+        })
+      }
+      const vectorStoreIds = Array.from(new Set(runtimeStoreIds)).sort()
+
+      await updateKey({
+        keyId,
+        vectorStoreIds,
+      })
+    }
+  )
 }
 
 export async function syncKeyModels() {

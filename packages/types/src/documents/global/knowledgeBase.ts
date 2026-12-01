@@ -8,7 +8,7 @@ export interface GeminiKnowledgeBase extends Document {
   name: string
   type: KnowledgeBaseType.GEMINI
   config: {
-    googleFileStoreId: string
+    googleFileStoreId?: string
   }
 }
 
@@ -53,16 +53,19 @@ export type KnowledgeBaseFileSource =
   | SharePointKnowledgeBaseFileSource
   | SharePointListKnowledgeBaseFileSource
 
-export interface KnowledgeBaseFile extends Document {
+export interface KnowledgeBaseFileDocument extends Document {
   knowledgeBaseId: string
   source?: KnowledgeBaseFileSource
   filename: string
   mimetype?: string
   size?: number
   objectStoreKey: string
+  uploadedBy: string
+}
+
+export interface KnowledgeBaseFile extends KnowledgeBaseFileDocument {
   ragSourceId?: string
   status: KnowledgeBaseFileStatus
-  uploadedBy: string
   errorMessage?: string
   processedAt?: string
 }

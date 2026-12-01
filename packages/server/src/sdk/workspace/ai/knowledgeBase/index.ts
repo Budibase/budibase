@@ -8,3 +8,5 @@ export {
   isGeminiFileSearchConfigured,
 } from "./geminiFileStore"
 export * from "./uploads"
+export * from "./publish"
+export { listWorkspaceGeminiStores } from "./workspaceStore"

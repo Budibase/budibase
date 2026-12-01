@@ -9,10 +9,10 @@ import {
   KnowledgeBaseType,
   LockName,
   LockType,
-  type WithRequired,
 } from "@budibase/types"
 import { HTTPError, locks, objectStore } from "@budibase/backend-core"
 import { agents as agentsSdk, knowledgeBase as knowledgeBaseSdk } from ".."
+import { enqueueWorkspaceGeminiSync } from "./ragQueue"
 import { RetrievedContextChunk } from "./processors"
 import { GeminiRagProcessor } from "./processors/gemini"
 import {
@@ -21,6 +21,7 @@ import {
   type TabularRowExactMatch,
 } from "./processors/tabularText"
 import { ObjectStoreBuckets } from "../../../../constants"
+import { findWorkspaceGeminiStore } from "../knowledgeBase/workspaceStore"
 import {
   deleteKnowledgeSourceSyncStateForOperation,
   deleteSharePointFilesForOperationSite,
@@ -437,47 +438,6 @@ export const getFileUrlForAgent = async (
   )
 }
 
-const assertKnowledgeBaseHasId: (
-  knowledgeBase: KnowledgeBase
-) => asserts knowledgeBase is WithRequired<KnowledgeBase, "_id"> = (
-  knowledgeBase: KnowledgeBase
-) => {
-  if (!knowledgeBase._id) {
-    throw new Error("Knowledge base id not set")
-  }
-}
-
-function getProcessor(kb: WithRequired<KnowledgeBase, "_id">) {
-  const ProcessorClassByType = {
-    [KnowledgeBaseType.GEMINI]: GeminiRagProcessor,
-  }
-
-  const ProcessorClass = ProcessorClassByType[kb.type]
-  if (!ProcessorClass) {
-    throw new Error(`RAG processor is not configured for ${kb.type}`)
-  }
-
-  return new ProcessorClass(kb)
-}
-
-export const ingestKnowledgeBaseFile = async (
-  knowledgeBase: KnowledgeBase,
-  knowledgeBaseFile: KnowledgeBaseFile,
-  fileBuffer: Buffer
-): Promise<void> => {
-  assertKnowledgeBaseHasId(knowledgeBase)
-  const knowledgeBaseFileId = knowledgeBaseFile._id
-  if (!knowledgeBaseFileId) {
-    throw new Error("Knowledge base file id not set")
-  }
-
-  const processor = getProcessor(knowledgeBase)
-  await processor.ingestKnowledgeBaseFile(
-    { ...knowledgeBaseFile, _id: knowledgeBaseFileId },
-    fileBuffer
-  )
-}
-
 interface RetrievedContextResult {
   text: string
   chunks: RetrievedContextChunk[]
@@ -510,31 +470,76 @@ export const retrieveContextForOperation = async (
     }
 
     const knowledgeBaseFiles =
-      await knowledgeBaseSdk.listKnowledgeBaseFiles(knowledgeBaseId)
-    files.push(...knowledgeBaseFiles)
-
-    const readyFiles = knowledgeBaseFiles.filter(
-      file => file.status === KnowledgeBaseFileStatus.READY
-    )
+      await knowledgeBaseSdk.listKnowledgeBaseFileDocuments(knowledgeBaseId)
+    const workspaceStore = await findWorkspaceGeminiStore(knowledgeBaseId)
+    if (
+      !workspaceStore?.storeId &&
+      knowledgeBaseFiles.some(
+        file =>
+          file._id &&
+          workspaceStore?.failures?.[file._id]?.objectStoreKey !==
+            file.objectStoreKey
+      )
+    ) {
+      await enqueueWorkspaceGeminiSync({
+        knowledgeBaseId,
+        initialize: true,
+      }).catch(error =>
+        console.error("Failed to queue workspace knowledge sync", error)
+      )
+    }
+    if (!workspaceStore?.storeId || workspaceStore.upload) {
+      continue
+    }
+    const filesById = new Map(knowledgeBaseFiles.map(file => [file._id, file]))
+    const readyFiles: KnowledgeBaseFile[] = []
+    for (const indexed of workspaceStore.files) {
+      const file = filesById.get(indexed.fileId)
+      if (!file || file.objectStoreKey !== indexed.objectStoreKey) {
+        break
+      }
+      readyFiles.push({
+        ...file,
+        status: KnowledgeBaseFileStatus.READY,
+        ragSourceId: indexed.sourceId,
+      })
+    }
+    if (
+      !readyFiles.length ||
+      readyFiles.length !== workspaceStore.files.length
+    ) {
+      continue
+    }
     const readyFileSources = readyFiles
       .map(file => file.ragSourceId)
       .filter((id): id is string => !!id)
-
-    if (readyFiles.length === 0) {
-      continue
-    }
 
     const exactTabularMatchResult = await retrieveExactTabularMatches(
       readyFiles,
       question
     )
-    chunks.push(...exactTabularMatchResult.chunks)
 
     const readyFileSourceIds = new Set(readyFileSources)
     const readySourceIdByFilename = getReadySourceIdByFilename(readyFiles)
-    assertKnowledgeBaseHasId(knowledgeBase)
-    const processor = getProcessor(knowledgeBase)
-    const returned = await processor.search(question)
+    const returned = await new GeminiRagProcessor(
+      workspaceStore.storeId
+    ).search(question)
+    const latestFiles =
+      await knowledgeBaseSdk.listKnowledgeBaseFileDocuments(knowledgeBaseId)
+    const latestStore = await findWorkspaceGeminiStore(knowledgeBaseId)
+    const latestVersions = new Map(
+      latestFiles.map(file => [file._id, file.objectStoreKey])
+    )
+    if (
+      latestStore?._rev !== workspaceStore._rev ||
+      readyFiles.some(
+        file => latestVersions.get(file._id) !== file.objectStoreKey
+      )
+    ) {
+      continue
+    }
+    files.push(...readyFiles)
+    chunks.push(...exactTabularMatchResult.chunks)
     if (returned.answer) {
       answers.push(returned.answer)
     }
@@ -713,17 +718,4 @@ const retrieveExactTabularMatches = async (
   }
 
   return { chunks, matchesBySourceId }
-}
-
-export const deleteKnowledgeBaseFileChunks = async (
-  knowledgeBase: KnowledgeBase,
-  sourceIds: string[]
-) => {
-  if (!sourceIds || sourceIds.length === 0) {
-    return
-  }
-  assertKnowledgeBaseHasId(knowledgeBase)
-
-  const processor = getProcessor(knowledgeBase)
-  await processor.deleteFiles(sourceIds)
 }

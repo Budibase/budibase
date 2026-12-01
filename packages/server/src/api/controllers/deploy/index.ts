@@ -493,14 +493,22 @@ export const publishWorkspaceInternal = async (
 
         await devDb.compact()
         await sdk.tables.sqs.withDefinitionRebuildLocks([devId, prodId], () =>
-          replication!.replicateApp({
-            isCreation: !isPublished,
-            tablesToSync,
-            // don't use checkpoints, this can stop previously ignored data being replicated
-            checkpoint: !seedTables,
-            filter: tableFilter,
-          })
+          sdk.ai.knowledgeBase.replicateWorkspaceKnowledge(
+            preserveSharePointFileIds =>
+              replication!.replicateApp({
+                isCreation: !isPublished,
+                tablesToSync,
+                // don't use checkpoints, this can stop previously ignored data being replicated
+                checkpoint: !seedTables,
+                filter: tableFilter,
+                preserveSharePointFileIds,
+              })
+          )
         )
+
+        await context.doInWorkspaceContext(prodId, async () => {
+          await sdk.ai.knowledgeBase.publishWorkspaceKnowledge()
+        })
 
         const updatedProdTables =
           await sdk.tables.sqs.withDefinitionRebuildLock(

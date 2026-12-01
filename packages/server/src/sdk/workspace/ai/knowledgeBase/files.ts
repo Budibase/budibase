@@ -4,20 +4,28 @@ import {
   docIds,
   events,
   HTTPError,
+  locks,
   objectStore,
 } from "@budibase/backend-core"
 import {
   DocumentType,
   KnowledgeBase,
   KnowledgeBaseFile,
+  KnowledgeBaseFileDocument,
   KnowledgeBaseFileSource,
   KnowledgeBaseFileStatus,
+  LockName,
+  LockType,
   RequiredKeys,
   ToDocCreateMetadata,
   WithRequired,
 } from "@budibase/types"
+import { enqueueWorkspaceGeminiSync } from "../rag/ragQueue"
+import {
+  findWorkspaceGeminiStore,
+  type WorkspaceGeminiStore,
+} from "./workspaceStore"
 import { ObjectStoreBuckets } from "../../../../constants"
-import { deleteKnowledgeBaseFileChunks } from "../rag/files"
 
 interface CreateKnowledgeBaseFileOptions {
   id: string
@@ -28,7 +36,6 @@ interface CreateKnowledgeBaseFileOptions {
   size?: number
   uploadedBy: string
   objectStoreKey: string
-  ragSourceId?: string
 }
 
 export const createKnowledgeBaseFile = async (
@@ -44,14 +51,13 @@ export const createKnowledgeBaseFile = async (
     size,
     uploadedBy,
     objectStoreKey,
-    ragSourceId,
   } = options
   const _id = id || docIds.generateKnowledgeBaseFileID(knowledgeBaseId)
   if (!docIds.isKnowledgeBaseFileID(_id)) {
     throw new Error(`Id ${_id} is not valid for a knowledge base file`)
   }
 
-  const doc: RequiredKeys<ToDocCreateMetadata<KnowledgeBaseFile>> = {
+  const doc: RequiredKeys<ToDocCreateMetadata<KnowledgeBaseFileDocument>> = {
     _id,
     knowledgeBaseId,
     source,
@@ -59,44 +65,68 @@ export const createKnowledgeBaseFile = async (
     mimetype,
     size,
     objectStoreKey,
-    ragSourceId: ragSourceId || _id,
-    status: KnowledgeBaseFileStatus.PROCESSING,
     uploadedBy,
-    errorMessage: undefined,
-    processedAt: undefined,
   }
 
   const { rev } = await db.put(doc)
   return {
     ...doc,
     _rev: rev,
+    status: KnowledgeBaseFileStatus.PROCESSING,
   }
 }
 
-export const updateKnowledgeBaseFile = async (
-  file: KnowledgeBaseFile
-): Promise<KnowledgeBaseFile> => {
-  const db = context.getWorkspaceDB()
-  const updated = { ...file }
-  const { rev } = await db.put(file)
-  updated._rev = rev
-  return updated
+const fileWithIngestionState = ({
+  file,
+  store,
+  indexed,
+}: {
+  file: KnowledgeBaseFileDocument
+  store?: WorkspaceGeminiStore
+  indexed?: WorkspaceGeminiStore["files"][number]
+}): KnowledgeBaseFile => {
+  const failed = file._id ? store?.failures?.[file._id] : undefined
+  const matchingFailure =
+    failed?.objectStoreKey === file.objectStoreKey &&
+    failed.retryAt === undefined
+      ? failed
+      : undefined
+  const ready =
+    indexed?.objectStoreKey === file.objectStoreKey ? indexed : undefined
+  let status = KnowledgeBaseFileStatus.PROCESSING
+  if (matchingFailure) {
+    status = KnowledgeBaseFileStatus.FAILED
+  } else if (ready) {
+    status = KnowledgeBaseFileStatus.READY
+  }
+  return {
+    ...file,
+    status,
+    ragSourceId: ready?.sourceId,
+    processedAt: ready?.processedAt,
+    errorMessage: matchingFailure?.message,
+  }
 }
 
 export const getKnowledgeBaseFileOrThrow = async (fileId: string) => {
   const db = context.getWorkspaceDB()
-  const file = await db.tryGet<KnowledgeBaseFile>(fileId)
+  const file = await db.tryGet<KnowledgeBaseFileDocument>(fileId)
   if (!file || file._deleted) {
     throw new HTTPError("Knowledge base file not found", 404)
   }
-  return file
+  const store = await findWorkspaceGeminiStore(file.knowledgeBaseId)
+  return fileWithIngestionState({
+    file,
+    store,
+    indexed: store?.files.find(indexed => indexed.fileId === fileId),
+  })
 }
 
-export const listKnowledgeBaseFiles = async (
+export const listKnowledgeBaseFileDocuments = async (
   knowledgeBaseId: string
-): Promise<KnowledgeBaseFile[]> => {
+): Promise<KnowledgeBaseFileDocument[]> => {
   const db = context.getWorkspaceDB()
-  const response = await db.allDocs<KnowledgeBaseFile>(
+  const response = await db.allDocs<KnowledgeBaseFileDocument>(
     docIds.getDocParams(DocumentType.KNOWLEDGE_BASE_FILE, knowledgeBaseId, {
       include_docs: true,
     })
@@ -112,48 +142,74 @@ export const listKnowledgeBaseFiles = async (
     })
 }
 
-export const removeKnowledgeBaseFile = async (
-  knowledgeBase: KnowledgeBase,
-  file: KnowledgeBaseFile
-) => {
-  let isFileInProduction = false
-
-  try {
-    const prodWorkspaceId = db.getProdWorkspaceID(
-      context.getOrThrowWorkspaceId()
-    )
-    await context.doInWorkspaceContext(prodWorkspaceId, async () => {
-      await getKnowledgeBaseFileOrThrow(file._id!)
-      isFileInProduction = true
+export const listKnowledgeBaseFiles = async (knowledgeBaseId: string) => {
+  const [files, store] = await Promise.all([
+    listKnowledgeBaseFileDocuments(knowledgeBaseId),
+    findWorkspaceGeminiStore(knowledgeBaseId),
+  ])
+  const indexed = new Map(store?.files.map(file => [file.fileId, file]))
+  return files.map(file =>
+    fileWithIngestionState({
+      file,
+      store,
+      indexed: file._id ? indexed.get(file._id) : undefined,
     })
-  } catch (error: any) {
-    if (error?.status !== 404) {
-      throw error
+  )
+}
+
+export const removeKnowledgeBaseFile = async (
+  _knowledgeBase: KnowledgeBase,
+  file: KnowledgeBaseFileDocument
+) => {
+  const workspaceId = context.getOrThrowWorkspaceId()
+  await locks.doWithLock(
+    {
+      name: LockName.GEMINI_KNOWLEDGE_STORE_BUILD,
+      type: LockType.AUTO_EXTEND,
+      resource: db.getProdWorkspaceID(workspaceId),
+    },
+    async () => {
+      let isFileReferencedInOtherWorkspace = false
+
+      try {
+        const otherWorkspaceId = db.isProdWorkspaceID(workspaceId)
+          ? db.getDevWorkspaceID(workspaceId)
+          : db.getProdWorkspaceID(workspaceId)
+        await context.doInWorkspaceContext(otherWorkspaceId, async () => {
+          const otherFile = await context
+            .getWorkspaceDB()
+            .tryGet<KnowledgeBaseFileDocument>(file._id!)
+          isFileReferencedInOtherWorkspace =
+            otherFile?.objectStoreKey === file.objectStoreKey
+        })
+      } catch (error: any) {
+        if (error?.status !== 404) {
+          throw error
+        }
+      }
+
+      await context.getWorkspaceDB().remove(file)
+
+      if (file.objectStoreKey && !isFileReferencedInOtherWorkspace) {
+        try {
+          await objectStore.deleteFile(
+            ObjectStoreBuckets.APPS,
+            file.objectStoreKey
+          )
+        } catch (error) {
+          console.log(
+            "Failed to delete knowledge base file from object store",
+            error
+          )
+        }
+      }
+
+      events.ai.ragFileDeleted({
+        knowledgeBaseId: file.knowledgeBaseId,
+        fileId: file._id!,
+        sourceType: file.source?.type,
+      })
     }
-  }
-
-  if (!isFileInProduction) {
-    if (file.ragSourceId) {
-      await deleteKnowledgeBaseFileChunks(knowledgeBase, [file.ragSourceId])
-    }
-  }
-
-  if (file.objectStoreKey) {
-    try {
-      await objectStore.deleteFile(ObjectStoreBuckets.APPS, file.objectStoreKey)
-    } catch (error) {
-      console.log(
-        "Failed to delete knowledge base file from object store",
-        error
-      )
-    }
-  }
-
-  await context.getWorkspaceDB().remove(file)
-
-  events.ai.ragFileDeleted({
-    knowledgeBaseId: file.knowledgeBaseId,
-    fileId: file._id!,
-    sourceType: file.source?.type,
-  })
+  )
+  await enqueueWorkspaceGeminiSync({ knowledgeBaseId: file.knowledgeBaseId })
 }
