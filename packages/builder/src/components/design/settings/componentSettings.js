@@ -108,6 +108,7 @@ const componentMap = {
   // Some validation types are the same as others, so not all types are
   // explicitly listed here. e.g. options uses string validation
   "validation/string": ValidationEditor,
+  "validation/address": ValidationEditor,
   "validation/url": ValidationEditor,
   "validation/email": ValidationEditor,
   "validation/array": ValidationEditor,

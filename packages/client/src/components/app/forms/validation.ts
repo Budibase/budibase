@@ -10,6 +10,7 @@ import {
   URL_VALIDATION_PROTOCOLS,
   type UrlValidationProtocol,
 } from "@budibase/types"
+import { isAddressValueEmpty } from "./addressUtils"
 
 /**
  * Creates a validation function from a combination of schema-level constraints
@@ -36,7 +37,9 @@ export const createValidatorFromConstraints = (
         type:
           schemaConstraints.type == FieldType.ARRAY
             ? FieldType.ARRAY
-            : FieldType.STRING,
+            : schemaConstraints.type === "object"
+              ? FieldType.JSON
+              : FieldType.STRING,
         constraint: "required",
         error: requiredError || "Required",
       })
@@ -254,8 +257,18 @@ const parseType = (value: unknown, type: `${FieldType}`) => {
 }
 
 // Evaluates a required constraint
-const requiredHandler = (value: unknown) => {
-  return value != null
+const requiredHandler = (value: unknown, rule: UIFieldValidationRule) => {
+  if (value == null) {
+    return false
+  }
+  if (
+    rule.type === FieldType.JSON &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  ) {
+    return !isAddressValueEmpty(value)
+  }
+  return true
 }
 
 // Evaluates a min length constraint

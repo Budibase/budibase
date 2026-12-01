@@ -23,6 +23,7 @@ describe("validation constraints", () => {
     ["attachment", ["required", "maxFileSize", "maxUploadSize"]],
     ["attachment_single", ["required", "maxUploadSize"]],
     ["signature_single", ["required"]],
+    ["address", ["required"]],
     ["link", ["required", "contains", "notContains", "minLength", "maxLength"]],
     [
       "url",

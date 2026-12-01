@@ -398,4 +398,67 @@ describe("form validation", () => {
       expect(validator(input)).toBe(expected)
     })
   })
+
+  describe("required json / address validation", () => {
+    const createRequiredJsonValidator = (fromSchema = false) => {
+      if (fromSchema) {
+        return createValidatorFromConstraints(
+          { type: "object", presence: true },
+          [],
+          "address",
+          undefined
+        )
+      }
+      return createValidatorFromConstraints(
+        null,
+        [
+          {
+            type: FieldType.JSON,
+            constraint: "required",
+            error: "Required",
+          },
+        ],
+        "address",
+        undefined
+      )
+    }
+
+    it.each([
+      null,
+      undefined,
+      {},
+      {
+        address: "",
+        addressLine2: "",
+        city: "",
+        state: "",
+        postalCode: "",
+        country: "",
+      },
+      {
+        address: "   ",
+        addressLine2: "",
+        city: "",
+        state: "",
+        postalCode: "",
+        country: "",
+      },
+    ])("rejects empty address value %j", value => {
+      expect(createRequiredJsonValidator(false)(value)).toBe("Required")
+      expect(createRequiredJsonValidator(true)(value)).toBe("Required")
+    })
+
+    it("accepts a populated address even when optional addressLine2 is empty", () => {
+      const value = {
+        address: "123 Main St",
+        addressLine2: "",
+        city: "Austin",
+        state: "TX",
+        postalCode: "78701",
+        country: "United States",
+      }
+      expect(createRequiredJsonValidator(false)(value)).toBeNull()
+      expect(createRequiredJsonValidator(true)(value)).toBeNull()
+    })
+  })
 })

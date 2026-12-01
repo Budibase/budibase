@@ -125,7 +125,9 @@
   $: validationType = type?.split("/")[1] || "string"
   $: fieldType = ["url", "email"].includes(validationType)
     ? "string"
-    : validationType
+    : validationType === "address"
+      ? "json"
+      : validationType
   $: constraintOptions = getConstraintsForType(validationType)
 
   const getDataSourceSchema = (

@@ -60,6 +60,7 @@ export function getComponentStructure() {
         "form",
         "formstep",
         "fieldgroup",
+        "addressfield",
         "stringfield",
         "urlfield",
         "emailfield",

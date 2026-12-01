@@ -89,6 +89,7 @@ const emailConstraints = stringConstraints.filter(
 )
 
 const ConstraintMap: Record<string, ValidationConstraintOption[]> = {
+  ["address"]: [Constraints.Required],
   ["string"]: stringConstraints,
   ["url"]: urlConstraints,
   ["email"]: emailConstraints,

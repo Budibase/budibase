@@ -77,8 +77,9 @@
   const getFieldDefinition = (
     fieldType: string | undefined
   ): FieldDefinition | undefined => {
+    const resolvedType = fieldType === "address" ? "json" : fieldType
     return Object.values(FIELDS as Record<string, FieldDefinition>).find(
-      field => field.type === fieldType
+      field => field.type === resolvedType
     )
   }
 

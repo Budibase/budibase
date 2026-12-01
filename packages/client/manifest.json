@@ -3653,6 +3653,245 @@
       ]
     }
   },
+  "addressfield": {
+    "name": "Address Field",
+    "icon": "map-pin",
+    "styles": ["size"],
+    "editable": true,
+    "size": {
+      "width": 400,
+      "height": 260
+    },
+    "settings": [
+      {
+        "type": "field/json",
+        "label": "Field",
+        "key": "field"
+      },
+      {
+        "type": "text",
+        "label": "Label",
+        "key": "label"
+      },
+      {
+        "type": "text",
+        "label": "Default value",
+        "key": "defaultValue",
+        "supportsConditions": false
+      },
+      {
+        "type": "text",
+        "label": "Help text",
+        "key": "helpText"
+      },
+      {
+        "type": "boolean",
+        "label": "Show address line 2",
+        "key": "showAddressLine2",
+        "defaultValue": true
+      },
+      {
+        "section": true,
+        "name": "Field labels",
+        "settings": [
+          {
+            "type": "text",
+            "label": "Address",
+            "key": "addressLabel",
+            "defaultValue": "Address"
+          },
+          {
+            "type": "text",
+            "label": "Address line 2",
+            "key": "addressLine2Label",
+            "defaultValue": "Address line 2",
+            "dependsOn": "showAddressLine2"
+          },
+          {
+            "type": "text",
+            "label": "City / Town",
+            "key": "cityLabel",
+            "defaultValue": "City / Town"
+          },
+          {
+            "type": "text",
+            "label": "State / Region / Province",
+            "key": "stateLabel",
+            "defaultValue": "State / Region / Province"
+          },
+          {
+            "type": "text",
+            "label": "ZIP / Postcode",
+            "key": "postalCodeLabel",
+            "defaultValue": "ZIP / Postcode"
+          },
+          {
+            "type": "text",
+            "label": "Country",
+            "key": "countryLabel",
+            "defaultValue": "Country"
+          }
+        ]
+      },
+      {
+        "section": true,
+        "name": "Placeholders",
+        "settings": [
+          {
+            "type": "text",
+            "label": "Address",
+            "key": "addressPlaceholder",
+            "defaultValue": "Street address"
+          },
+          {
+            "type": "text",
+            "label": "Address line 2",
+            "key": "addressLine2Placeholder",
+            "defaultValue": "Apartment, suite, unit, etc.",
+            "dependsOn": "showAddressLine2"
+          },
+          {
+            "type": "text",
+            "label": "City / Town",
+            "key": "cityPlaceholder",
+            "defaultValue": "City / Town"
+          },
+          {
+            "type": "text",
+            "label": "State / Region / Province",
+            "key": "statePlaceholder",
+            "defaultValue": "State / Region / Province"
+          },
+          {
+            "type": "text",
+            "label": "ZIP / Postcode",
+            "key": "postalCodePlaceholder",
+            "defaultValue": "ZIP / Postcode"
+          },
+          {
+            "type": "text",
+            "label": "Country",
+            "key": "countryPlaceholder",
+            "defaultValue": "Select a country"
+          }
+        ]
+      },
+      {
+        "type": "event",
+        "label": "On change",
+        "key": "onChange",
+        "context": [
+          {
+            "label": "Field Value",
+            "key": "value"
+          }
+        ]
+      },
+      {
+        "type": "boolean",
+        "label": "Run on input",
+        "key": "runOnInput",
+        "dependsOn": "onChange",
+        "info": "Trigger actions by 'input' events as well as 'change' events",
+        "defaultValue": false
+      },
+      {
+        "type": "boolean",
+        "label": "Disabled",
+        "key": "disabled",
+        "defaultValue": false
+      },
+      {
+        "type": "boolean",
+        "label": "Read only",
+        "key": "readonly",
+        "defaultValue": false,
+        "dependsOn": {
+          "setting": "disabled",
+          "value": true,
+          "invert": true
+        }
+      },
+      {
+        "type": "validation/address",
+        "label": "Validation",
+        "key": "validation"
+      },
+      {
+        "type": "select",
+        "label": "Alignment",
+        "key": "align",
+        "defaultValue": "left",
+        "showInBar": true,
+        "barStyle": "buttons",
+        "options": [
+          {
+            "label": "Left",
+            "value": "left",
+            "barIcon": "TextAlignLeft",
+            "barTitle": "Align left"
+          },
+          {
+            "label": "Center",
+            "value": "center",
+            "barIcon": "TextAlignCenter",
+            "barTitle": "Align center"
+          },
+          {
+            "label": "Right",
+            "value": "right",
+            "barIcon": "TextAlignRight",
+            "barTitle": "Align right"
+          },
+          {
+            "label": "Justify",
+            "value": "justify",
+            "barIcon": "TextAlignJustify",
+            "barTitle": "Justify text"
+          }
+        ]
+      },
+      {
+        "type": "select",
+        "label": "Columns",
+        "key": "span",
+        "defaultValue": 6,
+        "hidden": true,
+        "showInBar": true,
+        "barStyle": "buttons",
+        "options": [
+          {
+            "label": "1 column",
+            "value": 6,
+            "barIcon": "number-square-one",
+            "barTitle": "1 column"
+          },
+          {
+            "label": "2 columns",
+            "value": 3,
+            "barIcon": "number-square-two",
+            "barTitle": "2 columns"
+          },
+          {
+            "label": "3 columns",
+            "value": 2,
+            "barIcon": "number-square-three",
+            "barTitle": "3 columns"
+          }
+        ]
+      }
+    ],
+    "context": {
+      "type": "static",
+      "values": [
+        {
+          "label": "Value",
+          "key": "value",
+          "type": "json"
+        }
+      ]
+    }
+  },
   "emailfield": {
     "name": "Email Field",
     "icon": "envelope",

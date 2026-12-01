@@ -76,6 +76,7 @@ export default defineConfig(({ mode }) => {
       }),
     ],
     resolve: {
+      conditions: mode === "test" ? ["browser"] : undefined,
       dedupe: ["svelte", "svelte/internal"],
       alias: [
         {
