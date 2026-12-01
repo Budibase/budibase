@@ -70,6 +70,7 @@ describe.each([true, false])("migrationsProcessor", fromProd => {
     let syncCallCount = 0
 
     jest.spyOn(sdk.workspaces, "syncWorkspace").mockImplementation(async () => {
+      expect(context.getCurrentContext()?.isMigrating).not.toBe(true)
       syncCallCount++
       executionOrder.push(`sync-${syncCallCount}`)
       return undefined as any

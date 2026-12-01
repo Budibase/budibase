@@ -64,10 +64,8 @@ async function syncDevApp(devWorkspaceId: string): Promise<void> {
     span.addTags({
       appId: devWorkspaceId,
     })
-    await context.doInWorkspaceMigrationContext(devWorkspaceId, async () => {
-      await sdk.workspaces.syncWorkspace(devWorkspaceId)
-      console.log(`Workspace synchronized for dev "${devWorkspaceId}"`)
-    })
+    await sdk.workspaces.syncWorkspace(devWorkspaceId)
+    console.log(`Workspace synchronized for dev "${devWorkspaceId}"`)
   })
 }
 
