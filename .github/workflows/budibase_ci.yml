@@ -80,7 +80,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -92,7 +92,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
 
       - name: Install dependencies
         if: steps.hoisted-modules-cache-restore.outputs.cache-hit != 'true'
@@ -105,7 +105,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
 
   lint:
     runs-on: ubuntu-24.04
@@ -117,7 +117,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -127,7 +127,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
       - run: yarn lint
 
@@ -140,7 +140,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -167,7 +167,7 @@ jobs:
         if: env.ONLY_AFFECTED_TASKS == 'true'
         run: git fetch --no-tags --depth=1 origin ${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -177,7 +177,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       # Run build all the projects
@@ -202,7 +202,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -213,7 +213,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Check missing deps
@@ -228,7 +228,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: azure/setup-helm@5119fcb9089d432beecbf79bb2c7915207344b78 # v3
       - run: cd charts/budibase && helm lint .
 
@@ -253,7 +253,7 @@ jobs:
         if: env.ONLY_AFFECTED_TASKS == 'true'
         run: git fetch --no-tags --depth=1 origin ${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -271,7 +271,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Test
@@ -306,7 +306,7 @@ jobs:
         if: env.ONLY_AFFECTED_TASKS == 'true'
         run: git fetch --no-tags --depth=1 origin ${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -316,7 +316,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Check affected tests
@@ -378,7 +378,7 @@ jobs:
         if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
         uses: actions/setup-node@v6
         with:
@@ -390,7 +390,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
       - name: Test worker
         if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
@@ -475,7 +475,7 @@ jobs:
         if: needs.compute-affected-jobs.outputs.run_server_tests == 'true'
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         if: needs.compute-affected-jobs.outputs.run_server_tests == 'true'
         uses: actions/setup-node@v6
         with:
@@ -488,7 +488,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Load dotenv
@@ -584,7 +584,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -594,7 +594,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
       - run: yarn install
       - name: Check for yarn.lock changes
@@ -616,7 +616,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -626,7 +626,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Generate OpenAPI specs
@@ -675,7 +675,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v6
 
-      - name: Use Node.js 22.x
+      - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -685,7 +685,7 @@ jobs:
           path: |
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node22-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Build client library
