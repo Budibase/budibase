@@ -4145,6 +4145,44 @@
     "name": "Options Picker",
     "icon": "list-plus",
     "styles": ["size"],
+    "cssVariables": [
+      {
+        "label": "Label color",
+        "variable": "--spectrum-radio-m-text-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      },
+      {
+        "label": "Background color",
+        "variable": "--spectrum-radio-m-circle-background-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      },
+      {
+        "label": "Border color",
+        "variable": "--spectrum-radio-m-circle-border-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      },
+      {
+        "label": "Selected color",
+        "variable": "--spectrum-radio-m-emphasized-circle-border-color-selected",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      }
+    ],
     "editable": true,
     "size": {
       "width": 400,
@@ -4377,6 +4415,44 @@
     "name": "Multi-select Picker",
     "icon": "list-checks",
     "styles": ["size"],
+    "cssVariables": [
+      {
+        "label": "Label color",
+        "variable": "--spectrum-checkbox-m-text-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Background color",
+        "variable": "--spectrum-checkbox-m-box-background-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Border color",
+        "variable": "--spectrum-checkbox-m-box-border-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Selected color",
+        "variable": "--spectrum-checkbox-m-emphasized-box-border-color-selected",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      }
+    ],
     "editable": true,
     "size": {
       "width": 400,
@@ -4650,6 +4726,29 @@
   "booleanfield": {
     "name": "Checkbox",
     "icon": "check-square",
+    "styles": ["size"],
+    "cssVariables": [
+      {
+        "label": "Label color",
+        "variable": "--spectrum-checkbox-m-text-color",
+        "type": "color"
+      },
+      {
+        "label": "Background color",
+        "variable": "--spectrum-checkbox-m-box-background-color",
+        "type": "color"
+      },
+      {
+        "label": "Border color",
+        "variable": "--spectrum-checkbox-m-box-border-color",
+        "type": "color"
+      },
+      {
+        "label": "Selected color",
+        "variable": "--spectrum-checkbox-m-emphasized-box-border-color-selected",
+        "type": "color"
+      }
+    ],
     "editable": true,
     "size": {
       "width": 400,
