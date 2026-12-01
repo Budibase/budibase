@@ -1,25 +1,6 @@
-import type { Job } from "bull"
-import {
-  context,
-  HTTPError,
-  objectStore,
-  queue,
-  utils,
-} from "@budibase/backend-core"
-import {
-  KnowledgeBase,
-  KnowledgeBaseFile,
-  KnowledgeBaseFileStatus,
-} from "@budibase/types"
-import { ObjectStoreBuckets } from "../../../../constants"
-import { ingestKnowledgeBaseFile } from "./files"
-import { knowledgeBase } from ".."
-import {
-  extendGeminiIngestionCooldown,
-  GeminiRateLimitError,
-  getGeminiBackoffMs,
-  throwIfGeminiIngestionCoolingDown,
-} from "./geminiRateLimit"
+import { context, queue, utils } from "@budibase/backend-core"
+import { syncWorkspaceGeminiStore } from "../knowledgeBase/workspaceStore"
+import { GeminiRateLimitError } from "./geminiRateLimit"
 
 const DEFAULT_CONCURRENCY = 2
 const DEFAULT_ATTEMPTS = 5
@@ -30,10 +11,6 @@ const DEFAULT_TIMEOUT_MS = utils.Duration.fromMinutes(10).toMs()
 export interface RagIngestionJob {
   workspaceId: string
   knowledgeBaseId: string
-  fileId: string
-  objectStoreKey?: string
-  rateLimitDeferrals?: number
-  rateLimitResponses?: number
 }
 
 let ragQueue: queue.BudibaseQueue<RagIngestionJob> | undefined
@@ -59,7 +36,6 @@ export function getQueue() {
         jobTags: data => ({
           workspaceId: data.workspaceId,
           knowledgeBaseId: data.knowledgeBaseId,
-          fileId: data.fileId,
         }),
       }
     )
@@ -76,149 +52,19 @@ export function init(concurrency = DEFAULT_CONCURRENCY) {
     ragQueueInitialised = true
 
     return getQueue().process(concurrency, async job => {
-      const rateLimitDeferrals = job.data.rateLimitDeferrals || 0
-      const failedAttempts = Math.max(0, job.attemptsMade - rateLimitDeferrals)
-      // Bull counts every deferral as an attempt; only ordinary failures use the budget.
-      job.opts.attempts = DEFAULT_ATTEMPTS + rateLimitDeferrals
-      job.opts.stackTraceLimit = STACK_TRACE_LIMIT
-      job.opts.backoff = {
-        type: "fixed",
-        delay: (2 ** (failedAttempts + 1) - 1) * DEFAULT_BACKOFF_MS,
-      }
-      const { workspaceId, knowledgeBaseId, fileId, objectStoreKey } = job.data
-      const startedAtMs = Date.now()
-      console.log("Starting RAG ingestion queue job", {
-        workspaceId,
-        knowledgeBaseId,
-        fileId,
-        objectStoreKey,
-        jobId: job.id,
-        attemptsMade: job.attemptsMade,
-        attempts: job.opts.attempts,
-      })
-      await context.doInWorkspaceContext(workspaceId, async () => {
-        let knowledgeBaseConfig: KnowledgeBase | undefined
-        let knowledgeBaseFile: KnowledgeBaseFile | undefined
-
-        knowledgeBaseConfig = await knowledgeBase.find(knowledgeBaseId)
-        if (!knowledgeBaseConfig) {
-          console.log(
-            "Discarding RAG ingestion queue job: knowledge base missing",
-            {
-              workspaceId,
-              knowledgeBaseId,
-              fileId,
-              jobId: job.id,
-            }
-          )
-          await job.discard()
-          return
-        }
-
+      const { workspaceId, knowledgeBaseId } = job.data
+      return context.doInWorkspaceContext(workspaceId, async () => {
+        let delay: number | undefined
         try {
-          knowledgeBaseFile =
-            await knowledgeBase.getKnowledgeBaseFileOrThrow(fileId)
-        } catch (error: any) {
-          if (error?.status === 404) {
-            console.log("Discarding RAG ingestion queue job: file missing", {
-              workspaceId,
-              knowledgeBaseId,
-              fileId,
-              jobId: job.id,
-            })
-            await job.discard()
-            return
-          }
-          throw error
-        }
-
-        if (!knowledgeBaseFile) {
-          console.log("Discarding RAG ingestion queue job: file not found", {
-            workspaceId,
-            knowledgeBaseId,
-            fileId,
-            jobId: job.id,
-          })
-          await job.discard()
-          return
-        }
-
-        if (!knowledgeBaseFile.objectStoreKey && objectStoreKey) {
-          knowledgeBaseFile.objectStoreKey = objectStoreKey
-        }
-
-        if (!knowledgeBaseFile.objectStoreKey) {
-          throw new Error("RAG file does not have an object store key")
-        }
-
-        let ingestionStarted = false
-        try {
-          await throwIfGeminiIngestionCoolingDown()
-          const buffer = await loadFileBuffer(knowledgeBaseFile.objectStoreKey)
-          await throwIfGeminiIngestionCoolingDown()
-          ingestionStarted = true
-          await ingestKnowledgeBaseFile(
-            knowledgeBaseConfig,
-            knowledgeBaseFile,
-            buffer
-          )
-          console.log("Completed RAG ingestion queue job", {
-            workspaceId,
-            knowledgeBaseId,
-            fileId,
-            jobId: job.id,
-            durationMs: Date.now() - startedAtMs,
-          })
+          delay = await syncWorkspaceGeminiStore({ knowledgeBaseId })
         } catch (error) {
-          if (error instanceof GeminiRateLimitError) {
-            let rateLimitResponses = job.data.rateLimitResponses ?? 0
-            let retryAt = error.retryAt
-            if (ingestionStarted) {
-              rateLimitResponses++
-              retryAt = await extendGeminiIngestionCooldown({
-                retryAt: Math.max(
-                  retryAt,
-                  Date.now() + getGeminiBackoffMs({ rateLimitResponses })
-                ),
-              })
-            }
-            await job.update({
-              ...job.data,
-              rateLimitDeferrals: rateLimitDeferrals + 1,
-              rateLimitResponses,
-            })
-            job.opts.attempts = DEFAULT_ATTEMPTS + rateLimitDeferrals + 1
-            job.opts.backoff = {
-              type: "fixed",
-              delay:
-                Math.max(1000, retryAt - Date.now()) +
-                Math.floor(Math.random() * 1000),
-            }
-            console.log(
-              "Deferring RAG ingestion until Gemini capacity is available",
-              {
-                workspaceId,
-                knowledgeBaseId,
-                fileId,
-                jobId: job.id,
-                retryAt,
-                rateLimitResponses,
-              }
-            )
+          if (!(error instanceof GeminiRateLimitError)) {
             throw error
           }
-          await handleProcessingError({ file: knowledgeBaseFile, job, error })
-          console.error("RAG ingestion queue job failed", {
-            workspaceId,
-            knowledgeBaseId,
-            fileId,
-            jobId: job.id,
-            durationMs: Date.now() - startedAtMs,
-            attemptsMade: job.attemptsMade,
-            attempts: job.opts.attempts,
-            error,
-          })
-          throw error
+          delay = Math.max(1000, error.retryAt - Date.now())
+        }
+        if (delay !== undefined) {
+          await enqueueWorkspaceGeminiSync({ knowledgeBaseId, delay })
         }
       })
     })
@@ -228,79 +74,26 @@ export function init(concurrency = DEFAULT_CONCURRENCY) {
   }
 }
 
-export async function enqueueRagFileIngestion(job: RagIngestionJob) {
-  init()
-  console.log("Enqueueing RAG ingestion job", {
-    workspaceId: job.workspaceId,
-    knowledgeBaseId: job.knowledgeBaseId,
-    fileId: job.fileId,
-    objectStoreKey: job.objectStoreKey,
-  })
-  return await getQueue().add(job, { jobId: job.fileId })
-}
-
-export async function removeRagFileIngestionJob(fileId: string): Promise<void> {
-  const existing = await getQueue().getBullQueue().getJob(fileId)
-  if (!existing) {
-    return
-  }
-  if (await existing.isActive()) {
-    // A failed file can be retried before its worker releases the job lock.
-    await existing.finished().catch(() => {})
-  }
-  const settled = await getQueue().getBullQueue().getJob(fileId)
-  await settled?.remove()
-}
-
-const loadFileBuffer = async (objectKey: string): Promise<Buffer> => {
-  const { stream } = await objectStore.getReadStream(
-    ObjectStoreBuckets.APPS,
-    objectKey
-  )
-
-  const chunks: Uint8Array[] = []
-  for await (const chunk of stream) {
-    chunks.push(new Uint8Array(chunk))
-  }
-  return Buffer.concat(chunks)
-}
-
-const handleProcessingError = async ({
-  file,
-  job,
-  error,
+export const enqueueWorkspaceGeminiSync = async ({
+  knowledgeBaseId,
+  initialize = false,
+  delay = 0,
 }: {
-  file: KnowledgeBaseFile
-  job: Job<RagIngestionJob>
-  error: unknown
+  knowledgeBaseId: string
+  initialize?: boolean
+  delay?: number
 }) => {
-  const attempts = job.opts.attempts || 1
-  const isFinalAttempt = job.attemptsMade + 1 >= attempts
-  const isStoreAccessError =
-    error instanceof HTTPError && (error.status === 403 || error.status === 404)
-  const errorMessage =
-    error instanceof Error ? error.message : "Failed to process uploaded file"
-
-  if (!isFinalAttempt && !isStoreAccessError) {
-    console.log("RAG ingestion job attempt failed, will retry", {
-      fileId: file._id,
-      attemptsMade: job.attemptsMade,
-      attempts,
-      errorMessage,
-    })
-    return
-  }
-
-  file.status = KnowledgeBaseFileStatus.FAILED
-  file.errorMessage = errorMessage
-  console.error("RAG ingestion job cannot retry, marking file failed", {
-    fileId: file._id,
-    attemptsMade: job.attemptsMade,
-    attempts,
-    errorMessage: file.errorMessage,
-  })
-  await knowledgeBase.updateKnowledgeBaseFile(file)
-  if (isStoreAccessError) {
-    await job.discard()
-  }
+  init()
+  const workspaceId = context.getOrThrowWorkspaceId()
+  await getQueue().add(
+    { workspaceId, knowledgeBaseId },
+    initialize
+      ? {
+          jobId: `initialize-${workspaceId}-${knowledgeBaseId}`,
+          removeOnFail: true,
+        }
+      : delay
+        ? { delay }
+        : undefined
+  )
 }

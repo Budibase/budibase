@@ -1,3 +1,4 @@
+jest.mock("./ragQueue", () => ({ enqueueWorkspaceGeminiSync: async () => {} }))
 const mockDoWithLock = jest.fn()
 const mockAgentsGetOrThrow = jest.fn()
 const mockAgentsUpdate = jest.fn()
@@ -11,10 +12,10 @@ const mockDeleteSharePointFilesForOperationSite = jest.fn()
 const mockDeleteKnowledgeSourceSyncStateForOperation = jest.fn()
 const mockReconcileAgentJobs = jest.fn()
 const mockObjectStoreGetReadStream = jest.fn()
+const mockEnsureWorkspaceGeminiStore = jest.fn()
 
 const mockProcessorIngest = jest.fn()
 const mockProcessorSearch = jest.fn()
-const mockProcessorDelete = jest.fn()
 
 jest.mock("@budibase/backend-core", () => {
   const actual = jest.requireActual("@budibase/backend-core")
@@ -38,6 +39,8 @@ jest.mock("..", () => ({
   },
   knowledgeBase: {
     find: (...args: any[]) => mockKnowledgeBaseFind(...args),
+    listKnowledgeBaseFileDocuments: (...args: any[]) =>
+      mockKnowledgeBaseListFiles(...args),
     listKnowledgeBaseFiles: (...args: any[]) =>
       mockKnowledgeBaseListFiles(...args),
     create: (...args: any[]) => mockKnowledgeBaseCreate(...args),
@@ -47,6 +50,15 @@ jest.mock("..", () => ({
       mockKnowledgeBaseRemoveFile(...args),
     remove: (...args: any[]) => mockKnowledgeBaseRemove(...args),
   },
+}))
+
+jest.mock("../knowledgeBase/files", () => ({
+  listKnowledgeBaseFileDocuments: (...args: any[]) =>
+    mockKnowledgeBaseListFiles(...args),
+  listKnowledgeBaseFiles: (...args: any[]) =>
+    mockKnowledgeBaseListFiles(...args),
+  removeKnowledgeBaseFile: (...args: any[]) =>
+    mockKnowledgeBaseRemoveFile(...args),
 }))
 
 jest.mock("./sources/sharepoint/sharepoint", () => ({
@@ -60,6 +72,13 @@ jest.mock("./sources/knowledgeSourceSyncQueue", () => ({
   reconcileAgentJobs: (...args: any[]) => mockReconcileAgentJobs(...args),
 }))
 
+jest.mock("../knowledgeBase/workspaceStore", () => ({
+  syncWorkspaceGeminiStore: jest.fn(),
+  getGeminiSearchScope: () => "dev",
+  findWorkspaceGeminiStore: (...args: any[]) =>
+    mockEnsureWorkspaceGeminiStore(...args),
+}))
+
 jest.mock("./processors/gemini", () => ({
   GeminiRagProcessor: jest.fn().mockImplementation(() => ({
     ingestKnowledgeBaseFile: (...args: any[]) => mockProcessorIngest(...args),
@@ -67,139 +86,50 @@ jest.mock("./processors/gemini", () => ({
       const result = await mockProcessorSearch(...args)
       return Array.isArray(result) ? { chunks: result } : result
     },
-    deleteFiles: (...args: any[]) => mockProcessorDelete(...args),
   })),
 }))
 
 import {
+  AgentKnowledgeSourceType,
   Agent,
   DocumentType,
   KnowledgeBase,
   KnowledgeBaseFile,
   KnowledgeBaseFileStatus,
+  KnowledgeBaseFileSourceType,
   KnowledgeBaseType,
   SEPARATOR,
 } from "@budibase/types"
 import { Readable } from "stream"
 import { GeminiRagProcessor } from "./processors/gemini"
 import {
-  deleteKnowledgeBaseFileChunks,
   deleteFileForAgent,
-  ingestKnowledgeBaseFile,
   cleanupKnowledgeForOperation,
   retrieveContextForOperation,
 } from "./files"
+import { removeDisconnectedSharePointFiles } from "../knowledgeBase/publish"
 import { generator } from "@budibase/backend-core/tests"
 
 describe("rag files", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockEnsureWorkspaceGeminiStore.mockImplementation(async () => ({
+      storeId: "workspace-store-1",
+      files:
+        (await mockKnowledgeBaseListFiles.mock.results.at(-1)?.value)
+          ?.filter(
+            (file: KnowledgeBaseFile) =>
+              file.status === KnowledgeBaseFileStatus.READY
+          )
+          .map((file: KnowledgeBaseFile) => ({
+            fileId: file._id,
+            sourceId: file.ragSourceId,
+            objectStoreKey: file.objectStoreKey,
+          })) ?? [],
+    }))
     mockDoWithLock.mockImplementation(async (_opts: unknown, fn: any) => ({
       result: await fn(),
     }))
-  })
-
-  describe("ingestKnowledgeBaseFile", () => {
-    it("delegates ingestion to the Gemini processor", async () => {
-      const knowledgeBase: KnowledgeBase = {
-        _id: "kb_123",
-        name: "Knowledge Base",
-        type: KnowledgeBaseType.GEMINI,
-        config: {
-          googleFileStoreId: "file-store-1",
-        },
-      }
-
-      const knowledgeBaseFile: KnowledgeBaseFile = {
-        _id: "file_123",
-        knowledgeBaseId: "kb_123",
-        filename: "test.txt",
-        objectStoreKey: "key",
-        ragSourceId: "rag_source_123",
-        status: KnowledgeBaseFileStatus.PROCESSING,
-        uploadedBy: "user_123",
-      }
-
-      const fileBuffer = Buffer.from("hello world")
-
-      await ingestKnowledgeBaseFile(
-        knowledgeBase,
-        knowledgeBaseFile,
-        fileBuffer
-      )
-
-      expect(GeminiRagProcessor).toHaveBeenCalledTimes(1)
-      expect(GeminiRagProcessor).toHaveBeenCalledWith(knowledgeBase)
-      expect(mockProcessorIngest).toHaveBeenCalledTimes(1)
-      expect(mockProcessorIngest).toHaveBeenCalledWith(
-        knowledgeBaseFile,
-        fileBuffer
-      )
-    })
-
-    it("throws when knowledge base id is missing", async () => {
-      const knowledgeBase = {
-        name: "Knowledge Base",
-        type: KnowledgeBaseType.GEMINI,
-        config: {
-          googleFileStoreId: "file-store-1",
-        },
-      } as KnowledgeBase
-
-      const knowledgeBaseFile: KnowledgeBaseFile = {
-        _id: "file_123",
-        knowledgeBaseId: "kb_123",
-        filename: "test.txt",
-        objectStoreKey: "key",
-        ragSourceId: "rag_source_123",
-        status: KnowledgeBaseFileStatus.PROCESSING,
-        uploadedBy: "user_123",
-      }
-
-      await expect(
-        ingestKnowledgeBaseFile(
-          knowledgeBase,
-          knowledgeBaseFile,
-          Buffer.from("x")
-        )
-      ).rejects.toThrow("Knowledge base id not set")
-    })
-  })
-
-  describe("deleteKnowledgeBaseFileChunks", () => {
-    it("delegates delete calls to the Gemini processor", async () => {
-      const knowledgeBase: KnowledgeBase = {
-        _id: "kb_123",
-        name: "Knowledge Base",
-        type: KnowledgeBaseType.GEMINI,
-        config: {
-          googleFileStoreId: "file-store-1",
-        },
-      }
-
-      await deleteKnowledgeBaseFileChunks(knowledgeBase, [
-        "source-1",
-        "source-2",
-      ])
-
-      expect(GeminiRagProcessor).toHaveBeenCalledWith(knowledgeBase)
-      expect(mockProcessorDelete).toHaveBeenCalledWith(["source-1", "source-2"])
-    })
-
-    it("does not call processor when there are no source ids", async () => {
-      const knowledgeBase: KnowledgeBase = {
-        _id: "kb_123",
-        name: "Knowledge Base",
-        type: KnowledgeBaseType.GEMINI,
-        config: {
-          googleFileStoreId: "file-store-1",
-        },
-      }
-
-      await deleteKnowledgeBaseFileChunks(knowledgeBase, [])
-
-      expect(mockProcessorDelete).not.toHaveBeenCalled()
-    })
   })
 
   describe("deleteFileForAgent", () => {
@@ -245,6 +175,135 @@ describe("rag files", () => {
     })
   })
 
+  describe("removeDisconnectedSharePointFiles", () => {
+    it("removes SharePoint files when no operation references the knowledge base", async () => {
+      const knowledgeBase: KnowledgeBase = {
+        _id: "kb_123",
+        name: "Knowledge Base",
+        type: KnowledgeBaseType.GEMINI,
+        config: { googleFileStoreId: "store_1" },
+      }
+      const sharePointFile: KnowledgeBaseFile = {
+        _id: "sharepoint_file",
+        knowledgeBaseId: "kb_123",
+        filename: "sharepoint.md",
+        objectStoreKey: "objects/sharepoint.md",
+        status: KnowledgeBaseFileStatus.READY,
+        uploadedBy: "sharepoint:source_1",
+        source: {
+          type: KnowledgeBaseFileSourceType.SHAREPOINT_SITE,
+          knowledgeSourceId: "source_1",
+          siteId: "removed_site",
+          driveId: "drive_1",
+          itemId: "sharepoint_file",
+          path: "sharepoint.md",
+        },
+      }
+      const manualFile: KnowledgeBaseFile = {
+        ...sharePointFile,
+        _id: "manual_file",
+        source: undefined,
+      }
+      mockKnowledgeBaseListFiles.mockResolvedValue([sharePointFile, manualFile])
+      const agent: Agent = {
+        _id: "agent_1",
+        name: "Agent",
+        aiconfig: "config_1",
+        operations: [
+          {
+            id: "operation_1",
+            name: "Main operation",
+            live: true,
+            knowledgeBases: [],
+            knowledgeSources: [],
+            allowKnowledgeSourceDownload: false,
+          },
+        ],
+      }
+
+      await removeDisconnectedSharePointFiles({
+        agents: [agent],
+        knowledgeBases: [knowledgeBase],
+      })
+
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledWith(
+        knowledgeBase,
+        sharePointFile
+      )
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledTimes(1)
+    })
+
+    it("removes production files for a disconnected site and keeps other knowledge", async () => {
+      const knowledgeBase: KnowledgeBase = {
+        _id: "kb_123",
+        name: "Knowledge Base",
+        type: KnowledgeBaseType.GEMINI,
+        config: { googleFileStoreId: "store_1" },
+      }
+      const sharePointFile = (fileId: string, siteId: string) => ({
+        _id: fileId,
+        knowledgeBaseId: "kb_123",
+        filename: `${fileId}.md`,
+        objectStoreKey: `objects/${fileId}.md`,
+        status: KnowledgeBaseFileStatus.READY,
+        uploadedBy: "sharepoint:source_1",
+        source: {
+          type: KnowledgeBaseFileSourceType.SHAREPOINT_SITE,
+          knowledgeSourceId: "source_1",
+          siteId,
+          driveId: "drive_1",
+          itemId: fileId,
+          path: `${fileId}.md`,
+        },
+      })
+      const removedFile = sharePointFile("removed_file", "removed_site")
+      const retainedFile = sharePointFile("retained_file", "retained_site")
+      const manualFile = {
+        ...retainedFile,
+        _id: "manual_file",
+        source: undefined,
+      }
+      const agent = {
+        _id: "agent_1",
+        operations: [
+          {
+            id: "operation_1",
+            name: "Main operation",
+            live: true,
+            knowledgeBases: ["kb_123"],
+            knowledgeSources: [
+              {
+                id: "source_2",
+                type: AgentKnowledgeSourceType.SHAREPOINT,
+                config: {
+                  datasourceId: "datasource_1",
+                  authConfigId: "auth_1",
+                  site: { id: "retained_site" },
+                },
+              },
+            ],
+          },
+        ],
+      } as Agent
+      mockKnowledgeBaseListFiles.mockResolvedValue([
+        removedFile,
+        retainedFile,
+        manualFile,
+      ])
+
+      await removeDisconnectedSharePointFiles({
+        agents: [agent],
+        knowledgeBases: [knowledgeBase],
+      })
+
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledWith(
+        knowledgeBase,
+        removedFile
+      )
+      expect(mockKnowledgeBaseRemoveFile).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe("retrieveContextForOperation", () => {
     const defaultKnowledgeBase: KnowledgeBase = {
       _id: "kb_123",
@@ -265,6 +324,83 @@ describe("rag files", () => {
         },
       ],
     } as Agent
+
+    it("returns no knowledge when the workspace store is blocked", async () => {
+      mockKnowledgeBaseFind.mockResolvedValue(defaultKnowledgeBase)
+      mockKnowledgeBaseListFiles.mockResolvedValue([
+        {
+          _id: "file_1",
+          knowledgeBaseId: "kb_123",
+          filename: "ready.md",
+          objectStoreKey: "objects/ready.md",
+          status: KnowledgeBaseFileStatus.READY,
+        },
+      ])
+      mockEnsureWorkspaceGeminiStore.mockResolvedValue(undefined)
+
+      const result = await retrieveContextForOperation(
+        defaultAgent,
+        "operation_1",
+        "What is in the file?"
+      )
+
+      expect(result).toEqual({ text: "", chunks: [], sources: [] })
+      expect(mockProcessorSearch).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        "removed file",
+        [
+          {
+            fileId: "removed_file",
+            objectStoreKey: "objects/removed.md",
+            sourceId: "removed-source",
+          },
+        ],
+      ],
+      [
+        "replaced file",
+        [
+          {
+            fileId: "file_1",
+            objectStoreKey: "objects/previous.md",
+            sourceId: "source-1",
+          },
+        ],
+      ],
+    ])(
+      "keeps filtered Gemini search available with a %s pending cleanup",
+      async (_scenario, files) => {
+        mockKnowledgeBaseFind.mockResolvedValue(defaultKnowledgeBase)
+        mockKnowledgeBaseListFiles.mockResolvedValue([
+          {
+            _id: "file_1",
+            knowledgeBaseId: "kb_123",
+            filename: "current.md",
+            objectStoreKey: "objects/current.md",
+            status: KnowledgeBaseFileStatus.READY,
+          },
+        ])
+        mockEnsureWorkspaceGeminiStore.mockResolvedValue({
+          storeId: "previous-store",
+          files,
+        })
+        mockProcessorSearch.mockResolvedValue({
+          chunks: [],
+          answer: "Content from the previous store",
+        })
+
+        const result = await retrieveContextForOperation(
+          defaultAgent,
+          "operation_1",
+          "What is in the file?"
+        )
+
+        expect(result.answer).toBe("Content from the previous store")
+        expect(mockProcessorSearch).toHaveBeenCalledTimes(1)
+      }
+    )
 
     it("throws when the operation is not found on the agent", async () => {
       const agent = {
@@ -473,6 +609,38 @@ describe("rag files", () => {
         chunks: [],
         sources: [],
         answer: "The Cooldown period starts in November 2026.",
+      })
+    })
+
+    it("passes the current workspace store ID to Gemini", async () => {
+      mockKnowledgeBaseFind.mockResolvedValue(defaultKnowledgeBase)
+      mockKnowledgeBaseListFiles.mockResolvedValue([
+        {
+          _id: "file_1",
+          knowledgeBaseId: "kb_123",
+          filename: "ready.md",
+          objectStoreKey: "objects/current.md",
+          status: KnowledgeBaseFileStatus.READY,
+        },
+      ])
+      mockEnsureWorkspaceGeminiStore.mockResolvedValue({
+        storeId: "workspace-store",
+        files: [
+          {
+            fileId: "file_1",
+            sourceId: "source-1",
+            objectStoreKey: "objects/current.md",
+          },
+        ],
+      })
+      await retrieveContextForOperation(
+        defaultAgent,
+        "operation_1",
+        "What is in this file?"
+      )
+      expect(GeminiRagProcessor).toHaveBeenCalledWith({
+        storeId: "workspace-store",
+        scope: "dev",
       })
     })
 

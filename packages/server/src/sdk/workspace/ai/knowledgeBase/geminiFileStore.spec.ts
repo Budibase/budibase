@@ -14,7 +14,6 @@ import { withEnv } from "../../../../environment"
 import { withLiteLLMSessionId } from "../llm/requestSession"
 import {
   createGeminiFileStore,
-  deleteGeminiFileFromStore,
   deleteGeminiVectorStore,
   generateGeminiFileStoreAnswer,
   ingestGeminiFile,
@@ -77,6 +76,19 @@ describe("geminiFileStore", () => {
     await expect(isGeminiFileSearchConfigured()).resolves.toBe(false)
   })
 
+  it("treats a missing store as removed by default but rejects strict deletion", async () => {
+    mockFetch.mockResolvedValue(
+      response({ ok: false, status: 404, text: "Store not found" })
+    )
+
+    await expect(
+      deleteGeminiVectorStore("missing-store")
+    ).resolves.toBeUndefined()
+    await expect(
+      deleteGeminiVectorStore("missing-store", { allowNotFound: false })
+    ).rejects.toMatchObject({ status: 404 })
+  })
+
   it("propagates unexpected LiteLLM credential lookup failures", async () => {
     mockFetch.mockResolvedValue(
       response({ ok: false, status: 500, text: "LiteLLM unavailable" })
@@ -110,7 +122,6 @@ describe("geminiFileStore", () => {
         .mockResolvedValueOnce(
           response({ ok: true, status: 200, json: { data: [] } })
         )
-        .mockResolvedValueOnce(response({ ok: true, status: 200 }))
 
       await createGeminiFileStore("Support Docs")
       await deleteGeminiVectorStore("vector-store-1")
@@ -123,12 +134,7 @@ describe("geminiFileStore", () => {
         vectorStoreId: "vector-store-1",
         query: "hello",
       })
-      await deleteGeminiFileFromStore({
-        vectorStoreId: "vector-store-1",
-        fileId: "file-1",
-      })
-
-      expect(mockFetch).toHaveBeenCalledTimes(5)
+      expect(mockFetch).toHaveBeenCalledTimes(4)
       for (const [url, init] of mockFetch.mock.calls) {
         expect(String(url)).not.toContain("test-gemini-key")
         expect(JSON.stringify(init?.headers)).not.toContain("test-gemini-key")
@@ -355,21 +361,6 @@ describe("geminiFileStore", () => {
     })
   })
 
-  it("does not throw when deleting a file that already does not exist", async () => {
-    await withEnv({ GEMINI_API_KEY: "test-gemini-key" }, async () => {
-      mockFetch.mockResolvedValue(
-        response({ ok: false, status: 404, text: "" })
-      )
-
-      await expect(
-        deleteGeminiFileFromStore({
-          vectorStoreId: "vector-store-1",
-          fileId: "missing-file",
-        })
-      ).resolves.toBeUndefined()
-    })
-  })
-
   it("retries transient search failures", async () => {
     await withEnv({ GEMINI_API_KEY: "test-gemini-key" }, async () => {
       mockFetch
@@ -390,6 +381,7 @@ describe("geminiFileStore", () => {
       const result = await generateGeminiFileStoreAnswer({
         vectorStoreId: "vector-store-1",
         query: "hello",
+        scope: "dev",
       })
 
       expect(result).toEqual({
@@ -413,6 +405,7 @@ describe("geminiFileStore", () => {
       await generateGeminiFileStoreAnswer({
         vectorStoreId: "vector-store-1",
         query: "hello",
+        scope: "dev",
       })
 
       const [url, init] = mockFetch.mock.calls[0]
@@ -425,7 +418,13 @@ describe("geminiFileStore", () => {
         "quote the exact passages"
       )
       expect(requestBody.tools).toEqual([
-        { fileSearch: { fileSearchStoreNames: ["vector-store-1"] } },
+        {
+          fileSearch: {
+            fileSearchStoreNames: ["vector-store-1"],
+            metadataFilter:
+              'budibase_workspace_scope="dev" OR budibase_workspace_scope="shared"',
+          },
+        },
       ])
     })
   })
@@ -444,6 +443,7 @@ describe("geminiFileStore", () => {
         generateGeminiFileStoreAnswer({
           vectorStoreId: "vector-store-1",
           query: "hello",
+          scope: "dev",
         })
       ).resolves.toEqual({ candidates: [] })
       expect(mockFetch).toHaveBeenCalledTimes(2)
@@ -458,6 +458,7 @@ describe("geminiFileStore", () => {
         generateGeminiFileStoreAnswer({
           vectorStoreId: "vector-store-1",
           query: "hello",
+          scope: "dev",
         })
       ).rejects.toThrow("config failed")
       expect(mockGetKeySettings).toHaveBeenCalledTimes(1)
@@ -475,6 +476,7 @@ describe("geminiFileStore", () => {
         generateGeminiFileStoreAnswer({
           vectorStoreId: "vector-store-1",
           query: "hello",
+          scope: "dev",
         })
       ).rejects.toMatchObject({
         status: 400,

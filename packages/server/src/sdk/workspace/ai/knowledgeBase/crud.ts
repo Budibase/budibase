@@ -4,15 +4,9 @@ import {
   DocumentType,
   GeminiKnowledgeBase,
   KnowledgeBase,
-  KnowledgeBaseType,
   UpdateKnowledgeBaseRequest,
 } from "@budibase/types"
-import {
-  createGeminiFileStore,
-  deleteGeminiVectorStore,
-} from "./geminiFileStore"
-import { syncKeyVectorStores } from "../configs/litellm"
-import { utils } from "@budibase/shared-core"
+import { enqueueWorkspaceGeminiSync } from "../rag/ragQueue"
 
 const normalizeKnowledgeBaseName = (name: string | undefined) =>
   name?.trim().toLowerCase() || ""
@@ -59,49 +53,15 @@ const ensureUniqueName = async (
 export async function create(
   config: CreateKnowledgeBaseRequest
 ): Promise<KnowledgeBase> {
-  const db = context.getWorkspaceDB()
-  const knowledgeBaseType = config.type
   await ensureUniqueName(config.name)
-
-  let newConfig: KnowledgeBase
-  let createdGeminiStoreId: string | undefined
-  switch (knowledgeBaseType) {
-    case KnowledgeBaseType.GEMINI: {
-      const googleFileStoreId = await createGeminiFileStore(config.name.trim())
-      createdGeminiStoreId = googleFileStoreId
-      newConfig = {
-        _id: docIds.generateKnowledgeBaseID(),
-        name: config.name.trim(),
-        type: KnowledgeBaseType.GEMINI,
-        config: {
-          googleFileStoreId,
-        },
-      } satisfies GeminiKnowledgeBase
-      break
-    }
-    default:
-      throw utils.unreachable(knowledgeBaseType)
+  const doc: GeminiKnowledgeBase = {
+    _id: docIds.generateKnowledgeBaseID(),
+    name: config.name.trim(),
+    type: config.type,
+    config: {},
   }
-
-  try {
-    const { rev } = await db.put(newConfig)
-    newConfig._rev = rev
-  } catch (error) {
-    if (createdGeminiStoreId) {
-      await deleteGeminiVectorStore(createdGeminiStoreId).catch(
-        cleanupError => {
-          console.log(
-            "Failed to cleanup Gemini vector store after knowledge base create failure",
-            cleanupError
-          )
-        }
-      )
-    }
-    throw error
-  }
-  await syncKeyVectorStores()
-
-  return newConfig
+  const { rev } = await context.getWorkspaceDB().put(doc)
+  return { ...doc, _rev: rev }
 }
 
 export async function update(
@@ -117,33 +77,13 @@ export async function update(
     throw new HTTPError("Knowledge base not found", 404)
   }
 
-  let updated: KnowledgeBase
-  const knowledgeBaseType = config.type
-  switch (knowledgeBaseType) {
-    case KnowledgeBaseType.GEMINI: {
-      if (knowledgeBaseType !== existing.type) {
-        throw new HTTPError("Knowledge base type cannot be changed", 400)
-      }
-      updated = {
-        ...existing,
-        ...config,
-        type: KnowledgeBaseType.GEMINI,
-        config: { googleFileStoreId: existing.config.googleFileStoreId },
-      } satisfies GeminiKnowledgeBase
-      break
-    }
-    default:
-      throw utils.unreachable(knowledgeBaseType)
+  if (config.type !== existing.type) {
+    throw new HTTPError("Knowledge base type cannot be changed", 400)
   }
-
-  if (
-    updated.type === KnowledgeBaseType.GEMINI &&
-    !updated.config.googleFileStoreId
-  ) {
-    throw new HTTPError(
-      "Google knowledge base is missing its file store configuration",
-      400
-    )
+  const updated: KnowledgeBase = {
+    ...existing,
+    ...config,
+    config: existing.config,
   }
   await ensureUniqueName(updated.name, updated._id)
   updated.name = updated.name.trim()
@@ -159,5 +99,5 @@ export async function remove(id: string) {
 
   const existing = await db.get<KnowledgeBase>(id)
   await db.remove(existing)
-  await syncKeyVectorStores()
+  await enqueueWorkspaceGeminiSync({ knowledgeBaseId: id })
 }

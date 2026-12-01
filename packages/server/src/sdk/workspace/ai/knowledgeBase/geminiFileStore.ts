@@ -177,8 +177,30 @@ export async function createGeminiFileStore(name: string): Promise<string> {
   return payload.id
 }
 
+export async function registerGeminiFileStore(vectorStoreId: string) {
+  // LiteLLM otherwise persists the first ingest's custom_metadata as store defaults.
+  const response = await fetch(`${environment.LITELLM_URL}/vector_store/new`, {
+    method: "POST",
+    headers: await getCommonAuthHeaders(),
+    body: JSON.stringify({
+      vector_store_id: vectorStoreId,
+      custom_llm_provider: "gemini",
+      litellm_credential_name: GEMINI_CREDENTIAL_NAME,
+    }),
+  })
+  await handleNotOkResponse({
+    response,
+    fallbackMessage: "Failed to register Gemini file store",
+  })
+}
+
+export type GeminiDocumentScope = "dev" | "prod" | "shared"
+export type GeminiSearchScope = Exclude<GeminiDocumentScope, "shared">
+const WORKSPACE_SCOPE_FIELD = "budibase_workspace_scope"
+
 export async function deleteGeminiVectorStore(
-  vectorStoreId: string
+  vectorStoreId: string,
+  options: { allowNotFound?: boolean } = {}
 ): Promise<void> {
   const response = await requestWithRetries(async () =>
     fetch(
@@ -197,7 +219,7 @@ export async function deleteGeminiVectorStore(
   await handleNotOkResponse({
     response,
     fallbackMessage: "Failed to delete Gemini vector store",
-    allowedStatuses: [404],
+    allowedStatuses: options.allowNotFound === false ? [] : [404],
   })
 }
 
@@ -221,11 +243,13 @@ export async function ingestGeminiFile({
   filename,
   mimetype,
   buffer,
+  scope,
 }: {
   vectorStoreId: string
   filename: string
   mimetype?: string
   buffer: Buffer
+  scope?: GeminiDocumentScope
 }): Promise<{ fileId: string }> {
   const response = await fetch(`${environment.LITELLM_URL}/v1/rag/ingest`, {
     method: "POST",
@@ -242,6 +266,11 @@ export async function ingestGeminiFile({
           custom_llm_provider: "gemini",
           vector_store_id: vectorStoreId,
           litellm_credential_name: GEMINI_CREDENTIAL_NAME,
+          ...(scope && {
+            custom_metadata: [
+              { key: WORKSPACE_SCOPE_FIELD, stringValue: scope },
+            ],
+          }),
         },
       },
     }),
@@ -312,9 +341,11 @@ export async function ingestGeminiFile({
 export async function generateGeminiFileStoreAnswer({
   vectorStoreId,
   query,
+  scope,
 }: {
   vectorStoreId: string
   query: string
+  scope: GeminiSearchScope
 }): Promise<GeminiFileSearchResponse> {
   const response = await requestWithRetries(async () =>
     fetch(
@@ -332,7 +363,17 @@ export async function generateGeminiFileStoreAnswer({
               ],
             },
           ],
-          tools: [{ fileSearch: { fileSearchStoreNames: [vectorStoreId] } }],
+          tools: [
+            {
+              fileSearch: {
+                fileSearchStoreNames: [vectorStoreId],
+                metadataFilter:
+                  scope === "prod"
+                    ? `${WORKSPACE_SCOPE_FIELD}="prod" OR ${WORKSPACE_SCOPE_FIELD}="shared"`
+                    : `${WORKSPACE_SCOPE_FIELD}="dev" OR ${WORKSPACE_SCOPE_FIELD}="shared"`,
+              },
+            },
+          ],
         }),
       }
     )
@@ -386,32 +427,168 @@ export async function searchGeminiFileStore({
   return payload.data || []
 }
 
-export async function deleteGeminiFileFromStore({
-  vectorStoreId,
-  fileId,
+const requestGeminiDocument = async ({
+  resource,
+  method = "GET",
 }: {
-  vectorStoreId: string
-  fileId: string
-}): Promise<void> {
-  const response = await requestWithRetries(async () =>
-    fetch(
-      `${environment.LITELLM_URL}/v1/vector_stores/${encodeURIComponent(
-        vectorStoreId
-      )}/files/${encodeURIComponent(fileId)}`,
-      {
-        method: "DELETE",
-        headers: await getCommonAuthHeaders(),
-        body: JSON.stringify({
-          custom_llm_provider: "gemini",
-          litellm_credential_name: GEMINI_CREDENTIAL_NAME,
-        }),
-      }
-    )
+  resource: string
+  method?: "GET" | "DELETE"
+}) => {
+  const { secretKey } = await getKeySettings()
+  return requestWithRetries(() =>
+    fetch(`${environment.LITELLM_URL}/gemini/v1beta/${resource}`, {
+      method,
+      headers: { "x-goog-api-key": secretKey },
+    })
   )
+}
 
+export class GeminiIndexingFailedError extends Error {}
+
+interface GeminiIndexedDocument {
+  name: string
+  displayName?: string
+  state?: string
+  customMetadata?: Array<{ key: string; stringValue?: string }>
+}
+
+export const findGeminiIndexedDocument = async ({
+  storeId,
+  indexedName,
+}: {
+  storeId: string
+  indexedName: string
+}): Promise<GeminiIndexedDocument | undefined> => {
+  let pageToken: string | undefined
+  do {
+    const params = new URLSearchParams({ pageSize: "20" })
+    if (pageToken) {
+      params.set("pageToken", pageToken)
+    }
+    const response = await requestGeminiDocument({
+      resource: `${storeId}/documents?${params}`,
+    })
+    await handleNotOkResponse({
+      response,
+      fallbackMessage: "Failed to locate the interrupted Gemini upload",
+    })
+    const result: {
+      documents?: GeminiIndexedDocument[]
+      nextPageToken?: string
+    } = await response.json()
+    const document = result.documents?.find(
+      doc => doc.displayName === indexedName
+    )
+    if (document) {
+      return document
+    }
+    pageToken = result.nextPageToken
+  } while (pageToken)
+}
+
+export const readGeminiIndexedDocument = async ({
+  storeId,
+  document,
+}: {
+  storeId: string
+  document: string
+}): Promise<GeminiIndexedDocument> => {
+  validateStoreDocument({ storeId, document })
+  const response = await requestGeminiDocument({ resource: document })
   await handleNotOkResponse({
     response,
-    fallbackMessage: "Failed to delete file from Gemini vector store",
-    allowedStatuses: [404],
+    fallbackMessage: "Failed to verify the indexed Gemini document",
+  })
+  return response.json()
+}
+
+export const hasGeminiDocumentScope = ({
+  document,
+  scope,
+}: {
+  document: GeminiIndexedDocument
+  scope: GeminiDocumentScope
+}) => {
+  const tags = document.customMetadata?.filter(
+    tag => tag.key === WORKSPACE_SCOPE_FIELD
+  )
+  return tags?.length === 1 && tags[0].stringValue === scope
+}
+
+export const resolveGeminiDocument = async (resource: string) => {
+  if (resource.includes("/documents/")) {
+    return resource
+  }
+  if (
+    !/^fileSearchStores\/[\w-]+\/upload\/operations\/[\w-]+$/.test(resource)
+  ) {
+    throw new Error("Invalid Gemini upload operation")
+  }
+  const response = await requestGeminiDocument({ resource })
+  await handleNotOkResponse({
+    response,
+    fallbackMessage: "Failed to check Gemini upload",
+  })
+  const operation: {
+    done?: boolean
+    response?: { documentName?: string }
+    error?: object
+  } = await response.json()
+  if (!operation.done) {
+    return undefined
+  }
+  if (operation.error || !operation.response?.documentName) {
+    throw new GeminiIndexingFailedError(
+      "Gemini failed to index the uploaded document"
+    )
+  }
+  return operation.response.documentName
+}
+
+const validateStoreDocument = ({
+  storeId,
+  document,
+}: {
+  storeId: string
+  document: string
+}) => {
+  const prefix = `${storeId}/documents/`
+  if (
+    !document.startsWith(prefix) ||
+    !/^[\w-]+$/.test(document.slice(prefix.length))
+  ) {
+    throw new Error("Gemini document does not belong to the workspace store")
+  }
+}
+
+export const deleteWorkspaceGeminiDocument = async ({
+  storeId,
+  document,
+}: {
+  storeId: string
+  document: string
+}) => {
+  validateStoreDocument({ storeId, document })
+  const response = await requestGeminiDocument({
+    resource: `${document}?force=true`,
+    method: "DELETE",
+  })
+  if (response.status === 404) {
+    // A retry may follow a successful deletion and a failed database write.
+    const payload: { error?: { status?: string; message?: string } } =
+      await response
+        .clone()
+        .json()
+        .catch(() => ({}))
+    if (
+      payload.error?.status === "NOT_FOUND" &&
+      payload.error.message === "Documents does not exist"
+    ) {
+      return
+    }
+  }
+  await handleNotOkResponse({
+    response,
+    fallbackMessage: "Failed to delete workspace Gemini document",
   })
 }

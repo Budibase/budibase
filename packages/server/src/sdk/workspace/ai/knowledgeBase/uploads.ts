@@ -12,22 +12,10 @@ import {
   KnowledgeBaseFileStatus,
 } from "@budibase/types"
 import { ObjectStoreBuckets } from "../../../../constants"
-import {
-  enqueueRagFileIngestion,
-  removeRagFileIngestionJob,
-} from "../rag/ragQueue"
-import {
-  createKnowledgeBaseFile,
-  getKnowledgeBaseFileOrThrow,
-  listKnowledgeBaseFiles,
-  updateKnowledgeBaseFile,
-} from "./files"
+import { enqueueWorkspaceGeminiSync } from "../rag/ragQueue"
+import { createKnowledgeBaseFile, getKnowledgeBaseFileOrThrow } from "./files"
 import { find as findKnowledgeBase } from "./crud"
-import {
-  createGeminiFileStore,
-  deleteGeminiVectorStore,
-} from "./geminiFileStore"
-import { syncKeyVectorStores } from "../configs/litellm"
+import { setWorkspaceFileFailure } from "./workspaceStore"
 
 interface UploadKnowledgeBaseFileInput {
   knowledgeBaseId: string
@@ -75,6 +63,7 @@ export const uploadKnowledgeBaseFile = async (
     objectStoreKey,
   })
 
+  let fileRecorded = false
   try {
     await objectStore.upload({
       bucket: ObjectStoreBuckets.APPS,
@@ -93,13 +82,11 @@ export const uploadKnowledgeBaseFile = async (
       size: input.size ?? input.buffer.byteLength,
       uploadedBy: input.uploadedBy,
     })
+    fileRecorded = true
 
     try {
-      await enqueueRagFileIngestion({
-        workspaceId,
+      await enqueueWorkspaceGeminiSync({
         knowledgeBaseId: input.knowledgeBaseId,
-        fileId: knowledgeBaseFile._id,
-        objectStoreKey,
       })
       console.log("Completed knowledge base file upload and queued ingestion", {
         workspaceId,
@@ -120,7 +107,10 @@ export const uploadKnowledgeBaseFile = async (
       knowledgeBaseFile.status = KnowledgeBaseFileStatus.FAILED
       knowledgeBaseFile.errorMessage =
         error?.message || "Failed to process uploaded file"
-      await updateKnowledgeBaseFile(knowledgeBaseFile)
+      await setWorkspaceFileFailure({
+        file: knowledgeBaseFile,
+        message: knowledgeBaseFile.errorMessage,
+      })
       console.error("Failed to enqueue knowledge base file ingestion", {
         workspaceId,
         knowledgeBaseId: input.knowledgeBaseId,
@@ -141,11 +131,11 @@ export const uploadKnowledgeBaseFile = async (
       durationMs: Date.now() - startedAtMs,
       error,
     })
-    await objectStore
-      .deleteFile(ObjectStoreBuckets.APPS, objectStoreKey)
-      .catch(() => {
-        // Ignore, it might not exist
-      })
+    if (!fileRecorded) {
+      await objectStore
+        .deleteFile(ObjectStoreBuckets.APPS, objectStoreKey)
+        .catch(() => {})
+    }
     throw error
   }
 }
@@ -153,67 +143,11 @@ export const uploadKnowledgeBaseFile = async (
 export const resetKnowledgeBaseStore = async (
   knowledgeBase: GeminiKnowledgeBase
 ): Promise<void> => {
-  const db = context.getWorkspaceDB()
-  const workspaceId = context.getOrThrowWorkspaceId()
   const knowledgeBaseId = knowledgeBase._id
   if (!knowledgeBaseId) {
     throw new HTTPError("Knowledge base id not set", 400)
   }
-
-  const newGoogleFileStoreId = await createGeminiFileStore(knowledgeBase.name)
-
-  const updated: GeminiKnowledgeBase = {
-    ...knowledgeBase,
-    config: { googleFileStoreId: newGoogleFileStoreId },
-  }
-  const { rev } = await db.put(updated)
-  updated._rev = rev
-
-  await deleteGeminiVectorStore(knowledgeBase.config.googleFileStoreId).catch(
-    (error: any) => {
-      if (error?.status !== 403 && error?.status !== 404) {
-        console.error("Failed to delete old Gemini vector store", {
-          vectorStoreId: knowledgeBase.config.googleFileStoreId,
-          error,
-        })
-        throw error
-      }
-    }
-  )
-
-  await syncKeyVectorStores()
-
-  const files = await listKnowledgeBaseFiles(knowledgeBaseId)
-  for (const file of files) {
-    if (!file.objectStoreKey) {
-      continue
-    }
-    await removeRagFileIngestionJob(file._id!)
-    file.status = KnowledgeBaseFileStatus.PROCESSING
-    file.ragSourceId = undefined
-    file.errorMessage = undefined
-    file.processedAt = undefined
-    await updateKnowledgeBaseFile(file)
-    try {
-      await enqueueRagFileIngestion({
-        workspaceId,
-        knowledgeBaseId,
-        fileId: file._id!,
-        objectStoreKey: file.objectStoreKey,
-      })
-    } catch (error: any) {
-      file.status = KnowledgeBaseFileStatus.FAILED
-      file.errorMessage =
-        error?.message || "Failed to enqueue file for processing"
-      await updateKnowledgeBaseFile(file)
-      console.error("Failed to enqueue knowledge base file during reset", {
-        workspaceId,
-        knowledgeBaseId,
-        fileId: file._id,
-        error,
-      })
-    }
-  }
+  await enqueueWorkspaceGeminiSync({ knowledgeBaseId })
 }
 
 export const retryKnowledgeBaseFileIngestion = async (fileId: string) => {
@@ -231,7 +165,7 @@ export const retryKnowledgeBaseFileIngestion = async (fileId: string) => {
   file.status = KnowledgeBaseFileStatus.PROCESSING
   file.errorMessage = undefined
   file.processedAt = undefined
-  await updateKnowledgeBaseFile(file)
+  await setWorkspaceFileFailure({ file })
   console.log("Retrying knowledge base file ingestion", {
     workspaceId,
     knowledgeBaseId: file.knowledgeBaseId,
@@ -240,13 +174,7 @@ export const retryKnowledgeBaseFileIngestion = async (fileId: string) => {
   })
 
   try {
-    await removeRagFileIngestionJob(fileId)
-    await enqueueRagFileIngestion({
-      workspaceId,
-      knowledgeBaseId: file.knowledgeBaseId,
-      fileId,
-      objectStoreKey: file.objectStoreKey,
-    })
+    await enqueueWorkspaceGeminiSync({ knowledgeBaseId: file.knowledgeBaseId })
     console.log("Requeued knowledge base file ingestion", {
       workspaceId,
       knowledgeBaseId: file.knowledgeBaseId,
@@ -259,7 +187,7 @@ export const retryKnowledgeBaseFileIngestion = async (fileId: string) => {
     file.status = KnowledgeBaseFileStatus.FAILED
     file.errorMessage =
       error?.message || "Failed to requeue knowledge base file ingestion"
-    await updateKnowledgeBaseFile(file)
+    await setWorkspaceFileFailure({ file, message: file.errorMessage })
     console.error("Failed to requeue knowledge base file ingestion", {
       workspaceId,
       knowledgeBaseId: file.knowledgeBaseId,

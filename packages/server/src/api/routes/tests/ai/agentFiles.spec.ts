@@ -14,6 +14,7 @@ import {
 } from "@budibase/types"
 import environment from "../../../../environment"
 import sdk from "../../../../sdk"
+import { setWorkspaceFileFailure } from "../../../../sdk/workspace/ai/knowledgeBase/workspaceStore"
 import { getQueue } from "../../../../sdk/workspace/ai/rag/ragQueue"
 import * as knowledgeSourceSyncQueue from "../../../../sdk/workspace/ai/rag/sources/knowledgeSourceSyncQueue"
 import { installHttpMocking, resetHttpMocking } from "../../../../tests/jestEnv"
@@ -28,6 +29,12 @@ jest.mock("../../../../sdk/workspace/ai/knowledgeBase/geminiFileStore", () => {
   >("../../../../sdk/workspace/ai/knowledgeBase/geminiFileStore")
   return {
     ...actual,
+    resolveGeminiDocument: async (id: string) => id,
+    readGeminiIndexedDocument: async ({ document }: { document: string }) => ({
+      name: document,
+      state: "STATE_ACTIVE",
+    }),
+    hasGeminiDocumentScope: () => true,
     guardGeminiFileSearchConfigured: (...args: []) =>
       mockGuardGeminiFileSearchConfigured(...args),
     isGeminiFileSearchConfigured: (...args: []) =>
@@ -109,7 +116,9 @@ describe("agent files", () => {
       .post("/key/generate")
       .reply(200, { token_id: "embed-key-2", key: "embed-secret-2" })
       .post("/v1/vector_stores")
-      .reply(200, { id: "vector-store-1" })
+      .reply(200, { id: "workspace-vector-store" })
+      .post("/vector_store/new")
+      .reply(200, { status: "success" })
       .post("/key/update")
       .reply(200, { status: "success" })
   }
@@ -118,13 +127,6 @@ describe("agent files", () => {
     nock(environment.LITELLM_URL)
       .post("/v1/rag/ingest")
       .reply(200, { file_id: fileId })
-
-  const mockGeminiFileDelete = (vectorStoreId: string, fileId: string) =>
-    nock(environment.LITELLM_URL)
-      .delete(
-        `/v1/vector_stores/${encodeURIComponent(vectorStoreId)}/files/${encodeURIComponent(fileId)}`
-      )
-      .reply(200, { deleted: true })
 
   const setSharePointSourceInAgent = async (
     agentId: string,
@@ -280,6 +282,13 @@ describe("agent files", () => {
     expect(files).toHaveLength(1)
     expect(files[0].status).toBe(KnowledgeBaseFileStatus.READY)
     expect(files[0].filename).toBe("notes.txt")
+    await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const file = await context.getWorkspaceDB().get(upload.file._id!)
+      expect(file).not.toHaveProperty("status")
+      expect(file).not.toHaveProperty("ragSourceId")
+      expect(file).not.toHaveProperty("processedAt")
+      expect(file._rev).toBe(upload.file._rev)
+    })
 
     const refreshed = await config.api.agent.fetch()
     const saved = refreshed.agents.find(agent => agent._id === created._id)
@@ -298,7 +307,6 @@ describe("agent files", () => {
 
     mockAutoKnowledgeBaseCreate()
     const ingestScope = mockGeminiIngest("gemini-file-2")
-    const deleteScope = mockGeminiFileDelete("vector-store-1", "gemini-file-2")
 
     const upload = await config.api.agent.uploadFile(
       created._id!,
@@ -318,7 +326,6 @@ describe("agent files", () => {
       upload.file._id!
     )
     expect(response.deleted).toBe(true)
-    expect(deleteScope.isDone()).toBe(true)
 
     const { files } = await config.api.agent.fetchFiles(
       created._id!,
@@ -336,21 +343,19 @@ describe("agent files", () => {
     operationId: string
     name: string
   }) => {
-    mockGeminiIngest(`gemini-${name}`)
     const upload = await config.api.agent.uploadFile(agentId, operationId, {
       file: fileBuffer,
       name,
     })
-    await utils.queue.processMessages(getQueue().getBullQueue())
     return await config.doInContext(config.getDevWorkspaceId(), async () => {
       const file = await sdk.ai.knowledgeBase.getKnowledgeBaseFileOrThrow(
         upload.file._id!
       )
-      return await sdk.ai.knowledgeBase.updateKnowledgeBaseFile({
-        ...file,
-        status: KnowledgeBaseFileStatus.FAILED,
-        errorMessage: "Resource has been exhausted (e.g. check quota).",
+      await setWorkspaceFileFailure({
+        file,
+        message: "Resource has been exhausted (e.g. check quota).",
       })
+      return file
     })
   }
 
@@ -365,18 +370,19 @@ describe("agent files", () => {
     const operationId = created.operations?.[0]?.id || operation.id
 
     mockAutoKnowledgeBaseCreate()
+    const queueAddSpy = jest.spyOn(getQueue(), "add").mockResolvedValue(null!)
     const failedFile = await uploadFailedFile({
       agentId: created._id!,
       operationId,
       name: "retry.txt",
     })
-    const queueAddSpy = jest.spyOn(getQueue(), "add")
+    queueAddSpy.mockClear()
 
     await config.api.agent.retryFile(created._id!, operationId, failedFile._id!)
 
     expect(queueAddSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ fileId: failedFile._id }),
-      { jobId: failedFile._id }
+      expect.objectContaining({ knowledgeBaseId: failedFile.knowledgeBaseId }),
+      undefined
     )
     const { files } = await config.api.agent.fetchFiles(
       created._id!,
