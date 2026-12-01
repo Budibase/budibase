@@ -154,6 +154,7 @@ describe("SQL Server and routing redirects", () => {
       password: "password",
       database: "master",
       schema: "dbo",
+      encrypt: false,
     }).testConnection()
 
   it("does not follow a routing redirect to a blocked host", async () => {
