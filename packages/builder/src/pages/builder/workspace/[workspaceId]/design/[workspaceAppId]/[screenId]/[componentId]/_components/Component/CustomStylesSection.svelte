@@ -17,6 +17,8 @@
     runtimeToReadableBinding,
   } from "@/dataBinding"
   import { builderStore } from "@/stores/builder"
+  import PropertyControl from "@/components/design/settings/controls/PropertyControl.svelte"
+  import { getComponentForSetting } from "@/components/design/settings/componentSettingsRegistry"
 
   export let componentInstance
   export let componentDefinition
@@ -26,6 +28,21 @@
 
   let tempValue
   let drawer
+
+  const selectorSettings = [
+    {
+      key: "_customClasses",
+      label: "CSS classes",
+      info: "Separate multiple classes with commas.",
+      placeholder: "my-component",
+    },
+    {
+      key: "_customId",
+      label: "HTML ID",
+      info: "Unique ID, no spaces.",
+      placeholder: "my-component-id",
+    },
+  ]
 
   $: bindings = getBindableProperties(
     $selectedScreen,
@@ -57,6 +74,14 @@
     }
     drawer.hide()
   }
+
+  const updateSelector = async (setting, value) => {
+    try {
+      await componentStore.updateSetting(setting.key, value)
+    } catch (error) {
+      notifications.error("Error updating CSS selector")
+    }
+  }
 </script>
 
 <DetailSummary
@@ -65,6 +90,26 @@
 >
   <div class:highlighted>
     <ActionButton on:click={openDrawer}>Edit custom CSS</ActionButton>
+  </div>
+</DetailSummary>
+<DetailSummary name="CSS selectors" collapsible={false}>
+  <div class="settings">
+    {#each selectorSettings as setting (setting.key)}
+      <PropertyControl
+        type="text"
+        control={getComponentForSetting({ type: "text" })}
+        label={setting.label}
+        key={setting.key}
+        value={componentInstance[setting.key]}
+        onChange={value => updateSelector(setting, value)}
+        info={setting.info}
+        disableBindings
+        props={{ placeholder: setting.placeholder }}
+        {bindings}
+        {componentInstance}
+        {componentDefinition}
+      />
+    {/each}
   </div>
 </DetailSummary>
 {#key componentInstance?._id}
@@ -104,6 +149,14 @@
     justify-content: space-between;
     align-items: center;
     gap: var(--spacing-m);
+  }
+
+  .settings {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: 8px;
   }
 
   .highlighted {
