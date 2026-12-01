@@ -277,6 +277,31 @@ describe("/api/global/auth", () => {
       })
     })
 
+    describe("POST /api/global/auth/init", () => {
+      it("does not sign attacker-controlled authentication claims", async () => {
+        const response = await config.request
+          .post("/api/global/auth/init")
+          .set(config.tenantIdHeaders())
+          .send({
+            userId: "us_attacker",
+            sessionId: "attacker-session",
+            exp: 9999999999,
+          })
+          .expect(200)
+        const cookies = response.headers["set-cookie"]
+        const initCookie = (Array.isArray(cookies) ? cookies : [cookies])
+          .find((cookie: string) =>
+            cookie.startsWith(`${constants.Cookie.Init}=`)
+          )
+          ?.split(";")[0]
+          .split("=")[1]
+
+        expect(jwt.decode(initCookie || "")).toEqual({
+          iat: expect.any(Number),
+        })
+      })
+    })
+
     describe("POST /api/global/auth/:tenantId/reset", () => {
       it("should generate password reset email", async () => {
         const user = await config.createUser()

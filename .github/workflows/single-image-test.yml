@@ -65,6 +65,11 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - name: Free disk space for the single image build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: Restore hoisted node_modules cache
         id: hoisted-modules-cache-restore
         uses: actions/cache/restore@v5

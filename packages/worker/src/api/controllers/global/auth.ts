@@ -167,8 +167,7 @@ export const logout = async (ctx: UserCtx<void, LogoutResponse>) => {
 export const setInitInfo = (
   ctx: UserCtx<SetInitInfoRequest, SetInitInfoResponse>
 ) => {
-  const initInfo = ctx.request.body
-  setCookie(ctx, initInfo, Cookie.Init)
+  setCookie(ctx, {}, Cookie.Init)
   ctx.body = {
     message: "Init info updated.",
   }
