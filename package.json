@@ -126,7 +126,6 @@
   },
   "resolutions": {
     "tough-cookie": "4.1.3",
-    "node-fetch": "2.6.7",
     "semver": "7.8.5",
     "http-cache-semantics": "4.1.1",
     "msgpackr": "1.10.1",
