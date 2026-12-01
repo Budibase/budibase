@@ -153,9 +153,10 @@
       {bindings}
       iconTooltip="Navigation item"
       componentTitle={navItem.text}
-      onSave={async (value, setting) => {
-        return update(setting || "_styles")(setting ? value : { custom: value })
+      onSave={async value => {
+        update("_styles")({ custom: value })
       }}
+      showSelectors={false}
       on:drawerShow={() => drawerCount++}
       on:drawerHide={() => drawerCount--}
     />

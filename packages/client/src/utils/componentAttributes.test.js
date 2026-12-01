@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import { componentAttributes, getClassNames } from "./componentAttributes"
+import {
+  componentAttributes,
+  getClassNames,
+  getCustomId,
+} from "./componentAttributes"
 
 describe("component attributes", () => {
   it("normalises whitespace and duplicate custom classes", () => {
@@ -8,6 +12,11 @@ describe("component attributes", () => {
       "tour-step",
       "primary",
     ])
+  })
+
+  it("ensures valid HTML IDs", () => {
+    expect(getCustomId(" welcome ")).toBe("welcome")
+    expect(getCustomId("not a selector")).toBeUndefined()
   })
 
   it("applies selectors to the rendered component root", () => {

@@ -4,6 +4,11 @@ const getClassNames = classes => {
     : []
 }
 
+export const getCustomId = value => {
+  const id = typeof value === "string" ? value.trim() : ""
+  return id && !/\s/.test(id) ? id : undefined
+}
+
 /**
  * Applies creator-configured selectors to the component's rendered root.
  * The component host uses `display: contents`, so putting attributes on it
@@ -91,8 +96,7 @@ export const componentAttributes = (host, attributes = {}) => {
 
   const update = (attributes = {}) => {
     classNames = getClassNames(attributes.classes)
-    const customId = attributes.id?.trim()
-    id = customId && !/\s/.test(customId) ? customId : null
+    id = getCustomId(attributes.id)
     apply()
   }
 

@@ -19,12 +19,14 @@
   import { builderStore } from "@/stores/builder"
   import PropertyControl from "@/components/design/settings/controls/PropertyControl.svelte"
   import { getComponentForSetting } from "@/components/design/settings/componentSettingsRegistry"
+  import { findComponentPath } from "@/helpers/components"
 
   export let componentInstance
   export let componentDefinition
   export let iconTooltip
   export let componentTitle
   export let onSave = null
+  export let showSelectors = true
 
   let tempValue
   let drawer
@@ -50,6 +52,15 @@
   )
 
   $: icon = componentDefinition?.icon
+
+  $: isInsideRepeater =
+    showSelectors &&
+    findComponentPath($selectedScreen?.props, componentInstance?._id).some(
+      component =>
+        ["/repeater", "/repeaterblock"].some(type =>
+          component._component?.endsWith(type)
+        )
+    )
 
   $: highlighted = $builderStore.highlightedSetting?.key === "_styles"
 
@@ -89,11 +100,7 @@
         notifications.error("HTML IDs cannot contain spaces")
         return
       }
-      if (onSave) {
-        await onSave(selectorValue, setting.key)
-      } else {
-        await componentStore.updateSetting(setting.key, selectorValue)
-      }
+      await componentStore.updateSetting(setting.key, selectorValue)
     } catch (error) {
       notifications.error("Error updating CSS selector")
     }
@@ -108,26 +115,30 @@
     <ActionButton on:click={openDrawer}>Edit custom CSS</ActionButton>
   </div>
 </DetailSummary>
-<DetailSummary name="CSS selectors" collapsible={false}>
-  <div class="settings">
-    {#each selectorSettings as setting (setting.key)}
-      <PropertyControl
-        type="text"
-        control={getComponentForSetting({ type: "text" })}
-        label={setting.label}
-        key={setting.key}
-        value={componentInstance[setting.key]}
-        onChange={value => updateSelector(setting, value)}
-        info={setting.info}
-        disableBindings
-        props={{ placeholder: setting.placeholder }}
-        {bindings}
-        {componentInstance}
-        {componentDefinition}
-      />
-    {/each}
-  </div>
-</DetailSummary>
+{#if showSelectors}
+  <DetailSummary name="CSS selectors" collapsible={false}>
+    <div class="settings">
+      {#each selectorSettings as setting (setting.key)}
+        <PropertyControl
+          type="text"
+          control={getComponentForSetting({ type: "text" })}
+          label={setting.label}
+          key={setting.key}
+          value={componentInstance[setting.key]}
+          onChange={value => updateSelector(setting, value)}
+          info={setting.key === "_customId" && isInsideRepeater
+            ? "IDs in repeaters are duplicated. Use a CSS class instead."
+            : setting.info}
+          disableBindings
+          props={{ placeholder: setting.placeholder }}
+          {bindings}
+          {componentInstance}
+          {componentDefinition}
+        />
+      {/each}
+    </div>
+  </DetailSummary>
+{/if}
 {#key componentInstance?._id}
   <Drawer bind:this={drawer} title="Custom CSS" on:drawerHide on:drawerShow>
     <svelte:fragment slot="description">
