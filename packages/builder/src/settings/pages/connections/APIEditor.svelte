@@ -440,7 +440,9 @@
         downloadImages: data.downloadImages ?? true,
       },
       name: data.name,
-      restTemplateId: (selectedChildId ?? selected?.templateId) as
+      // A single-API collection keeps the collection's ID, which the store
+      // counts when numbering duplicate names
+      restTemplateId: (pickedChildId ?? selected?.templateId) as
         | RestTemplateId
         | undefined,
     })
