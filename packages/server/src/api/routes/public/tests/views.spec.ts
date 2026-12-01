@@ -123,7 +123,7 @@ describe("check public API security", () => {
     expect(results.data.length).toEqual(1)
   })
 
-  it("should enforce view permissions when searching rows", async () => {
+  it("rejects non-builder API keys even with view read permission", async () => {
     const response = await request.views.create(baseView(), { status: 201 })
     await config.api.permission.add({
       roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
@@ -145,7 +145,7 @@ describe("check public API security", () => {
       },
     })
     const adminRequest = await PublicAPIRequest.init(config, adminUser)
-    await adminRequest.rows.viewSearch(response.data.id, {}, { status: 200 })
+    await adminRequest.rows.viewSearch(response.data.id, {}, { status: 403 })
 
     await restrictedRequest.rows.viewSearch(
       response.data.id,
