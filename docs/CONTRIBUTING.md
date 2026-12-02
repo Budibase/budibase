@@ -21,6 +21,7 @@ If you do plan to raise a pull request, please take a look at the guide below.
 - [Contributor Licence Agreement](#contributor-license-agreement-cla)
 - [Glossary of Terms](#glossary-of-terms)
 - [Contributing to Budibase](#contributing-to-budibase)
+- [Dependency versions](#dependency-versions)
 
 ## External PR Ticket Check
 
@@ -137,6 +138,13 @@ A Budibase agent is an AI assistant configured in a workspace. Agents define goa
 - If the project diverges from your branch, please rebase instead of merging. This makes the commit graph easier to read.
 
 - Once your work is completed, please raise a PR against the `master` branch with some information about what has changed and why.
+
+### Dependency versions
+
+- **Use caret ranges by default** for direct external dependencies in `dependencies`, `devDependencies`, and `optionalDependencies`. A range such as `^1.2.3` declares the minimum version and allows compatible updates. Use the first fixed version as the minimum when addressing a security issue.
+- **Use exact versions for documented compatibility constraints.** Record the reason when adding a pin. Keep versioned tarball references and exact targets for npm aliases that select a specific fork or legacy release.
+- **Keep internal workspace dependencies at `*`.** For peer dependencies, declare the range supported by the consuming application.
+- **Commit changes to tracked lockfiles alongside their manifests.** CI uses `yarn install --frozen-lockfile` for the monorepo. Preserve resolved versions when changing range notation and review version changes separately.
 
 ### Getting Started For Contributors
 
