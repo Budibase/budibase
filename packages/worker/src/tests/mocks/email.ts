@@ -48,6 +48,10 @@ export class Mailserver {
     }
   }
 
+  get emailCount() {
+    return this.emails.length
+  }
+
   deleteAllEmail() {
     this.emails.length = 0
   }
