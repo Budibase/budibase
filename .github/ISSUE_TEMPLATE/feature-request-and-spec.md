@@ -3,7 +3,7 @@ name: Feature request and spec
 about: Submit a feature request and develop it into a spec.
 title: ''
 labels: enhancement, needs-triage
-assignees: joebudi
+assignees: ''
 type: Feature
 
 ---
