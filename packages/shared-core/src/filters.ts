@@ -707,10 +707,37 @@ function runQueryInternal<T extends object>({
     ) =>
     (doc: T) => {
       for (const [key, testValue] of Object.entries(query[type] || {})) {
+        const cleanKey = removeKeyNumbering(key)
         const valueToCheck = isLogicalSearchOperator(type)
           ? doc
-          : deepGet(doc, removeKeyNumbering(key))
-        const result = test(valueToCheck, testValue)
+          : deepGet(doc, cleanKey)
+        let result: boolean
+        if (
+          !isLogicalSearchOperator(type) &&
+          valueToCheck === undefined &&
+          cleanKey.includes(".")
+        ) {
+          const [relField, ...rest] = cleanKey.split(".")
+          const relVal = (doc as Record<string, any>)[relField]
+          if (Array.isArray(relVal)) {
+            const subPath = rest.join(".")
+            const extracted = relVal.map(item =>
+              item && typeof item === "object" ? deepGet(item, subPath) : undefined
+            )
+            if (
+              type === BasicOperator.NOT_EQUAL ||
+              type === ArrayOperator.NOT_CONTAINS
+            ) {
+              result = extracted.every(v => test(v, testValue))
+            } else {
+              result = extracted.some(v => test(v, testValue))
+            }
+          } else {
+            result = test(valueToCheck, testValue)
+          }
+        } else {
+          result = test(valueToCheck, testValue)
+        }
         if (query.allOr && result) {
           return true
         } else if (!query.allOr && !result) {
