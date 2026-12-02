@@ -1,5 +1,6 @@
-import { objectStore, tenancy } from "@budibase/backend-core"
+import { objectStore, tenancy, withEnv } from "@budibase/backend-core"
 import {
+  ConfigType,
   EmailTemplatePurpose,
   Feature,
   SendEmailRequest,
@@ -217,6 +218,29 @@ describe("/api/global/email", () => {
     expect(attachments).toEqual(["test data"])
   })
 
+  it("rejects an attachment with an unsigned object store path", async () => {
+    await objectStore.upload({
+      bucket: "testbucket",
+      filename: "another-tenant/secret.txt",
+      body: Buffer.from("secret"),
+    })
+
+    await config.api.emails.sendEmail(
+      {
+        email: "to@example.com",
+        subject: "Test",
+        purpose: EmailTemplatePurpose.WELCOME,
+        attachments: [
+          {
+            url: "/files/signed/testbucket/another-tenant/secret.txt",
+            filename: "secret.txt",
+          },
+        ],
+      },
+      { status: 500 }
+    )
+  })
+
   it("should be able to send email without a userId", async () => {
     const res = await config.api.emails.sendEmail({
       email: "to@example.com",
@@ -313,6 +337,99 @@ describe("/api/global/email", () => {
         from: "test@example.com",
       })
     }
+  })
+
+  describe("platform SMTP", () => {
+    const withPlatformSmtp = <T>(f: () => Promise<T>) =>
+      withEnv(
+        {
+          SMTP_FALLBACK_ENABLED: "1",
+          SMTP_HOST: "127.0.0.1",
+          SMTP_PORT: smtpPort,
+          SMTP_FROM_ADDRESS: "platform@example.com",
+        },
+        f
+      )
+
+    beforeEach(async () => {
+      await config.deleteConfig(ConfigType.SMTP)
+    })
+
+    afterEach(async () => {
+      await config.saveSmtpConfig({
+        host: "127.0.0.1",
+        port: smtpPort,
+        secure: false,
+        from: "test@example.com",
+      })
+    })
+
+    it.each([
+      { purpose: EmailTemplatePurpose.CUSTOM, automation: undefined },
+      { purpose: EmailTemplatePurpose.CUSTOM, automation: false },
+      { purpose: EmailTemplatePurpose.WELCOME, automation: undefined },
+      { purpose: EmailTemplatePurpose.INVITATION, automation: undefined },
+    ])(
+      "rejects $purpose emails when automation is $automation",
+      async ({ purpose, automation }) => {
+        const res = await withPlatformSmtp(() =>
+          config.api.emails.sendEmail(
+            {
+              email: "to@example.com",
+              replyTo: "reply@example.com",
+              subject: "Test",
+              purpose,
+              contents: "Hello, world!",
+              automation,
+            },
+            { status: 400 }
+          )
+        )
+
+        expect(res.message).toBe(
+          "Sending email requires your own SMTP configuration"
+        )
+        expect(mailserver.emailCount).toBe(0)
+      }
+    )
+
+    it("still sends password recovery emails", async () => {
+      const email = await withPlatformSmtp(() =>
+        captureEmail(mailserver, async () => {
+          await config.request
+            .post(`/api/global/auth/${config.getTenantId()}/reset`)
+            .send({ email: config.user!.email })
+            .expect(200)
+        })
+      )
+
+      expect(email.to).toEqual([{ address: config.user!.email, name: "" }])
+      expect(email.from).toEqual([
+        { address: "platform@example.com", name: "" },
+      ])
+    })
+
+    it("sends custom emails when self-hosted", async () => {
+      config.selfHosted()
+      try {
+        const email = await withPlatformSmtp(() =>
+          captureEmail(mailserver, async () => {
+            await config.api.emails.sendEmail({
+              email: "to@example.com",
+              from: "from@example.com",
+              subject: "Test",
+              purpose: EmailTemplatePurpose.CUSTOM,
+              contents: "Hello, world!",
+            })
+          })
+        )
+
+        expect(email.html).toContain("Hello, world!")
+        expect(email.from).toEqual([{ address: "from@example.com", name: "" }])
+      } finally {
+        config.cloudHosted()
+      }
+    })
   })
 
   it("can send a calendar invite", async () => {

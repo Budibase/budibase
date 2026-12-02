@@ -48,6 +48,10 @@ export class Mailserver {
     }
   }
 
+  get emailCount() {
+    return this.emails.length
+  }
+
   deleteAllEmail() {
     this.emails.length = 0
   }
@@ -88,7 +92,7 @@ function getAddresses(
 }
 
 function parseEmail(message: ParsedMail, session: SMTPServerSession): Email {
-  if (message.html === false) {
+  if (typeof message.html !== "string") {
     throw new Error("Expected email to contain an HTML body")
   }
 
