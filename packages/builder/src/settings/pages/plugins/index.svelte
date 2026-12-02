@@ -11,7 +11,7 @@
     Banner,
     notifications,
   } from "@budibase/bbui"
-  import { onMount } from "svelte"
+  import { onMount, untrack } from "svelte"
   import { admin } from "@/stores/portal/admin"
   import { workspacesStore } from "@/stores/portal/workspaces"
   import { plugins } from "@/stores/portal/plugins"
@@ -131,6 +131,26 @@
       plugin => filter === "all" || plugin.schema.type === filter
     )
   )
+
+  // The selection holds rows as they were when ticked. Swap in each selected
+  // plugin's current row, and drop plugins that have gone (for example deleted
+  // from their details), keeping the order they were selected in. Bulk delete
+  // manages the selection itself while it runs
+  $effect.pre(() => {
+    if (deletingPlugins) {
+      return
+    }
+    const current = new Map(enrichedPlugins.map(row => [row._id, row]))
+    untrack(() => {
+      const next = selectedRows.flatMap(row => current.get(row._id) ?? [])
+      if (
+        next.length !== selectedRows.length ||
+        next.some((row, i) => row !== selectedRows[i])
+      ) {
+        selectedRows = next
+      }
+    })
+  })
 
   onMount(async () => {
     await Promise.all([plugins.load(), workspacesStore.load()])
