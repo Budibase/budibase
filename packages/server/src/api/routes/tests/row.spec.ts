@@ -3586,6 +3586,64 @@ if (descriptions.length) {
             })
           })
 
+          it("rolls back the main row and earlier junction inserts when a junction insert fails", async () => {
+            const target = await config.api.row.save(table2._id!, {
+              name: "rollback target",
+            })
+            const name = "rollback create"
+            const mainRows = () => client!(table1.name).where({ name })
+            const junctionRows = () =>
+              client!(joinTable.name).where({ table2_id: target.table2_id_bar })
+            await config.doInContext(config.getDevWorkspaceId(), async () => {
+              const request = await ExternalRequest.for(
+                Operation.CREATE,
+                table1
+              )
+              await expect(
+                request.run({ row: { name, relation: [target, "2147483647"] } })
+              ).rejects.toThrow()
+            })
+
+            expect(await mainRows()).toEqual([])
+            expect(await junctionRows()).toEqual([])
+          })
+
+          it("rolls back an update when a junction insert fails", async () => {
+            const target = await config.api.row.save(table2._id!, {
+              name: "existing target",
+            })
+            const original = await config.api.row.save(table1._id!, {
+              name: "original name",
+              relation: [target],
+            })
+            await config.doInContext(config.getDevWorkspaceId(), async () => {
+              const request = await ExternalRequest.for(
+                Operation.UPDATE,
+                table1
+              )
+              await expect(
+                request.run({
+                  id: [original.table1_id_foo],
+                  row: {
+                    name: "updated name",
+                    relation: [target, "2147483647"],
+                  },
+                })
+              ).rejects.toThrow()
+            })
+
+            const [parent] = await client!(table1.name).where({
+              table1_id_foo: original.table1_id_foo,
+            })
+            const links = await client!(joinTable.name).where({
+              table1_id: original.table1_id_foo,
+            })
+            expect(parent.name).toBe("original name")
+            expect(links).toEqual([
+              expect.objectContaining({ table2_id: target.table2_id_bar }),
+            ])
+          })
+
           it("does not evaluate template expressions in relationship IDs", async () => {
             const related = await config.api.row.save(table2._id!, {
               name: "target",
