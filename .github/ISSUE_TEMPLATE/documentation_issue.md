@@ -3,8 +3,7 @@ name: Documentation Issue
 about: Report missing, incorrect, or outdated documentation
 title: "[Docs]: "
 labels: docs-needed, documentation, needs-triage
-assignees: ''
-
+assignees: ""
 ---
 
 **Checklist**

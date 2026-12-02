@@ -6,11 +6,10 @@ import { visualizer } from "rollup-plugin-visualizer"
 import cssInjectedByJsPlugin from "vite-plugin-css-injected-by-js"
 
 const ignoredWarnings = [
-  "unused-export-let",
-  "css-unused-selector",
-  "module-script-reactive-declaration",
-  "a11y-no-onchange",
-  "a11y-click-events-have-key-events",
+  "export_let_unused",
+  "css_unused_selector",
+  "reactive_declaration_module_script_dependency",
+  "a11y_click_events_have_key_events",
   "element_invalid_self_closing_tag",
 ]
 
@@ -62,7 +61,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       svelte({
         emitCss: true,
-        preprocess: vitePreprocess({ script: true }),
+        preprocess: vitePreprocess(),
         onwarn: (warning, handler) => {
           // Ignore some warnings
           if (!ignoredWarnings.includes(warning.code)) {
