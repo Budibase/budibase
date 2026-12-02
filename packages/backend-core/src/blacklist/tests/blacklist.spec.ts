@@ -172,6 +172,7 @@ describe("blacklist", () => {
   })
 
   describe("Cloud tenant IP allowlist", () => {
+    const allowlistedTenant = "allowlisted-tenant"
     let restoreEnv: () => void
 
     beforeEach(async () => {
@@ -179,8 +180,7 @@ describe("blacklist", () => {
         SELF_HOSTED: false,
         MULTI_TENANCY: "1",
         BLACKLIST_IPS: "203.0.113.1",
-        BLACKLIST_IPS_TENANT_ALLOWLIST:
-          "other:10.200.3.189; budimaster:10.200.3.188,10.0.0.0/8",
+        BLACKLIST_IPS_TENANT_ALLOWLIST: `other:10.200.3.189; ${allowlistedTenant}:10.200.3.188,10.0.0.0/8`,
       })
       await refreshBlacklist()
     })
@@ -194,7 +194,7 @@ describe("blacklist", () => {
       const address = "10.200.3.188"
 
       const results = await Promise.all([
-        doInTenant("budimaster", () => isBlacklisted(address)),
+        doInTenant(allowlistedTenant, () => isBlacklisted(address)),
         doInTenant("other", () => isBlacklisted(address)),
         doInTenant("unconfigured", () => isBlacklisted(address)),
         isBlacklisted(address),
@@ -211,16 +211,20 @@ describe("blacklist", () => {
       "203.0.113.1",
       "64:ff9b::10.200.3.188",
     ])("retains blocklist rules for %s", async address => {
-      expect(await doInTenant("budimaster", () => isBlacklisted(address))).toBe(
-        true
-      )
+      expect(
+        await doInTenant(allowlistedTenant, () => isBlacklisted(address))
+      ).toBe(true)
     })
 
     it("keeps the defaults for an empty tenant allowlist", async () => {
-      const restore = setEnv({ BLACKLIST_IPS_TENANT_ALLOWLIST: "budimaster:" })
+      const restore = setEnv({
+        BLACKLIST_IPS_TENANT_ALLOWLIST: `${allowlistedTenant}:`,
+      })
       try {
         expect(
-          await doInTenant("budimaster", () => isBlacklisted("10.200.3.188"))
+          await doInTenant(allowlistedTenant, () =>
+            isBlacklisted("10.200.3.188")
+          )
         ).toBe(true)
       } finally {
         restore()
