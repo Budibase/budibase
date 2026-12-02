@@ -133,6 +133,8 @@ export interface SendEmailOpts {
   bcc?: string
   replyTo?: string
   automation?: boolean
+  // requireTenantSmtp Refuse to send through the platform SMTP fallback on Cloud.
+  requireTenantSmtp?: boolean
   invite?: EmailInvite
   attachments?: EmailAttachment[]
 }

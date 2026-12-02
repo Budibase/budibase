@@ -731,6 +731,11 @@ export const serve3rdPartyFile = async function (ctx: Ctx) {
     return serveLocalFile(ctx, file)
   }
 
+  const assetPath = objectStore.sanitizeKey(file)
+  if (assetPath === "attachments" || assetPath.startsWith("attachments/")) {
+    ctx.throw(404)
+  }
+
   const workspaceId = context.getWorkspaceId()
   if (!workspaceId) {
     ctx.throw(400, "No workspace ID provided - cannot fetch client library.")
