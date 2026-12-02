@@ -20515,7 +20515,7 @@ svelte-spa-router@^4.0.1:
   dependencies:
     regexparam "2.0.2"
 
-svelte@^5.59.1:
+svelte@5.59.1:
   version "5.59.1"
   resolved "https://registry.yarnpkg.com/svelte/-/svelte-5.59.1.tgz#4bbc4341e76021dcbf215012c6d97b779d0c3ce4"
   integrity sha512-ADG20W/jYSQut/79AavRRfbXQYebFKMVWT/xAbjVVZfZA4XzIoFfcpanEfYTyN+uWQUaPP+nstFx4qVKwEVnQQ==
