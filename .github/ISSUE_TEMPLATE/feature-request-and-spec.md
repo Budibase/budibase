@@ -34,15 +34,14 @@ Include relevant loading, empty, error and permission states.
 What must be true for this feature to be complete?
 
 - [ ] …
-- [ ] …
+- [ ] 
 - [ ] Spec and Figma reflect the delivered behavior.
 - [ ] Tracking and relevant monitoring are verified.
+- [ ] Education and documentation are completed
+- [ ] Marketing campaign ready to go
+
 
 ---
-
-**Product owner:**  
-**Design owner:**  
-**Engineering lead:**  
 
 **Key decisions:** [Date, decision and reason.]
 Keep this issue and Figma updated when decisions change.
