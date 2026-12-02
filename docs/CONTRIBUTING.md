@@ -146,6 +146,14 @@ A Budibase agent is an AI assistant configured in a workspace. Agents define goa
 - **Keep internal workspace dependencies at `*`.** For peer dependencies, declare the range supported by the consuming application.
 - **Commit changes to tracked lockfiles alongside their manifests.** CI uses `yarn install --frozen-lockfile` for the monorepo. Preserve resolved versions when changing range notation and review version changes separately.
 
+#### Why some dependencies are pinned
+
+- **`svelte`** stays at the same exact version in the root and server manifests. The CLI copies the root version into plugin manifests so independently installed plugins compile against the same Svelte version the builder uses. The server uses Svelte for rendering.
+- **`@types/node`** matches the root Yarn resolution for Node 22 types.
+- **`sanitize-html`** stays at `2.17.5` in shared-core because `2.18.1` pulls in an ESM-only parser that the Node 22 Jest setup cannot load.
+- **`@spectrum-css/vars`, `chalk`, `dotenv`, `jsonwebtoken`, `nock`, and `timekeeper`** keep their existing exact versions where the corresponding caret ranges already resolve to different versions in `yarn.lock`. Switching those declarations to carets is a dependency upgrade and should be reviewed separately.
+- **`google-spreadsheet`, `svelte-legacy`, and `xlsx`** use versioned references to select the Budibase fork, the Svelte 4 runtime for legacy components, and the SheetJS CDN release, respectively.
+
 ### Getting Started For Contributors
 
 #### 1. Prerequisites
