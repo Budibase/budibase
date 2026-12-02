@@ -12,7 +12,6 @@
     notifications,
   } from "@budibase/bbui"
   import { onMount } from "svelte"
-  import type { Plugin } from "@budibase/types"
   import { admin } from "@/stores/portal/admin"
   import { workspacesStore } from "@/stores/portal/workspaces"
   import { plugins } from "@/stores/portal/plugins"
@@ -23,11 +22,8 @@
   import UsedInWorkspacesRenderer from "./_components/UsedInWorkspacesRenderer.svelte"
   import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
   import type { StoreWorkspace } from "@/types"
-
-  interface PluginTableRow extends Plugin {
-    usedInApps: string[]
-    usedInAppsLabel: string
-  }
+  import { errorField } from "./errors"
+  import type { PluginTableRow } from "./types"
 
   const schema = {
     name: {
@@ -66,20 +62,21 @@
     { column: "edit", component: EditPluginRenderer },
   ]
 
-  let modal: any
-  let bulkDeleteDialog: ConfirmDialog
-  let searchTerm = ""
-  let filter = "all"
-  let selectedRows: PluginTableRow[] = []
-  let deletingPlugins = false
-  let filterOptions = [
+  let modal = $state<Modal>()
+  let bulkDeleteDialog = $state<ConfirmDialog>()
+  let filter = $state("all")
+  // The table matches selected rows by _id, so the rows don't need to be deep state
+  let selectedRows = $state.raw<PluginTableRow[]>([])
+  let deletingPlugins = $state(false)
+  const filterOptions = [
     { label: "All plugins", value: "all" },
     { label: "Components", value: "component" },
   ]
 
   const pluginUpdates = plugins.updates
-  let applyingUpdates = false
+  let applyingUpdates = $state(false)
 
+  // Set once when the page opens
   if (!$admin.cloud) {
     filterOptions.push({ label: "Datasources", value: "datasource" })
     filterOptions.push({ label: "Automation", value: "automation" })
@@ -114,38 +111,36 @@
     return usageMap
   }
 
-  $: pluginUsageById = buildPluginUsageMap($workspacesStore.apps)
+  const pluginUsageById = $derived(buildPluginUsageMap($workspacesStore.apps))
 
-  $: enrichedPlugins = ($plugins || []).map(plugin => {
-    const usedInApps = plugin._id ? pluginUsageById.get(plugin._id) || [] : []
-    return {
-      ...plugin,
-      usedInApps,
-      usedInAppsLabel: usedInApps.length
-        ? `${usedInApps.length} app${usedInApps.length === 1 ? "" : "s"}`
-        : "Not used",
-    }
-  }) as PluginTableRow[]
+  const enrichedPlugins: PluginTableRow[] = $derived(
+    ($plugins || []).map(plugin => {
+      const usedInApps = plugin._id ? pluginUsageById.get(plugin._id) || [] : []
+      return {
+        ...plugin,
+        usedInApps,
+        usedInAppsLabel: usedInApps.length
+          ? `${usedInApps.length} app${usedInApps.length === 1 ? "" : "s"}`
+          : "Not used",
+      }
+    })
+  )
 
-  $: filteredPlugins = enrichedPlugins
-    .filter((plugin: any) => {
-      return filter === "all" || plugin.schema.type === filter
-    })
-    .filter((plugin: any) => {
-      return (
-        !searchTerm ||
-        plugin?.name?.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    })
+  const filteredPlugins = $derived(
+    enrichedPlugins.filter(
+      plugin => filter === "all" || plugin.schema.type === filter
+    )
+  )
 
   onMount(async () => {
     await Promise.all([plugins.load(), workspacesStore.load()])
     try {
       await plugins.checkUpdates()
-    } catch (err: any) {
+    } catch (err) {
+      const message = errorField(err)
       notifications.error(
-        err?.message
-          ? `Failed to check plugin updates: ${err.message}`
+        message
+          ? `Failed to check plugin updates: ${message}`
           : "Failed to check plugin updates"
       )
     }
@@ -183,8 +178,8 @@
         }
         failedPluginIds.add(plugin._id)
         const reason =
-          result.reason?.message ||
-          result.reason?.error ||
+          errorField(result.reason) ||
+          errorField(result.reason, "error") ||
           JSON.stringify(result.reason)
         failedMessages.push(`${plugin.name}: ${reason}`)
       }
@@ -231,10 +226,11 @@
           .join("\n")
         notifications.error(`Failed to update plugins:\n${messages}`)
       }
-    } catch (err: any) {
+    } catch (err) {
+      const message = errorField(err)
       notifications.error(
-        err?.message
-          ? `Failed to update plugins: ${err.message}`
+        message
+          ? `Failed to update plugins: ${message}`
           : "Failed to update plugins"
       )
     } finally {
@@ -306,13 +302,14 @@
             <Button
               size="M"
               warning
-              on:click={bulkDeleteDialog.show}
+              on:click={() => bulkDeleteDialog?.show()}
               disabled={deletingPlugins}
             >
               Delete selected ({selectedRows.length})
             </Button>
           {/if}
-          <Button size="M" on:click={modal.show} cta>Add plugin</Button>
+          <Button size="M" on:click={() => modal?.show()} cta>Add plugin</Button
+          >
         </div>
       </div>
     </RouteActions>
@@ -379,9 +376,6 @@
     flex-wrap: wrap;
     align-items: center;
   }
-  .controls :global(.spectrum-Search) {
-    width: 200px;
-  }
   .actions {
     display: flex;
     align-items: center;
@@ -392,9 +386,6 @@
     .filters {
       display: grid;
       grid-template-columns: 1fr 1fr;
-    }
-    .controls :global(.spectrum-Search) {
-      width: auto;
     }
     .actions {
       width: 100%;
