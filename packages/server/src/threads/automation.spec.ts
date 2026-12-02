@@ -51,6 +51,7 @@ import sdk from "../sdk"
 import { automations } from "@budibase/shared-core"
 import { storeLog } from "../automations/logging"
 import { automationQueue } from "../automations/bullboard"
+import { createAutomationBuilder } from "../automations/tests/utilities/AutomationTestBuilder"
 
 const isAutomationStepResult = (
   result: AutomationTestProgressEvent["result"]
@@ -253,6 +254,29 @@ describe("automation thread", () => {
         signal: "failed",
       })
     )
+  })
+
+  it("skips a repeatable cron job when the saved automation is disabled", async () => {
+    const appId = config.getProdWorkspaceId()
+    const cron = "* * * * *"
+    const automation = await context.doInWorkspaceContext(appId, async () => {
+      const automation = await sdk.automations.create({
+        ...createAutomationBuilder(config).onCron({ cron }).build(),
+        appId,
+      })
+      await sdk.automations.update({ ...automation, disabled: true })
+      return automation
+    })
+    const job = {
+      id: "repeat:stale-cron:123",
+      opts: { repeat: { cron } },
+      data: { automation, event: { appId, timestamp: Date.now() } },
+    } as Job<AutomationData>
+    const callback = jest.fn()
+
+    await execute(job, callback)
+
+    expect(callback).toHaveBeenCalledWith(null, { skipped: true })
   })
 
   it("executes the latest automation definition for cron jobs", async () => {
