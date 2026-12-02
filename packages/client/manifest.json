@@ -4181,6 +4181,15 @@
           "setting": "optionsType",
           "value": "radio"
         }
+      },
+      {
+        "label": "Selected hover color",
+        "variable": "--spectrum-radio-m-emphasized-circle-border-color-selected-hover",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
       }
     ],
     "editable": true,
@@ -4445,7 +4454,16 @@
       },
       {
         "label": "Selected color",
-        "variable": "--spectrum-checkbox-m-emphasized-box-border-color-selected",
+        "variable": "--spectrum-checkbox-m-box-border-color-selected",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Selected hover color",
+        "variable": "--spectrum-checkbox-m-box-border-color-selected-hover",
         "type": "color",
         "dependsOn": {
           "setting": "optionsType",
@@ -4746,6 +4764,11 @@
       {
         "label": "Selected color",
         "variable": "--spectrum-checkbox-m-emphasized-box-border-color-selected",
+        "type": "color"
+      },
+      {
+        "label": "Selected hover color",
+        "variable": "--spectrum-checkbox-m-emphasized-box-border-color-selected-hover",
         "type": "color"
       }
     ],
