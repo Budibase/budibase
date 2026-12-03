@@ -4,7 +4,7 @@ import { getTemplateByPurpose, EmailTemplates } from "../constants/templates"
 import { getSettingsTemplateContext } from "./templates"
 import { processString } from "@budibase/string-templates"
 import {
-  SendEmailOpts,
+  type SendEmailOpts,
   SMTPInnerConfig,
   EmailTemplatePurpose,
   User,
@@ -167,8 +167,12 @@ export async function sendEmail(
   }
   let context = await getSettingsTemplateContext(purpose, code)
 
+  const subjectTemplate = opts.subjectTemplate || config?.subject
   let message: Parameters<typeof transport.sendMail>[0] = {
     from: opts?.from || config?.from,
+    subject:
+      opts.subject ||
+      (subjectTemplate && (await processString(subjectTemplate, context))),
     html: await buildEmail(purpose, email, context, {
       user: opts?.user,
       contents: opts?.contents,
@@ -192,12 +196,6 @@ export async function sendEmail(
     replyTo: opts?.replyTo,
   }
 
-  if (opts?.subject || config?.subject) {
-    message.subject = await processString(
-      (opts?.subject || config?.subject) as string,
-      context
-    )
-  }
   if (opts?.invite) {
     const calendar = ical({
       name: "Invite",

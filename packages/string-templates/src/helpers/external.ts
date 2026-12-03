@@ -7,6 +7,12 @@ import {
   EXTERNAL_FUNCTION_COLLECTIONS,
 } from "./constants"
 import Handlebars from "handlebars"
+import {
+  getSafeObject,
+  getSafeProperty,
+  pickSafeProperties,
+} from "./safeProperty"
+import { pluckCollection } from "./pluck"
 
 const ADDED_HELPERS = {
   date,
@@ -42,6 +48,38 @@ export function registerAll(handlebars: typeof Handlebars) {
       handlebars,
     })
   }
+  handlebars.registerHelper(
+    "get",
+    (path: string, context: object, options: Handlebars.HelperOptions) => {
+      const value = getSafeProperty({ context, path })
+      if (options?.fn) {
+        return value ? options.fn(value) : options.inverse(context)
+      }
+      return value
+    }
+  )
+  handlebars.registerHelper("getObject", (path: string, context: object) =>
+    getSafeObject({ context, path })
+  )
+  handlebars.registerHelper("pluck", (values: object, path: string) =>
+    pluckCollection({ values, path })
+  )
+  handlebars.registerHelper(
+    "pick",
+    (
+      properties: string | string[],
+      context: object,
+      options: Handlebars.HelperOptions
+    ) => {
+      const result = pickSafeProperties({ context, properties })
+      if (options?.fn) {
+        return Object.keys(result).length
+          ? options.fn(result)
+          : options.inverse(context)
+      }
+      return result
+    }
+  )
   // add date external functionality
   externalHelperNames = externalNames.concat(Object.keys(ADDED_HELPERS))
 }
