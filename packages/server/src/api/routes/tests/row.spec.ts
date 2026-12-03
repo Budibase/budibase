@@ -30,6 +30,7 @@ import {
   FormulaType,
   INTERNAL_TABLE_SOURCE_ID,
   JsonFieldSubType,
+  Operation,
   PermissionLevel,
   QuotaUsageType,
   RelationSchemaField,
@@ -57,6 +58,7 @@ import { setupDefaultCompletionsAIConfig } from "../../../tests/utilities/aiConf
 import { mockAISDKChatGPTResponse } from "../../../tests/utilities/mocks/ai/openai"
 import { isDate } from "../../../utilities"
 import { outputProcessing } from "../../../utilities/rowProcessor"
+import { ExternalRequest } from "../../controllers/row/ExternalRequest"
 
 const timestamp = new Date("2023-01-26T11:48:57.597Z").toISOString()
 tk.freeze(timestamp)
@@ -2729,6 +2731,24 @@ if (descriptions.length) {
             expect(Object.keys(row)).toEqual(["_id", "name", "description"])
           })
 
+        isInternal &&
+          it("excludes rows belonging to a different table", async () => {
+            const otherTable = await config.api.table.save(defaultTable())
+            const ownRow = await config.api.row.save(table._id!, {
+              name: "Own row",
+            })
+            const foreignRow = await config.api.row.save(otherTable._id!, {
+              name: "Foreign row",
+            })
+
+            const exported = await config.api.row.exportRows(table._id!, {
+              rows: [foreignRow._id!, ownRow._id!],
+            })
+            expect(JSON.parse(exported)).toEqual([
+              { _id: ownRow._id, name: "Own row" },
+            ])
+          })
+
         !isInternal &&
           it("should allow exporting all columns", async () => {
             const existing = await config.api.row.save(table._id!, {
@@ -3584,6 +3604,113 @@ if (descriptions.length) {
             })
           })
 
+          it("does not evaluate template expressions in relationship IDs", async () => {
+            const related = await config.api.row.save(table2._id!, {
+              name: "target",
+            })
+
+            await config.api.row.save(
+              table1._id!,
+              {
+                name: "unsafe",
+                relation: [`{{ js "return ${related.table2_id_bar}" }}`],
+              },
+              { status: 400 }
+            )
+          })
+
+          it("extracts a literal text ID from an object-form relationship", async () => {
+            const textTarget: Table = {
+              ...table2,
+              primary: ["code"],
+              schema: {
+                code: { name: "code", type: FieldType.STRING },
+              },
+            }
+            const request = await ExternalRequest.for(
+              Operation.CREATE,
+              table1,
+              {
+                datasource: {
+                  ...datasource!,
+                  entities: {
+                    ...datasource!.entities,
+                    [table2.name]: textTarget,
+                  },
+                },
+              }
+            )
+
+            const result = request.inputProcessing(
+              { relation: [{ _id: "ACME-{{name}}" }] },
+              table1
+            )
+
+            expect(result.manyRelationships).toEqual([
+              expect.objectContaining({
+                relatedValues: { table2_id: "ACME-{{name}}" },
+              }),
+            ])
+          })
+
+          it("preserves literal text relationship IDs when patching another field", async () => {
+            const suffix = generator.guid().substring(0, 8)
+            const parentName = `parents_${suffix}`
+            const targetName = `targets_${suffix}`
+            const joinName = `links_${suffix}`
+            await client!.schema
+              .createTable(parentName, table => {
+                table.increments("id").primary()
+                table.string("name")
+              })
+              .createTable(targetName, table => {
+                table.string("code").primary()
+              })
+              .createTable(joinName, table => {
+                table.integer("parent_id")
+                table.string("target_code")
+                table.primary(["parent_id", "target_code"])
+              })
+
+            const { datasource: imported } =
+              await config.api.datasource.fetchSchema({
+                datasourceId: datasource!._id!,
+              })
+            const parent = imported.entities![parentName]
+            const target = imported.entities![targetName]
+            parent.schema.targets = {
+              name: "targets",
+              type: FieldType.LINK,
+              tableId: target._id!,
+              relationshipType: RelationshipType.MANY_TO_MANY,
+              fieldName: "code",
+              through: imported.entities![joinName]._id!,
+              throughFrom: "target_code",
+              throughTo: "parent_id",
+            }
+            await config.api.table.save(parent)
+
+            const related = await config.api.row.save(target._id!, {
+              code: "ACME-{{name}}",
+            })
+            const row = await config.api.row.save(parent._id!, {
+              name: "original",
+              targets: [related._id!],
+            })
+            await config.api.row.patch(parent._id!, {
+              _id: row._id!,
+              _rev: row._rev!,
+              tableId: parent._id!,
+              name: "updated",
+            })
+
+            const updated = await config.api.row.get(parent._id!, row._id!)
+            expect(updated).toMatchObject({
+              name: "updated",
+              targets: [{ _id: related._id }],
+            })
+          })
+
           it("should allow updating of rows", async () => {
             const table2_row1 = await config.api.row.save(table2._id!, {
               name: "one",
@@ -4316,6 +4443,32 @@ if (descriptions.length) {
       })
 
       describe("Formula JS protection", () => {
+        it("should evaluate ordinary formulas within the aggregate timeout", async () => {
+          const js = encodeJS(`return $("[text]").toUpperCase()`)
+          const table = await config.api.table.save(
+            saveTableRequest({
+              schema: {
+                text: {
+                  name: "text",
+                  type: FieldType.STRING,
+                },
+                formula: {
+                  name: "formula",
+                  type: FieldType.FORMULA,
+                  formula: js,
+                  formulaType: FormulaType.DYNAMIC,
+                },
+              },
+            })
+          )
+
+          await config.api.row.save(table._id!, { text: "ordinary" })
+          const { rows } = await config.api.row.search(table._id!)
+
+          expect(rows).toHaveLength(1)
+          expect(rows[0].formula).toBe("ORDINARY")
+        })
+
         it("should time out JS execution if a single cell takes too long", async () => {
           await withEnv({ JS_PER_INVOCATION_TIMEOUT_MS: 40 }, async () => {
             const js = encodeJS(
@@ -4354,7 +4507,7 @@ if (descriptions.length) {
           })
         })
 
-        it("should time out JS execution if a multiple cells take too long", async () => {
+        it("should apply an explicit aggregate timeout across formula cells", async () => {
           await withEnv(
             {
               JS_PER_INVOCATION_TIMEOUT_MS: 40,

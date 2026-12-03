@@ -130,17 +130,17 @@
   })
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div class="container">
   <Layout gap="S">
     <div class="header">
       <Search placeholder="Search" bind:value={searchTerm} />
     </div>
-    <div class="items" bind:this={itemsContainer} on:scroll={maybeLoadMore}>
+    <div class="items" bind:this={itemsContainer} onscroll={maybeLoadMore}>
       {#each sortedList as item}
         <div
-          on:click={() => {
+          onclick={() => {
             if (item._id) {
               dispatch(item.selected ? "deselect" : "select", item._id)
             }
