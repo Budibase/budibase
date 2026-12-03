@@ -2731,6 +2731,24 @@ if (descriptions.length) {
             expect(Object.keys(row)).toEqual(["_id", "name", "description"])
           })
 
+        isInternal &&
+          it("excludes rows belonging to a different table", async () => {
+            const otherTable = await config.api.table.save(defaultTable())
+            const ownRow = await config.api.row.save(table._id!, {
+              name: "Own row",
+            })
+            const foreignRow = await config.api.row.save(otherTable._id!, {
+              name: "Foreign row",
+            })
+
+            const exported = await config.api.row.exportRows(table._id!, {
+              rows: [foreignRow._id!, ownRow._id!],
+            })
+            expect(JSON.parse(exported)).toEqual([
+              { _id: ownRow._id, name: "Own row" },
+            ])
+          })
+
         !isInternal &&
           it("should allow exporting all columns", async () => {
             const existing = await config.api.row.save(table._id!, {
@@ -4425,6 +4443,32 @@ if (descriptions.length) {
       })
 
       describe("Formula JS protection", () => {
+        it("should evaluate ordinary formulas within the aggregate timeout", async () => {
+          const js = encodeJS(`return $("[text]").toUpperCase()`)
+          const table = await config.api.table.save(
+            saveTableRequest({
+              schema: {
+                text: {
+                  name: "text",
+                  type: FieldType.STRING,
+                },
+                formula: {
+                  name: "formula",
+                  type: FieldType.FORMULA,
+                  formula: js,
+                  formulaType: FormulaType.DYNAMIC,
+                },
+              },
+            })
+          )
+
+          await config.api.row.save(table._id!, { text: "ordinary" })
+          const { rows } = await config.api.row.search(table._id!)
+
+          expect(rows).toHaveLength(1)
+          expect(rows[0].formula).toBe("ORDINARY")
+        })
+
         it("should time out JS execution if a single cell takes too long", async () => {
           await withEnv({ JS_PER_INVOCATION_TIMEOUT_MS: 40 }, async () => {
             const js = encodeJS(
@@ -4463,7 +4507,7 @@ if (descriptions.length) {
           })
         })
 
-        it("should time out JS execution if a multiple cells take too long", async () => {
+        it("should apply an explicit aggregate timeout across formula cells", async () => {
           await withEnv(
             {
               JS_PER_INVOCATION_TIMEOUT_MS: 40,

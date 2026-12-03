@@ -1,4 +1,10 @@
 import { date, difference, duration, durationFromNow } from "./date"
+import {
+  getSafeObject,
+  getSafeProperty,
+  pickSafeProperties,
+} from "./safeProperty"
+import { pluckCollection } from "./pluck"
 
 /* 
 @budibase/handlebars-helpers is not treeshakeable, so we can't use the barrel files. 
@@ -64,6 +70,12 @@ export function getJsHelperList() {
   helpers = {
     ...helpers,
     ...addedHelpers,
+    get: (path: string, context: object) => getSafeProperty({ context, path }),
+    getObject: (path: string, context: object) =>
+      getSafeObject({ context, path }),
+    pluck: (values: object, path: string) => pluckCollection({ values, path }),
+    pick: (properties: string | string[], context: object) =>
+      pickSafeProperties({ context, properties }),
   }
 
   for (const toRemove of helpersToRemoveForJs) {
