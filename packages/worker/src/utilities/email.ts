@@ -145,6 +145,12 @@ export async function sendEmail(
   if (!config && !TEST_MODE) {
     throw "Unable to find SMTP configuration."
   }
+  if (opts.requireTenantSmtp && !env.SELF_HOSTED && config?.fallback) {
+    throw new HTTPError(
+      "Sending email requires your own SMTP configuration",
+      400
+    )
+  }
   const transport = createSMTPTransport(config)
   // if there is a link code needed this will retrieve it
   let code: string | null = null
