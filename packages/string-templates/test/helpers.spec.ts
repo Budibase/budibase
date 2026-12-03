@@ -1,4 +1,9 @@
-import { getJsHelperList, processString, processObject, isValid } from "../src/index"
+import {
+  getJsHelperList,
+  processString,
+  processObject,
+  isValid,
+} from "../src/index"
 import tableJson from "./examples/table.json"
 import dayjs from "dayjs"
 import { UUID_REGEX } from "./constants"

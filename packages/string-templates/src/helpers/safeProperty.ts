@@ -62,7 +62,9 @@ export const getSafeObject = ({ context, path }: ObjectLookup) => {
     return {}
   }
 
-  const segments = String(path).split(/[[.\]]/).filter(Boolean)
+  const segments = String(path)
+    .split(/[[.\]]/)
+    .filter(Boolean)
   const last = segments.at(-1)
   const value = getSafeProperty({ context, path: segments.join(".") })
 
