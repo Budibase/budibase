@@ -7,7 +7,7 @@ interface PropertyLookup {
 
 interface ObjectLookup {
   context: object
-  path: string
+  path: string | number | undefined
 }
 
 interface CollectionLookup {
@@ -58,7 +58,11 @@ export const getSafeProperty = ({ context, path }: PropertyLookup) => {
 }
 
 export const getSafeObject = ({ context, path }: ObjectLookup) => {
-  const segments = path.split(/[[.\]]/).filter(Boolean)
+  if (typeof path !== "string" && typeof path !== "number") {
+    return {}
+  }
+
+  const segments = String(path).split(/[[.\]]/).filter(Boolean)
   const last = segments.at(-1)
   const value = getSafeProperty({ context, path: segments.join(".") })
 

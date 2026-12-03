@@ -1,12 +1,16 @@
 import { getJsHelperList, processString } from "../src"
 
 describe("template property helpers", () => {
-  it.each([undefined, null, {}, "invalid"])(
+  it.each([undefined, null, "invalid"])(
     "returns an empty string when the JS pluck collection is %s",
     collection => {
       expect(getJsHelperList().pluck(collection, "name")).toBe("")
     }
   )
+
+  it("returns an empty array when the JS pluck collection is empty", () => {
+    expect(getJsHelperList().pluck({}, "name")).toEqual([])
+  })
 
   it("reads own nested values", async () => {
     const output = await processString(
@@ -33,14 +37,29 @@ describe("template property helpers", () => {
   })
 
   it.each([
-    '{{get "constructor.constructor" this}}',
-    '{{first (pluck (arrayify this) "constructor.constructor")}}',
-    '{{getObject "constructor.constructor" this}}',
-    '{{lookup (pick "constructor.constructor" this) "constructor"}}',
-  ])("does not expose prototype properties through %s", async template => {
-    const output = await processString(template, {})
+    ['{{get "constructor.constructor" this}}', ""],
+    ['{{first (pluck (arrayify this) "constructor.constructor")}}', ""],
+    ['{{getObject "constructor.constructor" this}}', "{}"],
+    ['{{pick "constructor.constructor" this}}', "{}"],
+    ['{{lookup (pick "constructor.constructor" this) "constructor"}}', ""],
+  ])(
+    "does not expose prototype properties through %s",
+    async (template, expected) => {
+      const output = await processString(template, {})
 
-    expect(output).not.toContain("Function")
+      expect(output).toBe(expected)
+    }
+  )
+
+  it.each([undefined, null, true, {}])(
+    "returns an empty object for an invalid JS getObject path %s",
+    path => {
+      expect(getJsHelperList().getObject(path, { name: "Ada" })).toEqual({})
+    }
+  )
+
+  it("reads a numeric JS getObject path", () => {
+    expect(getJsHelperList().getObject(0, { 0: "Ada" })).toEqual(["Ada"])
   })
 
   it("ignores inherited and function properties in JS helpers", () => {

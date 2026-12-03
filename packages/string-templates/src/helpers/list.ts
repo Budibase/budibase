@@ -3,8 +3,8 @@ import {
   getSafeObject,
   getSafeProperty,
   pickSafeProperties,
-  pluckSafeProperty,
 } from "./safeProperty"
+import { pluckCollection } from "./pluck"
 
 /* 
 @budibase/handlebars-helpers is not treeshakeable, so we can't use the barrel files. 
@@ -73,8 +73,7 @@ export function getJsHelperList() {
     get: (path: string, context: object) => getSafeProperty({ context, path }),
     getObject: (path: string, context: object) =>
       getSafeObject({ context, path }),
-    pluck: (values: object[], path: string) =>
-      Array.isArray(values) ? pluckSafeProperty({ values, path }) : "",
+    pluck: (values: object, path: string) => pluckCollection({ values, path }),
     pick: (properties: string | string[], context: object) =>
       pickSafeProperties({ context, properties }),
   }

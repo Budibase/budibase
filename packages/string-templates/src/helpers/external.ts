@@ -11,8 +11,8 @@ import {
   getSafeObject,
   getSafeProperty,
   pickSafeProperties,
-  pluckSafeProperty,
 } from "./safeProperty"
+import { pluckCollection } from "./pluck"
 
 const ADDED_HELPERS = {
   date,
@@ -61,8 +61,8 @@ export function registerAll(handlebars: typeof Handlebars) {
   handlebars.registerHelper("getObject", (path: string, context: object) =>
     getSafeObject({ context, path })
   )
-  handlebars.registerHelper("pluck", (values: object[], path: string) =>
-    Array.isArray(values) ? pluckSafeProperty({ values, path }) : ""
+  handlebars.registerHelper("pluck", (values: object, path: string) =>
+    pluckCollection({ values, path })
   )
   handlebars.registerHelper(
     "pick",
