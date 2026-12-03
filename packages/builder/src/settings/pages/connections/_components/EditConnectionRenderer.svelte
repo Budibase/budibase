@@ -3,7 +3,11 @@
   import { bb } from "@/stores/bb"
   import type { UIWorkspaceConnection } from "@/types/workspaceConnections"
 
-  export let row: UIWorkspaceConnection
+  interface Props {
+    row: UIWorkspaceConnection
+  }
+
+  let { row }: Props = $props()
 </script>
 
 <ActionButton
