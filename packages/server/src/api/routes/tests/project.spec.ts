@@ -92,7 +92,6 @@ jest.mock("@slack/web-api", () => ({
 describe("/projects", () => {
   const config = new TestConfiguration()
   let cleanupAIConfig: undefined | (() => Promise<void>)
-  type PipelineDestination = Parameters<typeof pipeline>[1]
   const packageLimits: { MAX_PROJECT_PACKAGE_ENTRIES: number } =
     projectPackageConstants
 
@@ -206,7 +205,7 @@ describe("/projects", () => {
         })
       },
     })
-    await pipeline(Readable.from(buffer), parser as PipelineDestination)
+    await pipeline(Readable.from(buffer), parser as NodeJS.WritableStream)
     return files
   }
 

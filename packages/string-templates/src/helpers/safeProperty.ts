@@ -65,7 +65,7 @@ export const getSafeObject = ({ context, path }: ObjectLookup) => {
   const segments = String(path)
     .split(/[[.\]]/)
     .filter(Boolean)
-  const last = segments.at(-1)
+  const last = segments[segments.length - 1]
   const value = getSafeProperty({ context, path: segments.join(".") })
 
   if (last === undefined || value === undefined) {
