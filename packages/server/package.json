@@ -181,6 +181,7 @@
       "build": {
         "inputs": [
           "default",
+          "^default",
           "{projectRoot}/src",
           "{projectRoot}/builder",
           "{projectRoot}/client",
