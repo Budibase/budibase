@@ -18,6 +18,11 @@ interface UIAncestorComponentError extends BaseUIComponentError {
   }
 }
 
+interface UIMissingPluginComponentError extends BaseUIComponentError {
+  errorType: "missing-plugin"
+}
+
 export type UIComponentError =
   | UISettingComponentError
   | UIAncestorComponentError
+  | UIMissingPluginComponentError
