@@ -1,4 +1,4 @@
-import { getJsHelperList, processString } from "../src"
+import { getJsHelperList, makePropSafe, processString } from "../src"
 
 describe("template property helpers", () => {
   it.each([undefined, null, "invalid"])(
@@ -22,6 +22,29 @@ describe("template property helpers", () => {
     )
 
     expect(output).toBe('Ada {"name":"Ada"} Ada {"name":"Ada"}')
+  })
+
+  it("reads a bracketed property with get and pluck", async () => {
+    const path = makePropSafe("Table 1")
+    const row = { "Table 1": "Ada" }
+    const output = await processString("{{get path row}} {{pluck rows path}}", {
+      path,
+      row,
+      rows: [row],
+    })
+
+    expect(output).toBe("Ada Ada")
+  })
+
+  it("preserves dots inside bracketed properties across JS helpers", () => {
+    const helpers = getJsHelperList()
+    const path = `rows[0].${makePropSafe("a.b")}`
+    const context = { rows: [{ "a.b": "literal", a: { b: "nested" } }] }
+
+    expect(helpers.get(path, context)).toBe("literal")
+    expect(helpers.pluck([context], path)).toEqual(["literal"])
+    expect(helpers.getObject(path, context)).toEqual({ "a.b": "literal" })
+    expect(helpers.pick([path], context)).toEqual({ "a.b": "literal" })
   })
 
   it("picks multiple properties for a block", async () => {

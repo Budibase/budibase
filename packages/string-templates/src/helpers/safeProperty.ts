@@ -20,16 +20,33 @@ interface PickLookup {
   properties: string | string[]
 }
 
-export const getSafeProperty = ({ context, path }: PropertyLookup) => {
-  if (
-    context === null ||
-    typeof context !== "object" ||
-    (typeof path !== "string" && typeof path !== "number")
-  ) {
+const parsePropertyPath = (path: string | number) => {
+  const segments: string[] = []
+  const tokens = /\[([^\]]*)\]|([^.[\]]+)|\./gy
+  const input = String(path)
+
+  while (tokens.lastIndex < input.length) {
+    const token = tokens.exec(input)
+    if (!token) {
+      return []
+    }
+    const segment = token[1] ?? token[2]
+    if (segment !== undefined) {
+      segments.push(segment)
+    }
+  }
+  return segments
+}
+
+interface SegmentLookup {
+  context: object
+  segments: string[]
+}
+
+const lookupSegments = ({ context, segments }: SegmentLookup) => {
+  if (context === null || typeof context !== "object") {
     return undefined
   }
-
-  const segments = String(path).split(".")
   let current: object = context
 
   for (const [index, segment] of segments.entries()) {
@@ -57,16 +74,21 @@ export const getSafeProperty = ({ context, path }: PropertyLookup) => {
   }
 }
 
+export const getSafeProperty = ({ context, path }: PropertyLookup) => {
+  if (typeof path !== "string" && typeof path !== "number") {
+    return undefined
+  }
+  return lookupSegments({ context, segments: parsePropertyPath(path) })
+}
+
 export const getSafeObject = ({ context, path }: ObjectLookup) => {
   if (typeof path !== "string" && typeof path !== "number") {
     return {}
   }
 
-  const segments = String(path)
-    .split(/[[.\]]/)
-    .filter(Boolean)
+  const segments = parsePropertyPath(path)
   const last = segments.at(-1)
-  const value = getSafeProperty({ context, path: segments.join(".") })
+  const value = lookupSegments({ context, segments })
 
   if (last === undefined || value === undefined) {
     return {}
