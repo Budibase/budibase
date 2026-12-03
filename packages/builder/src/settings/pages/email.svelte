@@ -49,7 +49,9 @@
     // Delete the SMTP config
     try {
       await API.deleteConfig(_id, _rev)
+      // as a load with nothing saved shows it
       smtpConfig = newSmtpConfig()
+      requireAuth = true
       await admin.getChecklist()
       notifications.success(`Settings cleared`)
     } catch (error) {
