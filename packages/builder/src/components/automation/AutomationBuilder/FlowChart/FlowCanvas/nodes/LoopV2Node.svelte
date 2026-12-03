@@ -4,12 +4,14 @@
   import type { Writable } from "svelte/store"
   import { ActionButton, Icon } from "@budibase/bbui"
   import { automationStore, selectedAutomation } from "@/stores/builder"
+  import { AutomationActionStepId } from "@budibase/types"
   import type { LoopV2NodeData } from "@/types/automations"
   import FlowItemStatus from "../../FlowItemStatus.svelte"
 
   export let data: LoopV2NodeData
   $: block = data.block
   $: selected = $automationStore.selectedNodeId === block?.id
+  $: transaction = block?.stepId === AutomationActionStepId.TRANSACTION
   $: loopChildCount = Array.isArray(block?.inputs?.children)
     ? block.inputs.children.length
     : 0
@@ -67,9 +69,9 @@
   >
     <div class="loop-header">
       <div class="loop-icon-wrapper">
-        <Icon name="Reuse" size="S" />
+        <Icon name={transaction ? "Table" : "Reuse"} size="S" />
       </div>
-      <span class="loop-label">Loop</span>
+      <span class="loop-label">{transaction ? "Transaction" : "Loop"}</span>
     </div>
 
     <NodeToolbar isVisible={loopChildCount === 0} position={Position.Top}>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { AutomationActionStepId, type CreateRowStep } from "@budibase/types"
 import type { Edge as FlowEdge } from "@xyflow/svelte"
 import {
   automationTrigger,
@@ -354,6 +355,27 @@ describe("renderChain", () => {
       "anchor-branch-branch-many-1-beta"
     )
     getEdge(graph, "delta-loop", "anchor-delta-loop")
+  })
+
+  it("renders a transaction group with its child actions and insert edges", () => {
+    const child: CreateRowStep = {
+      ...serverLogStep("transaction-child"),
+      stepId: AutomationActionStepId.CREATE_ROW,
+      inputs: { row: { tableId: "test-table" } },
+    }
+    const graph = renderTestChain([
+      {
+        ...loopStep([], "transaction"),
+        stepId: AutomationActionStepId.TRANSACTION,
+        inputs: { children: [child] },
+      },
+    ])
+
+    expect(getNode(graph, "transaction-child")).toMatchObject({
+      parentId: "transaction",
+    })
+    expectUniqueGraphIds(graph)
+    expectAllEdgesResolvable(graph)
   })
 
   it("renders a terminal action bar edge after a branch leaf loop fixture", () => {

@@ -95,7 +95,7 @@ import {
   WebhookTriggerOutputs,
   AutomationLog,
   BlockRef,
-  isLoopV2Step,
+  isLinearGroupStep,
   type RestTemplateId,
   ToolExecutionPrincipal,
 } from "@budibase/types"
@@ -217,7 +217,7 @@ export const getToolbarFlowEndInsertion = (
       cursor = kids[kids.length - 1]
       continue
     }
-    if (isLoopV2Step(cursor)) {
+    if (isLinearGroupStep(cursor)) {
       const p = blockRefs[cursor.id]?.pathTo
       return p?.length
         ? {
@@ -685,7 +685,7 @@ const automationActions = (store: AutomationStore) => ({
         const candidate =
           last.id === loopStepId ? last : result.find(b => b.id === loopStepId)
 
-        if (!candidate || !isLoopV2Step(candidate)) {
+        if (!candidate || !isLinearGroupStep(candidate)) {
           return
         }
 
@@ -935,7 +935,7 @@ const automationActions = (store: AutomationStore) => ({
       }
 
       // Traverse children of Loop V2 subflow
-      if (block.stepId === AutomationActionStepId.LOOP_V2) {
+      if (isLinearGroupStep(block)) {
         const children: AutomationStep[] = block.inputs?.children || []
         children.forEach((child, cIdx) => {
           const isChildTerminating = cIdx === children.length - 1
@@ -1725,10 +1725,7 @@ const automationActions = (store: AutomationStore) => ({
       }
 
       // Handle Loop V2 children inside a subflow
-      if (
-        !Array.isArray(cache) &&
-        cache.stepId === AutomationActionStepId.LOOP_V2
-      ) {
+      if (!Array.isArray(cache) && isLinearGroupStep(cache)) {
         const children = cache.inputs?.children || []
         if (final) {
           insertBlock(children, stepIdx)
@@ -1772,7 +1769,7 @@ const automationActions = (store: AutomationStore) => ({
       let ref = originalRef
       let node = automationStore.actions.getBlockByRef(automation, ref)
 
-      if (!node || node.stepId !== AutomationActionStepId.LOOP_V2) {
+      if (!node || !isLinearGroupStep(node)) {
         const parentLoopId = originalRef.pathTo?.at(-1)?.loopStepId
         if (!parentLoopId) return null
         const parentRef = blockRefs[parentLoopId]
@@ -1781,7 +1778,7 @@ const automationActions = (store: AutomationStore) => ({
         node = automationStore.actions.getBlockByRef(automation, ref)
       }
 
-      if (!node || node.stepId !== AutomationActionStepId.LOOP_V2) {
+      if (!node || !isLinearGroupStep(node)) {
         return null
       }
       return { ref }
@@ -1797,7 +1794,7 @@ const automationActions = (store: AutomationStore) => ({
       resolved.ref
     ) as AutomationStep | undefined
 
-    if (!editableLoopNode || !isLoopV2Step(editableLoopNode)) return false
+    if (!editableLoopNode || !isLinearGroupStep(editableLoopNode)) return false
 
     const children: AutomationStep[] = editableLoopNode.inputs?.children || []
     const targetIndex = Math.max(
@@ -1906,7 +1903,7 @@ const automationActions = (store: AutomationStore) => ({
 
       // Inside a Loop V2 subflow
       if (loopStepId) {
-        if (current && isLoopV2Step(current)) {
+        if (current && isLinearGroupStep(current)) {
           const children = current.inputs.children ?? []
           if (final) {
             container = children
@@ -2101,7 +2098,7 @@ const automationActions = (store: AutomationStore) => ({
           loopNode = current?.context?.find((n: any) => n?.id === loopStepId)
         }
 
-        if (loopNode && isLoopV2Step(loopNode)) {
+        if (loopNode && isLinearGroupStep(loopNode)) {
           const children = (loopNode.inputs?.children || []) as AutomationStep[]
           if (final) {
             cache.push({ node: children[stepIdx], context: children })
@@ -2221,7 +2218,7 @@ const automationActions = (store: AutomationStore) => ({
         const loopRef = get(selectedAutomation)?.blockRefs?.[loopId]
         const loopNode = store.actions.getBlockByRef(newAutomation, loopRef)
 
-        if (loopNode && loopNode.stepId === AutomationActionStepId.LOOP_V2) {
+        if (loopNode && isLinearGroupStep(loopNode)) {
           const children: AutomationStep[] = (
             loopNode.inputs?.children || []
           ).slice()

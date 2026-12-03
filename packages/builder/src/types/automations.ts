@@ -21,7 +21,7 @@ import {
   AutomationTriggerStepId,
   UIAutomation,
   Branch,
-  LoopV2Step,
+  LinearGroupStep,
   AutomationTestProgressEvent,
   InProgressTestState,
 } from "@budibase/types"
@@ -343,7 +343,7 @@ export interface BranchNodeData {
 }
 
 export interface LoopV2NodeData {
-  block: LoopV2Step
+  block: LinearGroupStep
   containerHeight: number
   containerWidth: number
   handleY: number

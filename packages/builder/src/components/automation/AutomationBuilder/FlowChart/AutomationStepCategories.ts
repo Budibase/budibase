@@ -47,6 +47,7 @@ const FLOW_LOGIC_STEPS = new Set<AutomationStepId>([
   AutomationActionStepId.COLLECT,
   AutomationActionStepId.LOOP,
   AutomationActionStepId.LOOP_V2,
+  AutomationActionStepId.TRANSACTION,
   AutomationTriggerStepId.APP,
   AutomationTriggerStepId.CRON,
   AutomationTriggerStepId.WEBHOOK,

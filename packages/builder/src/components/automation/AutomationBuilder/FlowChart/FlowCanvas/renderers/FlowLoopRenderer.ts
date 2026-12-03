@@ -3,7 +3,7 @@ import {
   type AutomationStep,
   type Branch,
   type BranchStep,
-  type LoopV2Step,
+  type LinearGroupStep,
 } from "@budibase/types"
 import type { LoopV2NodeData } from "@/types/automations"
 import {
@@ -134,7 +134,7 @@ const getLoopV2ContainerDimensions = (
 }
 
 export const renderLoopV2Container = (
-  loopStep: LoopV2Step,
+  loopStep: LinearGroupStep,
   deps: GraphBuildDeps
 ) => {
   const writer = new FlowGraphWriter(deps)

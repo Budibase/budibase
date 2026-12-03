@@ -20,6 +20,7 @@
     isTrigger,
     AutomationFeature,
     isLoopV2Step,
+    isLinearGroupStep,
   } from "@budibase/types"
   import { memo } from "@budibase/frontend-core"
   import {
@@ -348,7 +349,7 @@
         >
           Delete
         </ActionButton>
-        {#if $memoBlock && !isBranchStep($memoBlock) && !isLoopV2Step($memoBlock) && !blockRef?.isLoopV2Child}
+        {#if $memoBlock && !isBranchStep($memoBlock) && !isLinearGroupStep($memoBlock) && !blockRef?.isLoopV2Child}
           <ActionButton
             quiet
             noPadding
@@ -397,13 +398,18 @@
           </DetailSummary>
         </div>
         <Divider noMargin />
+      {:else if $memoBlock?.stepId === AutomationActionStepId.TRANSACTION}
+        <p>
+          Add Create Row or Update Row steps for tables in the same external SQL
+          datasource.
+        </p>
       {:else if isAppAction}
         <PropField label="Role" fullWidth>
           <RoleSelect bind:value={role} />
         </PropField>
       {/if}
       <span class="props">
-        {#if $memoBlock?.stepId !== AutomationActionStepId.LOOP_V2}
+        {#if !$memoBlock || !isLinearGroupStep($memoBlock)}
           <BlockProperties
             block={$memoBlock}
             context={$memoContext}

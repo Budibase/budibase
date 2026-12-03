@@ -1,4 +1,8 @@
-import { AutomationActionStepId, type LoopV2Step } from "@budibase/types"
+import {
+  AutomationActionStepId,
+  isLinearGroupStep,
+  type LinearGroupStep,
+} from "@budibase/types"
 import type { AutomationBlock, FlowBlockContext } from "@/types/automations"
 import type { GraphBuildDeps } from "../FlowGraphTypes"
 import { FlowGraphWriter } from "../FlowGraphWriter"
@@ -25,9 +29,8 @@ interface ChainRenderContext {
   writer: FlowGraphWriter
 }
 
-const isLoopV2Step = (step: AutomationBlock): step is LoopV2Step => {
-  return step.stepId === AutomationActionStepId.LOOP_V2 && "schema" in step
-}
+const isGroupBlock = (step: AutomationBlock): step is LinearGroupStep =>
+  "schema" in step && isLinearGroupStep(step)
 
 const getLastSource = (context: ChainRenderContext) => {
   return context.currentSources[context.currentSources.length - 1]
@@ -70,7 +73,7 @@ const renderBranchSplit = (
     result.terminals.length > 0 ? result.terminals : [source]
 }
 
-const renderLoop = (step: LoopV2Step, context: ChainRenderContext) => {
+const renderLoop = (step: LinearGroupStep, context: ChainRenderContext) => {
   const loopResult = renderLoopV2Container(step, context.deps)
   connectToCurrentSources(step, context)
   context.currentSources = [{ nodeId: step.id, block: step }]
@@ -90,7 +93,7 @@ const renderBlock = (step: AutomationBlock, context: ChainRenderContext) => {
     return false
   }
 
-  if (isLoopV2Step(step)) {
+  if (isGroupBlock(step)) {
     renderLoop(step, context)
     return true
   }

@@ -87,16 +87,38 @@
     typeof block?.loopChildInsertIndex === "number"
       ? block.loopChildInsertIndex
       : undefined
-  $: actions = actions.filter(([k]) =>
-    insideLoopV2
+  $: toolbarPath = flowEnd?.targetPath.at(-1)
+  $: parentId = toolbarEnd
+    ? toolbarPath && "loopStepId" in toolbarPath
+      ? toolbarPath.loopStepId
+      : undefined
+    : loopStepId
+  $: parentRef = parentId
+    ? $selectedAutomation.blockRefs?.[parentId]
+    : undefined
+  $: transactionParent =
+    insideLoopV2 &&
+    $selectedAutomation.data &&
+    parentRef &&
+    automationStore.actions.getBlockByRef($selectedAutomation.data, parentRef)
+      ?.stepId === AutomationActionStepId.TRANSACTION
+  $: actions = actions.filter(([k]) => {
+    if (transactionParent) {
+      return (
+        k === AutomationActionStepId.CREATE_ROW ||
+        k === AutomationActionStepId.UPDATE_ROW
+      )
+    }
+    return insideLoopV2
       ? ![
           AutomationActionStepId.BRANCH,
           AutomationActionStepId.COLLECT,
           AutomationActionStepId.LOOP,
           AutomationActionStepId.LOOP_V2,
+          AutomationActionStepId.TRANSACTION,
         ].includes(k as AutomationActionStepId)
       : true
-  )
+  })
   const resolveBranchAnchorPath = (): FlowBlockPath | undefined => {
     if (!block?.branchNode) return undefined
 
@@ -221,6 +243,7 @@
           AutomationActionStepId.TRIGGER_AUTOMATION_RUN,
           AutomationActionStepId.COLLECT,
           AutomationActionStepId.LOOP_V2,
+          AutomationActionStepId.TRANSACTION,
         ].includes(k as AutomationActionStepId)
       ),
     },
@@ -323,12 +346,14 @@
     }))
     .filter(category => category.items.length > 0)
 
-  $: filteredPlugins = Object.entries(plugins).filter(([_, action]) =>
-    matchesSearch(action, searchString)
-  )
-  $: connectorTemplates = ($restTemplates?.templates || []).filter(
-    template => template.icon
-  )
+  $: filteredPlugins = transactionParent
+    ? []
+    : Object.entries(plugins).filter(([_, action]) =>
+        matchesSearch(action, searchString)
+      )
+  $: connectorTemplates = transactionParent
+    ? []
+    : ($restTemplates?.templates || []).filter(template => template.icon)
   $: filteredConnectorTemplates = connectorTemplates
     .filter(template => matchesTemplateSearch(template, searchString))
     .sort((a, b) => a.name.localeCompare(b.name))

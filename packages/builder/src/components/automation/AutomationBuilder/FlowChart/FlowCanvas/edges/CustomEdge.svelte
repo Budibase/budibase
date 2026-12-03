@@ -33,7 +33,7 @@
   } from "../FlowEdgePaths"
   import {
     isBranchStep,
-    AutomationActionStepId,
+    isLinearGroupStepId,
     type AutomationStepResult,
     type AutomationTriggerResult,
     type BranchStep,
@@ -122,10 +122,10 @@
     automation,
     targetBlockRef
   )
-  $: isLoopTarget = targetBlock?.stepId === AutomationActionStepId.LOOP_V2
+  $: isLoopTarget = !!targetBlock && isLinearGroupStepId(targetBlock.stepId)
   $: isLoopSource =
     data?.block && "stepId" in data.block
-      ? data.block.stepId === AutomationActionStepId.LOOP_V2
+      ? isLinearGroupStepId(data.block.stepId)
       : false
   $: isLoopInsertAnchor = data?.insertIntoLoopV2 === true && isAnchorTarget
   $: isSubflowEdge = data.isSubflowEdge === true

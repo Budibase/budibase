@@ -13,6 +13,7 @@ import type {
 } from "@budibase/types"
 import {
   AutomationActionStepId,
+  isLinearGroupStep,
   AutomationTriggerStepId,
   type AutomationStepResult,
 } from "@budibase/types"
@@ -35,7 +36,7 @@ const getDefinitionChildren = (step: AutomationStep): AutomationStep[] => {
     return Object.values(step.inputs?.children || {}).flat()
   }
 
-  if (step.stepId === AutomationActionStepId.LOOP_V2) {
+  if (isLinearGroupStep(step)) {
     return step.inputs?.children || []
   }
 
@@ -66,7 +67,7 @@ const getLogStepInputs = (
 
   if (
     definitionStep.stepId === AutomationActionStepId.BRANCH ||
-    definitionStep.stepId === AutomationActionStepId.LOOP_V2
+    isLinearGroupStep(definitionStep)
   ) {
     return {
       ...logStep.inputs,
