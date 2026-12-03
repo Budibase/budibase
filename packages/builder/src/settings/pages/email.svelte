@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     Button,
     Label,
@@ -8,22 +8,22 @@
     Select,
     Checkbox,
   } from "@budibase/bbui"
+  import { ConfigType } from "@budibase/types"
   import { admin } from "@/stores/portal/admin"
   import { API } from "@/api"
-  import { cloneDeep } from "lodash/fp"
   import { onMount } from "svelte"
   import { fetchSmtp } from "@/settings/pages/email/utils"
+  import type { SMTPForm } from "@/settings/pages/email/types"
 
-  const ConfigTypes = {
-    SMTP: "smtp",
-  }
-
-  let smtpConfig
-  let requireAuth = false
+  let smtpConfig = $state<SMTPForm | null>(null)
+  let requireAuth = $state(false)
 
   async function saveSmtp() {
-    // clone it so we can remove stuff if required
-    const smtp = cloneDeep(smtpConfig)
+    if (!smtpConfig) {
+      return
+    }
+    // copy it so we can remove stuff if required
+    const smtp = $state.snapshot(smtpConfig)
     if (!requireAuth) {
       delete smtp.config.auth
     }
@@ -36,17 +36,21 @@
       notifications.success(`Settings saved`)
     } catch (error) {
       notifications.error(
-        `Failed to save email settings, reason: ${error?.message || "Unknown"}`
+        `Failed to save email settings, reason: ${getMessage(error)}`
       )
     }
   }
 
   async function deleteSmtp() {
+    const { _id, _rev } = smtpConfig ?? {}
+    if (!_id || !_rev) {
+      return
+    }
     // Delete the SMTP config
     try {
-      await API.deleteConfig(smtpConfig._id, smtpConfig._rev)
+      await API.deleteConfig(_id, _rev)
       smtpConfig = {
-        type: ConfigTypes.SMTP,
+        type: ConfigType.SMTP,
         config: {
           secure: true,
         },
@@ -55,16 +59,22 @@
       notifications.success(`Settings cleared`)
     } catch (error) {
       notifications.error(
-        `Failed to clear email settings, reason: ${error?.message || "Unknown"}`
+        `Failed to clear email settings, reason: ${getMessage(error)}`
       )
     }
   }
 
+  // API errors are plain { message } objects, not Error instances
+  function getMessage(error: unknown) {
+    if (error && typeof error === "object" && "message" in error) {
+      return error.message || "Unknown"
+    }
+    return "Unknown"
+  }
+
   onMount(async () => {
     smtpConfig = await fetchSmtp()
-
-    requireAuth =
-      smtpConfig && "config" in smtpConfig && smtpConfig.config.auth != null
+    requireAuth = smtpConfig?.config.auth != null
   })
 </script>
 
@@ -105,11 +115,11 @@
       {#if requireAuth}
         <div class="form-row">
           <Label size="L">User</Label>
-          <Input bind:value={smtpConfig.config.auth.user} />
+          <Input bind:value={smtpConfig.config.auth!.user} />
         </div>
         <div class="form-row">
           <Label size="L">Password</Label>
-          <Input type="password" bind:value={smtpConfig.config.auth.pass} />
+          <Input type="password" bind:value={smtpConfig.config.auth!.pass} />
         </div>
       {/if}
     </Layout>
