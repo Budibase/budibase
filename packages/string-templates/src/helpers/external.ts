@@ -8,20 +8,29 @@ import {
 } from "./constants"
 import Handlebars from "handlebars"
 
+function generateUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID()
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = (Math.random() * 16) | 0
+    const v = c === "x" ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
 const ADDED_HELPERS = {
   date,
   duration,
   difference,
   durationFromNow,
+  uuid: generateUuid,
 }
 
 export const externalCollections = EXTERNAL_FUNCTION_COLLECTIONS
 export const addedHelpers = ADDED_HELPERS
 
 export function registerAll(handlebars: typeof Handlebars) {
-  for (let [name, helper] of Object.entries(ADDED_HELPERS)) {
-    handlebars.registerHelper(name, helper)
-  }
   let externalNames = []
   for (let collection of EXTERNAL_FUNCTION_COLLECTIONS) {
     // collect information about helper
@@ -41,6 +50,9 @@ export function registerAll(handlebars: typeof Handlebars) {
     helpers[collection]({
       handlebars,
     })
+  }
+  for (let [name, helper] of Object.entries(ADDED_HELPERS)) {
+    handlebars.registerHelper(name, helper)
   }
   // add date external functionality
   externalHelperNames = externalNames.concat(Object.keys(ADDED_HELPERS))
