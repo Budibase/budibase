@@ -36,6 +36,17 @@ describe("template property helpers", () => {
     expect(output).toBe("Ada Ada")
   })
 
+  it("handles a long malformed bracket path", () => {
+    const path = "\\[".repeat(10_000)
+    const row = { name: "Ada" }
+    const helpers = getJsHelperList()
+
+    expect(helpers.get(path, row)).toBeUndefined()
+    expect(helpers.pluck([row], path)).toEqual([])
+    expect(helpers.getObject(path, row)).toEqual({})
+    expect(helpers.pick(path, row)).toEqual({})
+  })
+
   it.each([".profile", "profile.", "profile..name"])(
     "treats the malformed path %s as missing",
     async path => {
