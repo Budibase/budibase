@@ -185,7 +185,7 @@ export const save = async (
 ) => _save(ctx, opts)
 
 export async function fetchLegacyView(ctx: any) {
-  const viewName = decodeURIComponent(ctx.params.viewName)
+  const viewName = ctx.params.viewName
 
   const { calculation, group, field } = ctx.query
 
