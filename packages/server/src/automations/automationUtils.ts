@@ -1,3 +1,4 @@
+import { inExternalTransaction } from "../integrations/base/query"
 import { context, objectStore } from "@budibase/backend-core"
 import {
   decodeJSBinding,
@@ -225,6 +226,11 @@ export async function sendAutomationAttachmentsToStorage(
       schema?.type === FieldType.ATTACHMENT_SINGLE ||
       schema?.type === FieldType.SIGNATURE_SINGLE
     ) {
+      if (inExternalTransaction()) {
+        throw new Error(
+          "Attachment fields are not supported in SQL transaction groups"
+        )
+      }
       const normalized = normalizeAttachmentValue(value)
 
       if (Array.isArray(normalized)) {

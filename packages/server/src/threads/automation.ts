@@ -39,6 +39,7 @@ import {
   EscalationStepInputs,
   LoopV2Step,
   LoopV2StepInputs,
+  TransactionStep,
   ActionSourceContext,
   PlatformActionSessionStatus,
 } from "@budibase/types"
@@ -55,6 +56,8 @@ import { AutomationContext } from "../definitions/automations"
 import env from "../environment"
 import { default as AutomationEmitter } from "../events/AutomationEmitter"
 import * as sdkUtils from "../sdk/utils"
+import { withExternalTransactionScope } from "../integrations/base/query"
+import { isExternalTableID, isSQL } from "../integrations/utils"
 import sdk from "../sdk"
 import { WorkerCallback } from "./definitions"
 import { default as threadUtils } from "./utils"
@@ -622,6 +625,7 @@ class Orchestrator {
         }
       } catch (err: any) {
         if (err.errno === "ETIME") {
+          this.stopped = true
           span.addTags({ timeout: true })
           result.status = AutomationStatus.TIMED_OUT
           stepResults = ctx._stepResults
@@ -778,6 +782,17 @@ class Orchestrator {
             stepIndex++
             break
           }
+          case AutomationActionStepId.TRANSACTION: {
+            this.reportStepProgress(step, "running", undefined, ctx)
+            const result = await this.executeTransactionStep({ ctx, step })
+            addToContext(step, result)
+            this.reportStepProgress(step, progressStatus(result), result, ctx)
+            if (!result.outputs.success) {
+              return results
+            }
+            stepIndex++
+            break
+          }
           case AutomationActionStepId.LOOP_V2: {
             this.reportStepProgress(step, "running", undefined, ctx)
             const result = await this.executeLoopStep(ctx, step)
@@ -853,6 +868,81 @@ class Orchestrator {
 
       return results
     })
+  }
+
+  private async executeTransactionStep({
+    ctx,
+    step,
+  }: {
+    ctx: AutomationContext
+    step: TransactionStep
+  }): Promise<AutomationStepResult> {
+    try {
+      const children = step.inputs.children
+      if (!Array.isArray(children) || !children.length) {
+        throw new Error("Add at least one row action to the transaction")
+      }
+
+      const datasourceIds = new Set<string>()
+      for (const child of children) {
+        if (
+          child.stepId !== AutomationActionStepId.CREATE_ROW &&
+          child.stepId !== AutomationActionStepId.UPDATE_ROW
+        ) {
+          throw new Error(
+            "Transaction groups support Create Row and Update Row steps"
+          )
+        }
+        const tableId = child.inputs.row?.tableId
+        if (
+          typeof tableId !== "string" ||
+          !isExternalTableID(tableId) ||
+          findHBSBlocks(tableId).length
+        ) {
+          throw new Error(
+            "Select an external SQL table for each transaction step"
+          )
+        }
+        const table = await sdk.tables.getTable(tableId)
+        datasourceIds.add(table.sourceId)
+      }
+      const [datasourceId] = datasourceIds
+      if (datasourceIds.size !== 1) {
+        throw new Error("All transaction steps must use the same datasource")
+      }
+
+      const datasource = await sdk.datasources.get(datasourceId)
+      if (!isSQL(datasource)) {
+        throw new Error("Transaction groups require an external SQL datasource")
+      }
+      await withExternalTransactionScope({
+        datasource,
+        run: async () => {
+          const childContext = {
+            ...ctx,
+            steps: { ...ctx.steps },
+            stepsById: { ...ctx.stepsById },
+            stepsByName: { ...ctx.stepsByName },
+          }
+          const results = await this.executeSteps(childContext, children)
+          const failed = results.find(
+            result => result.outputs.success === false
+          )
+          if (failed) {
+            const child = children.find(child => child.id === failed.id)
+            throw new Error(
+              `${child?.name || failed.stepId}: ${automationUtils.getError(failed.outputs.error ?? failed.outputs.response)}`
+            )
+          }
+          if (this.stopped || results.length !== children.length) {
+            throw new Error("The transaction was interrupted")
+          }
+        },
+      })
+      return stepSuccess(step, {}, {})
+    } catch (error) {
+      return stepFailure(step, { error: automationUtils.getError(error) }, {})
+    }
   }
 
   private async executeLoopStep(

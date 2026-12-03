@@ -143,6 +143,14 @@ class BranchStepBuilder<TStep extends AutomationTriggerStepId> {
   extractFileData = this.step(AutomationActionStepId.EXTRACT_FILE_DATA)
   agent = this.step(AutomationActionStepId.AGENT)
 
+  transaction(steps: StepBuilderFunction) {
+    const builder = new BranchStepBuilder<TStep>()
+    steps(builder)
+    return this.step(AutomationActionStepId.TRANSACTION)({
+      children: builder.steps,
+    })
+  }
+
   protected addLoopStep(loopConfig: LoopConfig): void {
     const inputs: LoopV2StepInputs = {
       option: loopConfig.option,

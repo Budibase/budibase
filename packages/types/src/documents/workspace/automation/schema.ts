@@ -316,7 +316,11 @@ export type AutomationStepInputs<T extends AutomationActionStepId> =
                                                                       ? AgentStepInputs
                                                                       : T extends AutomationActionStepId.ESCALATION
                                                                         ? EscalationStepInputs
-                                                                        : never
+                                                                        : T extends AutomationActionStepId.TRANSACTION
+                                                                          ? {
+                                                                              children: AutomationStep[]
+                                                                            }
+                                                                          : never
 
 export type AutomationStepOutputs<T extends AutomationActionStepId> =
   T extends AutomationActionStepId.COLLECT
@@ -385,7 +389,9 @@ export type AutomationStepOutputs<T extends AutomationActionStepId> =
                                                                   ? AgentStepOutputs
                                                                   : T extends AutomationActionStepId.ESCALATION
                                                                     ? EscalationStepOutputs
-                                                                    : never
+                                                                    : T extends AutomationActionStepId.TRANSACTION
+                                                                      ? BaseAutomationOutputs
+                                                                      : never
 
 export interface AutomationStepInputSettings {
   continueOnError?: boolean
@@ -482,6 +488,20 @@ export type ExtractStateStep =
 
 export type LoopV2Step = AutomationStepSchema<AutomationActionStepId.LOOP_V2>
 
+export type TransactionStep =
+  AutomationStepSchema<AutomationActionStepId.TRANSACTION>
+export type LinearGroupStep = LoopV2Step | TransactionStep
+
+export const isLinearGroupStepId = (stepId: string): boolean =>
+  stepId === AutomationActionStepId.LOOP_V2 ||
+  stepId === AutomationActionStepId.TRANSACTION
+
+export function isLinearGroupStep(
+  step: AutomationStep | AutomationTrigger
+): step is LinearGroupStep {
+  return isLinearGroupStepId(step.stepId)
+}
+
 export type AgentStep = AutomationStepSchema<AutomationActionStepId.AGENT>
 
 export type EscalationStep =
@@ -525,6 +545,7 @@ export type AutomationStep =
   | ExtractFileDataStep
   | ExtractStateStep
   | LoopV2Step
+  | TransactionStep
   | AgentStep
   | EscalationStep
 

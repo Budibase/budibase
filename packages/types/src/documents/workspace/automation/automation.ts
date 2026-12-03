@@ -92,6 +92,7 @@ export enum AutomationActionStepId {
   EXTRACT_FILE_DATA = "EXTRACT_FILE_DATA",
   EXTRACT_STATE = "EXTRACT_STATE",
   LOOP_V2 = "LOOP_V2",
+  TRANSACTION = "TRANSACTION",
   AGENT = "AGENT",
   ESCALATION = "ESCALATION",
   // these used to be lowercase step IDs, maintain for backwards compat

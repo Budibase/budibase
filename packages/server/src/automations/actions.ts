@@ -113,6 +113,7 @@ export const BUILTIN_ACTION_DEFINITIONS: Record<
   EXTRACT_FILE_DATA: automations.steps.extract.definition,
   EXTRACT_STATE: automations.steps.extractState.definition,
   LOOP_V2: automations.steps.loopV2.definition,
+  TRANSACTION: automations.steps.transaction.definition,
   // these used to be lowercase step IDs, maintain for backwards compat
   discord: automations.steps.discord.definition,
   slack: automations.steps.slack.definition,
