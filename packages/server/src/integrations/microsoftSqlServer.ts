@@ -26,6 +26,8 @@ import {
   HOST_ADDRESS,
 } from "./utils"
 import { MSSQLColumn, MSSQLTablesResponse } from "./base/types"
+import type { TransactionQuery } from "./base/query"
+import { runTransaction } from "./base/transaction"
 import { getReadableErrorMessage } from "./base/errorMapping"
 import sqlServer from "mssql"
 import { sql, utils as coreUtils } from "@budibase/backend-core"
@@ -412,9 +414,10 @@ class SqlServerIntegration
 
   async internalQuery(
     query: SqlQuery,
-    operation: string | undefined = undefined
+    operation: string | undefined = undefined,
+    transaction?: sqlServer.Transaction
   ) {
-    const client = this.client!
+    const client = transaction ?? this.client!
     const request = client.request()
     this.index = 0
     try {
@@ -618,14 +621,34 @@ class SqlServerIntegration
     return response.recordset || [{ deleted: true }]
   }
 
-  async query(json: EnrichedQueryJson): Promise<DatasourcePlusQueryResponse> {
-    const schema = this.config.schema
+  async transaction<T>(
+    run: (query: TransactionQuery) => Promise<T>
+  ): Promise<T> {
     await this.connect()
+    const transaction = this.client!.transaction()
+    return runTransaction({
+      begin: () => transaction.begin(),
+      run: () => run(json => this.query(json, transaction)),
+      commit: () => transaction.commit(),
+      rollback: () => transaction.rollback(),
+      close: () => this.client!.close(),
+    })
+  }
+
+  async query(
+    json: EnrichedQueryJson,
+    transaction?: sqlServer.Transaction
+  ): Promise<DatasourcePlusQueryResponse> {
+    const schema = this.config.schema
+    if (!transaction) {
+      await this.connect()
+    }
     if (schema && schema !== DEFAULT_SCHEMA) {
       json.schema = schema
     }
     const operation = this._operation(json)
-    const queryFn = (query: any, op: string) => this.internalQuery(query, op)
+    const queryFn = (query: SqlQuery | SqlQuery[], op: Operation) =>
+      this.internalQuery(query as SqlQuery, op, transaction)
     const processFn = (result: any) => {
       if (result.recordset) {
         return this.convertJsonStringColumns(
