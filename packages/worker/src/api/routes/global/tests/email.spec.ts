@@ -7,7 +7,7 @@ import {
   Template,
 } from "@budibase/types"
 import * as cheerio from "cheerio"
-import { TestConfiguration } from "../../../../tests"
+import { structures, TestConfiguration } from "../../../../tests"
 import mocks from "../../../../tests/mocks"
 import {
   captureEmail,
@@ -109,6 +109,53 @@ describe("/api/global/email", () => {
       expect(email.html).not.toContain("Invalid binding")
     }
   )
+
+  it("preserves automation subjects as literal text", async () => {
+    const subject = "Request from {{ company }}"
+    const email = await captureEmail(mailserver, async () => {
+      await config.api.emails.sendEmail({
+        email: "to@example.com",
+        subject,
+        purpose: EmailTemplatePurpose.CUSTOM,
+        contents: "Hello, world!",
+        automation: true,
+      })
+    })
+
+    expect(email.subject).toBe(subject)
+  })
+
+  it("preserves API subjects as literal text when the automation flag is omitted", async () => {
+    const subject = "Request from {{ company }}"
+    const email = await captureEmail(mailserver, async () => {
+      await config.api.emails.sendEmail({
+        email: "to@example.com",
+        subject,
+        purpose: EmailTemplatePurpose.CUSTOM,
+        contents: "Hello, world!",
+      })
+    })
+
+    expect(email.subject).toBe(subject)
+  })
+
+  it("renders the configured company in the platform invitation subject", async () => {
+    await config.api.configs.saveConfig(
+      structures.configs.settings({ company: "Acme" })
+    )
+    try {
+      const email = await captureEmail(mailserver, async () => {
+        await config.request
+          .post("/api/global/users/invite")
+          .set(config.defaultHeaders())
+          .send({ email: "invitee@example.com" })
+          .expect(200)
+      })
+      expect(email.subject).toBe("Acme platform invitation")
+    } finally {
+      await config.deleteConfig(ConfigType.SETTINGS)
+    }
+  })
 
   it.each([
     {
@@ -310,24 +357,26 @@ describe("/api/global/email", () => {
     expect(email.from).toEqual([{ address: "from@example.com", name: "" }])
   })
 
-  it("uses the configured from address when one is not provided", async () => {
+  it("uses the configured sender and subject when the request supplies neither", async () => {
     await config.saveSmtpConfig({
       host: "127.0.0.1",
       port: smtpPort,
       secure: false,
       from: "newfrom@example.com",
+      subject: "{{ company }} notification",
     })
 
     try {
       const email = await captureEmail(mailserver, async () => {
         await config.api.emails.sendEmail({
           email: "to@example.com",
-          subject: "Test",
+          subject: "",
           purpose: EmailTemplatePurpose.CUSTOM,
           contents: "Hello, world!",
         })
       })
 
+      expect(email.subject).toBe("Budibase notification")
       expect(email.from).toEqual([{ address: "newfrom@example.com", name: "" }])
     } finally {
       await config.saveSmtpConfig({
@@ -403,6 +452,7 @@ describe("/api/global/email", () => {
         })
       )
 
+      expect(email.subject).toBe("Budibase platform password reset")
       expect(email.to).toEqual([{ address: config.user!.email, name: "" }])
       expect(email.from).toEqual([
         { address: "platform@example.com", name: "" },
