@@ -108,10 +108,13 @@ describe("ProjectsStore", () => {
 
     firstWorkspace.resolve({ projects: [project("first_project")] })
     await firstFetch
+    expect(store.hasFetched("app_workspace_2")).toBe(false)
     expect(getProjects(store)).toEqual([])
 
     secondWorkspace.resolve({ projects: [project("second_project")] })
     await secondFetch
+    expect(store.hasFetched("app_workspace_1")).toBe(false)
+    expect(store.hasFetched("app_workspace_2")).toBe(true)
     expect(getProjects(store)).toEqual([project("second_project")])
   })
 

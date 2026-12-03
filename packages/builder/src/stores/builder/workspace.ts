@@ -12,6 +12,7 @@ import {
 } from "@budibase/types"
 import { get } from "svelte/store"
 import { initialise, navigationStore, workspaceAppStore } from "."
+import { screenStore } from "./screens"
 import { BudiStore } from "../BudiStore"
 
 interface ClientFeatures {
@@ -215,7 +216,11 @@ export class WorkspaceMetaStore extends BudiStore<WorkspaceMetaState> {
   async refresh() {
     const { appId } = get(this.store)
     const refreshGeneration = ++this.refreshGeneration
-    const appPackage = await API.fetchAppPackage(appId)
+    const { selectedScreenId } = get(screenStore)
+    const appPackage = await API.fetchAppPackage(
+      appId,
+      selectedScreenId ?? null
+    )
     if (
       refreshGeneration !== this.refreshGeneration ||
       get(this.store).appId !== appId

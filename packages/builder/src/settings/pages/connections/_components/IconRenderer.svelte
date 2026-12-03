@@ -2,9 +2,13 @@
   import { Icon } from "@budibase/bbui"
   import type { UIWorkspaceConnection } from "@/types/workspaceConnections"
 
-  export let row: UIWorkspaceConnection
+  interface Props {
+    row: UIWorkspaceConnection
+  }
 
-  $: icon = row?.icon
+  let { row }: Props = $props()
+
+  let icon = $derived(row?.icon)
 </script>
 
 <div class="connection-icon">

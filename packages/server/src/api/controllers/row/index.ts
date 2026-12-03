@@ -185,7 +185,7 @@ export const save = async (
 ) => _save(ctx, opts)
 
 export async function fetchLegacyView(ctx: any) {
-  const viewName = decodeURIComponent(ctx.params.viewName)
+  const viewName = ctx.params.viewName
 
   const { calculation, group, field } = ctx.query
 
@@ -352,7 +352,10 @@ export async function search(ctx: Ctx<SearchRowRequest, SearchRowResponse>) {
   const userBindings = sdk.users.getUserContextBindings(ctx.user)
   const enrichedQuery: SearchFilters =
     ctx.user && users.isBuilder(ctx.user, context.getWorkspaceId())
-      ? await utils.enrichSearchContext(query, { user: userBindings })
+      ? await utils.enrichSearchContext({
+          fields: query,
+          inputs: { user: userBindings },
+        })
       : utils.resolveReaderSearchBindings({ query, user: userBindings })
 
   const fields = viewId

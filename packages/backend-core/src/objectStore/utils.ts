@@ -88,7 +88,7 @@ async function processUrlAttachment(
 export async function processObjectStoreAttachment(
   attachment: AutomationAttachment
 ): Promise<BucketedContent> {
-  const result = objectStore.extractBucketAndPath(attachment.url)
+  const result = await objectStore.getSignedFileLocation(attachment.url)
 
   if (result === null) {
     throw new Error("Invalid signed URL")

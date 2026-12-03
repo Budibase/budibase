@@ -184,12 +184,17 @@ export const setInitInfo = (
   } else if (!projectTemplate) {
     clearCookie(ctx, Cookie.Init)
   } else {
-    setCookie(ctx, { projectTemplate }, Cookie.Init, {
-      sign: true,
-      httpOnly: true,
-      sameSite: "lax",
-      expires: new Date(Date.now() + PROJECT_TEMPLATE_INTENT_TTL_MS),
-    })
+    setCookie(
+      ctx,
+      { projectTemplate: { templateKey: projectTemplate.templateKey } },
+      Cookie.Init,
+      {
+        sign: true,
+        httpOnly: true,
+        sameSite: "lax",
+        expires: new Date(Date.now() + PROJECT_TEMPLATE_INTENT_TTL_MS),
+      }
+    )
   }
   ctx.body = {
     message: "Init info updated.",

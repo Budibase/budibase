@@ -43,6 +43,7 @@ export async function sendEmail(
     automation,
     invite,
     attachments,
+    requireTenantSmtp: true,
   })
   ctx.body = {
     ...response,

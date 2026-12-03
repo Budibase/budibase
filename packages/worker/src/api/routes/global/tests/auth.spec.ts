@@ -451,6 +451,22 @@ describe("/api/global/auth", () => {
       })
     })
 
+    describe("POST /api/global/auth/init", () => {
+      it("does not sign attacker-controlled authentication claims", async () => {
+        const response = await config.request
+          .post("/api/global/auth/init")
+          .set(config.tenantIdHeaders())
+          .send({
+            userId: "us_attacker",
+            sessionId: "attacker-session",
+            exp: 9999999999,
+          })
+          .expect(400)
+
+        expect(response.headers["set-cookie"]).toBeUndefined()
+      })
+    })
+
     describe("POST /api/global/auth/:tenantId/reset", () => {
       it("should generate password reset email", async () => {
         const user = await config.createUser()
