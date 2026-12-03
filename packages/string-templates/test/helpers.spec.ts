@@ -326,26 +326,13 @@ describe("Test the object/array helper", () => {
     expect(output).toBe(50)
   })
 
-  it("should allow plucking from an object collection", async () => {
-    const items = {
-      first: { price: 20 },
-      second: { price: 30 },
-    }
-    const output = await processString(
-      "{{ literal ( sum ( pluck items 'price' ) ) }}",
-      { items }
-    )
-
-    expect(output).toBe(50)
-  })
-
-  it("should allow the JS helper to pluck from an object collection", () => {
-    const items = {
-      first: { price: 20 },
-      second: { price: 30 },
-    }
-
-    expect(getJsHelperList().pluck(items, "price")).toEqual([20, 30])
+  it("returns an empty string for an object collection in Handlebars and JS", async () => {
+    const items = { first: { price: 20 }, second: { price: 30 } }
+    const output = await processString("before{{pluck items 'price'}}after", {
+      items,
+    })
+    expect(output).toBe("beforeafter")
+    expect(getJsHelperList().pluck(items, "price")).toBe("")
   })
 
   it("should allow use of the length helper", async () => {

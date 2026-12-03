@@ -11,6 +11,38 @@ function runJSWithIsolatedVM(script: string, context: Record<string, any>) {
 }
 
 describe("Test isolated vm directly", () => {
+  it("maps values with a callback in server JavaScript", () => {
+    const runner = new IsolatedVM().withHelpers()
+    try {
+      expect(runner.execute("helpers.map([1, 2], value => value * 2)")).toEqual(
+        [2, 4]
+      )
+    } finally {
+      runner.close()
+    }
+  })
+
+  it("uses the bundled property helpers for column lookups", () => {
+    const runner = new IsolatedVM().withHelpers()
+    try {
+      const result = runner.execute(
+        iifeWrapper(`
+        const row = { "a.b": "column", a: { b: "nested" }, enabled: false }
+        return [
+          helpers.get("a.b", row),
+          helpers.pluck([row], "[a.b]"),
+          helpers.getObject("a.b", row),
+          helpers.pick("enabled", row),
+          helpers.get("toString", row) === undefined
+        ]
+      `)
+      )
+      expect(result).toEqual(["column", ["column"], { b: "nested" }, {}, true])
+    } finally {
+      runner.close()
+    }
+  })
+
   it("uses a default request timeout", () => {
     const original = process.env.JS_PER_REQUEST_TIME_LIMIT_MS
     delete process.env.JS_PER_REQUEST_TIME_LIMIT_MS

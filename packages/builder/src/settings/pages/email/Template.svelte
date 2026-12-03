@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, getContext } from "svelte"
+  import { onMount, tick, getContext, untrack } from "svelte"
   import {
     Button,
     Heading,
@@ -30,46 +30,52 @@
     insertAtCursor: (_: string) => void
   }
 
-  // Tab select event interface
-  interface TabSelectEvent {
-    detail: string
-  }
-
   // Binding tab select event handler
-  function handleBindingTabSelect(event: TabSelectEvent): void {
+  function handleBindingTabSelect(event: CustomEvent<string>): void {
     selectedBindingTab = event.detail
   }
 
-  // Editor change event interface
-  interface EditorChangeEvent {
-    detail: {
-      value: string
-    }
-  }
-
-  let htmlEditor: QueryEditor | null = null
-  let mounted: boolean = false
-  let selectedBindingTab: string = ""
+  let htmlEditor = $state<QueryEditor | null>(null)
+  let mounted = $state(false)
 
   // this is the email purpose
-  $: params = $routing?.params
-  $: template = params?.templateId
+  const params = $derived($routing?.params)
+  const template: string | undefined = $derived(params?.templateId)
 
-  $: selectedTemplate = $email.templates?.find(
-    ({ purpose }: Template) => purpose === template
-  ) as Template | undefined
-  $: name = $email.definitions?.info[template]?.name as string | undefined
-  $: description = $email.definitions?.info[template]?.description as
-    | string
-    | undefined
-  $: baseTemplate = $email.templates?.find(
-    ({ purpose }: Template) => purpose === "base"
-  ) as Template | undefined
-  $: templateBindings = selectedTemplate?.purpose
-    ? (($email.definitions?.bindings?.[selectedTemplate.purpose] ||
-        []) as GlobalTemplateBinding[])
-    : []
-  $: previewContent = makePreviewContent(baseTemplate, selectedTemplate)
+  const selectedTemplate = $derived(
+    $email.templates?.find(({ purpose }) => purpose === template)
+  )
+  const definition = $derived(
+    template ? $email.definitions?.info[template] : undefined
+  )
+  const baseTemplate = $derived(
+    $email.templates?.find(({ purpose }) => purpose === "base")
+  )
+  const templateBindings = $derived(
+    selectedTemplate?.purpose
+      ? $email.definitions?.bindings?.[selectedTemplate.purpose] || []
+      : []
+  )
+
+  // The editor's text. It's also written into the store's template object,
+  // which is what the save sends, but the store isn't deeply reactive. It only
+  // applies to the object it was typed into: when a refetch replaces the
+  // store's templates, the page follows the new object. Raw, so the object is
+  // compared by identity rather than wrapped in a proxy
+  let edit = $state.raw<{ template: Template; contents: string }>()
+  const contents = $derived(
+    edit && edit.template === selectedTemplate
+      ? edit.contents
+      : selectedTemplate?.contents
+  )
+  const previewContent = $derived(
+    makePreviewContent(baseTemplate, selectedTemplate, contents)
+  )
+
+  // Set initial binding tab based on available bindings
+  let selectedBindingTab = $state(
+    untrack(() => (templateBindings.length ? "Template" : "Common"))
+  )
 
   async function saveTemplate(): Promise<void> {
     try {
@@ -102,30 +108,24 @@
 
   function makePreviewContent(
     baseTemplate: Template | undefined,
-    selectedTemplate: Template | undefined
+    selectedTemplate: Template | undefined,
+    contents: string | undefined
   ): string {
     if (!selectedTemplate) {
       return ""
     }
     if (selectedTemplate.purpose === "base") {
-      return selectedTemplate.contents
+      return contents ?? ""
     }
     const base: string = baseTemplate?.contents ?? ""
-    return base.replace("{{ body }}", selectedTemplate?.contents ?? "")
-  }
-
-  // Set initial binding tab based on available bindings, only if not already set
-  $: {
-    if (!selectedBindingTab && templateBindings) {
-      selectedBindingTab = templateBindings.length ? "Template" : "Common"
-    }
+    return base.replace("{{ body }}", contents ?? "")
   }
 
   onMount(() => {
     mounted = true
   })
 
-  async function fixMountBug(event: TabSelectEvent): Promise<void> {
+  async function fixMountBug(event: CustomEvent<string>): Promise<void> {
     const { detail } = event
     if (detail === "Edit") {
       await tick()
@@ -135,9 +135,10 @@
     }
   }
 
-  function handleEditorChange(event: EditorChangeEvent): void {
+  function handleEditorChange(event: CustomEvent<{ value: string }>): void {
     if (selectedTemplate) {
       selectedTemplate.contents = event.detail.value
+      edit = { template: selectedTemplate, contents: event.detail.value }
     }
   }
 </script>
@@ -150,9 +151,9 @@
 >
   <Layout gap="S" noPadding>
     <Layout gap="XS" noPadding>
-      <Heading size="XS">{name}</Heading>
+      <Heading size="XS">{definition?.name}</Heading>
       <Body size="S">
-        {description}
+        {definition?.description}
         <br />
         Change the email template here. Add dynamic content by using the bindings
         menu on the right.
@@ -169,7 +170,7 @@
                 bind:this={htmlEditor}
                 mode="handlebars"
                 on:change={handleEditorChange}
-                value={selectedTemplate?.contents}
+                value={contents}
               />
             </div>
             <div class="bindings-editor">
