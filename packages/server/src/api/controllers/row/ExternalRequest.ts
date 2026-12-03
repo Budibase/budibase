@@ -570,11 +570,13 @@ export class ExternalRequest<T extends Operation> {
     row,
     relationships,
     query,
+    transactional,
   }: {
     mainTableId: string
     row: Row
     relationships: ManyRelationship[]
     query: ExternalQuery
+    transactional: boolean
   }) {
     const related = await this.lookupRelations({
       tableId: mainTableId,
@@ -668,6 +670,7 @@ export class ExternalRequest<T extends Operation> {
     }
 
     // finally cleanup anything that needs to be removed
+    const pendingRemovals: Promise<void>[] = []
     for (const [field, { isMany, rows, tableId }] of Object.entries(related)) {
       const table: Table | undefined = this.getTable(tableId)
       // if it's not the foreign key skip it, nothing to do
@@ -679,18 +682,22 @@ export class ExternalRequest<T extends Operation> {
       }
       for (const row of rows) {
         const rowId = generateIdForRow(row, table)
-        if (isMany) {
-          await this.removeManyToManyRelationships({ rowId, table, query })
+        const removal = isMany
+          ? this.removeManyToManyRelationships({ rowId, table, query })
+          : this.removeOneToManyRelationships({
+              rowId,
+              table,
+              colName: field,
+              query,
+            })
+        if (transactional) {
+          await removal
         } else {
-          await this.removeOneToManyRelationships({
-            rowId,
-            table,
-            colName: field,
-            query,
-          })
+          pendingRemovals.push(removal)
         }
       }
     }
+    await Promise.all(pendingRemovals)
   }
 
   async removeRelationshipsToRow(table: Table, rowId: string) {
@@ -836,7 +843,7 @@ export class ExternalRequest<T extends Operation> {
       await this.removeRelationshipsToRow(table, generateRowIdField(id))
     }
 
-    const execute = async (query: ExternalQuery) => {
+    const execute = async (query: ExternalQuery, transactional = false) => {
       let response: DatasourcePlusQueryResponse
       // Relationship-only updates have no columns to update on the main row.
       if (
@@ -859,6 +866,7 @@ export class ExternalRequest<T extends Operation> {
           row: responseRows[0],
           relationships: processed.manyRelationships,
           query,
+          transactional,
         })
       }
       return response

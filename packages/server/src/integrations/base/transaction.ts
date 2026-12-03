@@ -18,12 +18,20 @@ export async function runTransaction<T>({
       await commit()
       return result
     } catch (error) {
-      await rollback().catch(rollbackError => {
-        console.error(
-          "Failed to roll back datasource transaction",
-          rollbackError
+      try {
+        await rollback()
+      } catch (rollbackError) {
+        const originalMessage =
+          error instanceof Error ? error.message : String(error)
+        const rollbackMessage =
+          rollbackError instanceof Error
+            ? rollbackError.message
+            : String(rollbackError)
+        throw new AggregateError(
+          [error, rollbackError],
+          `Datasource transaction failed: ${originalMessage}. Rollback failed: ${rollbackMessage}`
         )
-      })
+      }
       throw error
     }
   } finally {
