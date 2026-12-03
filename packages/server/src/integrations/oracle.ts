@@ -534,8 +534,20 @@ class OracleIntegration extends Sql implements DatasourcePlus, SqlDatasource {
     // here that the server is running in the same timezone as the database.
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     const connection = await oracledb.getConnection(attributes)
-    await connection.execute(`ALTER SESSION SET TIME_ZONE = '${tz}'`)
-    return connection
+    try {
+      await connection.execute(`ALTER SESSION SET TIME_ZONE = '${tz}'`)
+      return connection
+    } catch (error) {
+      try {
+        await connection.close()
+      } catch (closeError) {
+        console.error(
+          "Failed to close Oracle connection after session setup failed",
+          closeError
+        )
+      }
+      throw error
+    }
   }
 
   async create(query: SqlQuery | string): Promise<any[]> {
