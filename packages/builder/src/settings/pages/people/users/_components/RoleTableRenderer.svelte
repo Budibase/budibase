@@ -80,15 +80,19 @@
   )
 </script>
 
+<!--
+  These stay as on: directives. bbui Table attaches its row click with on:, and an onclick
+  attribute is delegated to the root, so it would run after the row handler and could not stop it.
+-->
 {#if row?.workspaceRole === Constants.Roles.GROUP}
-  <!-- svelte-ignore a11y-no-static-element-interactions -->
-  <!-- svelte-ignore a11y-click-events-have-key-events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div on:click|stopPropagation title={groupUserValue}>
     {groupUserValue}
   </div>
 {:else}
-  <!-- svelte-ignore a11y-no-static-element-interactions -->
-  <!-- svelte-ignore a11y-click-events-have-key-events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div on:click|stopPropagation title={tooltip}>
     {value}
   </div>

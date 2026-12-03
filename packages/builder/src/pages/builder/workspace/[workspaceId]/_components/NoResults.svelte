@@ -1,16 +1,17 @@
 <script lang="ts">
   import { Button, Icon, Layout } from "@budibase/bbui"
 
-  enum ResourceType {
-    App = "app",
-    Automation = "automation",
-    Agent = "agent",
-    API = "api",
-  }
+  const ResourceType = {
+    App: "app",
+    Automation: "automation",
+    Agent: "agent",
+    API: "api",
+  } as const
+  type ResourceType = (typeof ResourceType)[keyof typeof ResourceType]
 
   export let onCtaClick: () => void
   export let ctaText: string
-  export let resourceType: `${ResourceType}`
+  export let resourceType: ResourceType
   export let hideCta: boolean = false
 
   const iconByType = {
