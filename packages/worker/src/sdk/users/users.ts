@@ -1,5 +1,6 @@
 import { events, tenancy, users as usersCore } from "@budibase/backend-core"
 import {
+  PlatformEmailSubject,
   EmailTemplatePurpose,
   InviteUserRequest,
   InviteUsersRequest,
@@ -95,11 +96,10 @@ export async function invite(
         userInfo = {}
       }
       userInfo.tenantId = tenantId
-      const opts = {
-        subject: "{{ company }} platform invitation",
+      await sendEmail(user.email, EmailTemplatePurpose.INVITATION, {
+        subjectTemplate: PlatformEmailSubject.INVITATION,
         info: userInfo,
-      }
-      await sendEmail(user.email, EmailTemplatePurpose.INVITATION, opts)
+      })
       response.successful.push({ email: user.email })
       await events.user.invited(user.email)
     } catch (e) {
