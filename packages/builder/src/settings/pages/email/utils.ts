@@ -5,7 +5,7 @@ import {
   type Config,
   type FindConfigResponse,
 } from "@budibase/types"
-import type { SMTPForm } from "./types"
+import type { FetchedSMTP, SMTPForm } from "./types"
 
 // The server returns an empty object when no config is saved
 const isSavedConfig = (doc: FindConfigResponse): doc is Config => "_id" in doc
@@ -33,15 +33,18 @@ function ensureAuth(config: Config) {
   }
 }
 
-export async function fetchSmtp(): Promise<SMTPForm | null> {
+export async function fetchSmtp(): Promise<FetchedSMTP | null> {
   try {
     // Fetch the configs for smtp
     const smtpDoc = await API.getConfig(ConfigType.SMTP)
     if (!isSavedConfig(smtpDoc)) {
-      return newSmtpConfig()
+      return { smtpConfig: newSmtpConfig(), requireAuth: true }
     }
+    // read before the auth is attached, so a config saved without a sign in
+    // doesn't load with it required
+    const requireAuth = smtpDoc.config.auth != null
     ensureAuth(smtpDoc)
-    return smtpDoc
+    return { smtpConfig: smtpDoc, requireAuth }
   } catch (error) {
     notifications.error("Error fetching SMTP config")
     return null

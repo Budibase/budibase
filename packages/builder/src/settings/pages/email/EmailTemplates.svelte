@@ -45,7 +45,7 @@
 
   onMount(async () => {
     try {
-      smtpConfig = await fetchSmtp()
+      smtpConfig = (await fetchSmtp())?.smtpConfig ?? null
       await email.fetchTemplates()
     } catch (error) {
       notifications.error("Error fetching email templates")

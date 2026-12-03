@@ -22,3 +22,8 @@ export interface SMTPForm {
   type: ConfigType
   config: SMTPFormConfig
 }
+
+export interface FetchedSMTP {
+  smtpConfig: SMTPForm
+  requireAuth: boolean
+}

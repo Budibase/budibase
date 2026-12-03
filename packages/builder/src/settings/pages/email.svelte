@@ -70,8 +70,9 @@
   }
 
   onMount(async () => {
-    smtpConfig = await fetchSmtp()
-    requireAuth = smtpConfig?.config.auth != null
+    const fetched = await fetchSmtp()
+    smtpConfig = fetched?.smtpConfig ?? null
+    requireAuth = fetched?.requireAuth ?? false
   })
 </script>
 
