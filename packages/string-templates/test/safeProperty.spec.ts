@@ -1,0 +1,56 @@
+import { getJsHelperList, processString } from "../src"
+
+describe("template property helpers", () => {
+  it.each([undefined, null, {}, "invalid"])(
+    "returns an empty string when the JS pluck collection is %s",
+    collection => {
+      expect(getJsHelperList().pluck(collection, "name")).toBe("")
+    }
+  )
+
+  it("reads own nested values", async () => {
+    const output = await processString(
+      '{{get "profile.name" user}} {{getObject "profile.name" user}} {{pluck users "profile.name"}} {{pick "profile.name" user}}',
+      {
+        user: { profile: { name: "Ada" } },
+        users: [{ profile: { name: "Ada" } }],
+      }
+    )
+
+    expect(output).toBe('Ada {"name":"Ada"} Ada {"name":"Ada"}')
+  })
+
+  it("picks multiple properties for a block", async () => {
+    const output = await processString(
+      "{{#pick fields user}}{{name}} is {{age}}{{/pick}}",
+      {
+        fields: ["profile.name", "profile.age"],
+        user: { profile: { name: "Ada", age: 32 } },
+      }
+    )
+
+    expect(output).toBe("Ada is 32")
+  })
+
+  it.each([
+    '{{get "constructor.constructor" this}}',
+    '{{first (pluck (arrayify this) "constructor.constructor")}}',
+    '{{getObject "constructor.constructor" this}}',
+    '{{lookup (pick "constructor.constructor" this) "constructor"}}',
+  ])("does not expose prototype properties through %s", async template => {
+    const output = await processString(template, {})
+
+    expect(output).not.toContain("Function")
+  })
+
+  it("ignores inherited and function properties in JS helpers", () => {
+    const helpers = getJsHelperList()
+    const context = { callback: () => "value" }
+
+    expect(helpers.get("toString", context)).toBeUndefined()
+    expect(helpers.get("callback", context)).toBeUndefined()
+    expect(helpers.getObject("toString", context)).toEqual({})
+    expect(helpers.pluck([context], "toString")).toEqual([])
+    expect(helpers.pick(["toString", "callback"], context)).toEqual({})
+  })
+})
