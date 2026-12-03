@@ -40,6 +40,7 @@
     getActionDependentContextKeys,
   } from "../utils/buttonActions.js"
   import { gridLayout } from "@/utils/grid"
+  import { componentAttributes } from "@/utils/componentAttributes"
 
   export let instance = {}
   export let parent = null
@@ -124,6 +125,10 @@
   // Extract component instance info
   $: children = instance._children || []
   $: id = instance._id
+  $: customAttributes = {
+    classes: instance._customClasses,
+    id: instance._customId,
+  }
   $: name = isRoot ? "Screen" : instance._instanceName
   $: icon = instance._icon || definition?.icon
 
@@ -699,6 +704,7 @@
     data-name={name}
     data-icon={icon}
     data-parent={$component.id}
+    use:componentAttributes={customAttributes}
     use:gridLayout={gridMetadata}
   >
     {#if hasComponentErrors}
