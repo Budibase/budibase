@@ -1,4 +1,9 @@
-import { processString, processObject, isValid } from "../src/index"
+import {
+  getJsHelperList,
+  processString,
+  processObject,
+  isValid,
+} from "../src/index"
 import tableJson from "./examples/table.json"
 import dayjs from "dayjs"
 import { UUID_REGEX } from "./constants"
@@ -319,6 +324,28 @@ describe("Test the object/array helper", () => {
       context
     )
     expect(output).toBe(50)
+  })
+
+  it("should allow plucking from an object collection", async () => {
+    const items = {
+      first: { price: 20 },
+      second: { price: 30 },
+    }
+    const output = await processString(
+      "{{ literal ( sum ( pluck items 'price' ) ) }}",
+      { items }
+    )
+
+    expect(output).toBe(50)
+  })
+
+  it("should allow the JS helper to pluck from an object collection", () => {
+    const items = {
+      first: { price: 20 },
+      second: { price: 30 },
+    }
+
+    expect(getJsHelperList().pluck(items, "price")).toEqual([20, 30])
   })
 
   it("should allow use of the length helper", async () => {

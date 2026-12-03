@@ -15,6 +15,7 @@ import {
 import fsp from "fs/promises"
 import path from "path"
 import { tmpdir } from "os"
+import { Readable } from "stream"
 import { generateUserMetadataID } from "../../../db/utils"
 import env, { setEnv } from "../../../environment"
 import * as fileSystem from "../../../utilities/fileSystem"
@@ -1179,6 +1180,35 @@ describe("/static", () => {
         expect(getReadStreamSpy).not.toHaveBeenCalled()
       } finally {
         getReadStreamSpy.mockRestore()
+      }
+    })
+  })
+
+  describe("/api/assets/:appId/*file", () => {
+    it("does not serve private attachments through the public asset route", async () => {
+      const serveLocally = fileSystem.shouldServeLocally as jest.MockedFunction<
+        typeof fileSystem.shouldServeLocally
+      >
+      const originalImplementation = serveLocally.getMockImplementation()!
+      serveLocally.mockResolvedValue(false)
+      const getReadStream = jest
+        .spyOn(objectStore, "getReadStream")
+        .mockResolvedValue({
+          stream: Readable.from(["private attachment"]),
+          contentType: "text/plain",
+        })
+
+      try {
+        await request
+          .get(
+            `/api/assets/${config.getProdWorkspaceId()}/attachments/private.txt`
+          )
+          .set(config.publicHeaders())
+          .expect(404)
+        expect(getReadStream).not.toHaveBeenCalled()
+      } finally {
+        getReadStream.mockRestore()
+        serveLocally.mockImplementation(originalImplementation)
       }
     })
   })
