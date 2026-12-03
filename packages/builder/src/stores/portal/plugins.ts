@@ -32,13 +32,20 @@ export function createPluginsStore() {
     }
   }
 
-  async function deletePlugin(pluginId: string) {
+  // Bulk delete skips the refresh per plugin and refreshes once at the end, so
+  // overlapping refreshes can't leave an older plugin list in place
+  async function deletePlugin(
+    pluginId: string,
+    { refresh = true }: { refresh?: boolean } = {}
+  ) {
     await API.deletePlugin(pluginId)
     update(state => {
       state = state.filter(existing => existing._id !== pluginId)
       return state
     })
-    await refreshWorkspacePlugins()
+    if (refresh) {
+      await refreshWorkspacePlugins()
+    }
   }
 
   async function createPlugin(
@@ -121,6 +128,7 @@ export function createPluginsStore() {
     },
     checkUpdates,
     applyUpdates,
+    refresh: refreshWorkspacePlugins,
   }
 }
 

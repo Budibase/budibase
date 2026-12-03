@@ -77,6 +77,10 @@ describe("plugins store", () => {
       action: "applying updates",
       run: () => plugins.applyUpdates(),
     },
+    {
+      action: "a refresh request",
+      run: () => plugins.refresh(),
+    },
   ])(
     "refreshes the open workspace's component definitions and used plugins after $action",
     async ({ run }) => {
@@ -105,4 +109,12 @@ describe("plugins store", () => {
       expect(get(plugins)).toEqual([plugin])
     }
   )
+
+  it("deletes without refreshing when the refresh is turned off", async () => {
+    await plugins.deletePlugin(plugin._id!, { refresh: false })
+
+    expect(mocks.deletePlugin).toHaveBeenCalledWith(plugin._id)
+    expect(mocks.refreshDefinitions).not.toHaveBeenCalled()
+    expect(mocks.refreshUsedPlugins).not.toHaveBeenCalled()
+  })
 })
