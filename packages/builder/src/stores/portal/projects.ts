@@ -81,7 +81,8 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     return await this.fetch(workspaceId)
   }
 
-  hasFetched = () => this.loaded
+  hasFetched = (workspaceId = this.workspaceId) =>
+    this.loaded && this.workspaceId === workspaceId
 
   private invalidateFetch = () => {
     this.fetchPromise = undefined

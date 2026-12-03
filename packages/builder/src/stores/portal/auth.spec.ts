@@ -1,14 +1,17 @@
+import type { GetGlobalSelfResponse } from "@budibase/types"
 import { get } from "svelte/store"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { auth } from "./auth"
 
 const mocks = vi.hoisted(() => ({
+  setInitInfo: vi.fn(async () => ({ message: "Init info updated." })),
   updateSelf: vi.fn(),
   fetchBuilderSelf: vi.fn(),
 }))
 
 vi.mock("@/api", () => ({
   API: {
+    setInitInfo: mocks.setInitInfo,
     updateSelf: mocks.updateSelf,
     fetchBuilderSelf: mocks.fetchBuilderSelf,
   },
@@ -16,7 +19,7 @@ vi.mock("@/api", () => ({
 
 vi.mock("@/analytics", () => ({
   default: {
-    activate: vi.fn(),
+    activate: vi.fn().mockResolvedValue(undefined),
     identify: vi.fn(),
   },
 }))
@@ -30,6 +33,8 @@ vi.mock("@/stores/preferences", () => ({
 vi.mock("@/stores/builder", () => ({
   reset: vi.fn(),
 }))
+
+vi.mock("./admin", () => ({ admin: {} }))
 
 describe("AuthStore last visited workspace", () => {
   beforeEach(() => {
@@ -82,5 +87,104 @@ describe("AuthStore last visited workspace", () => {
       [{ lastVisitedWorkspaceId: "app_dev_workspace_1" }],
       [{ lastVisitedWorkspaceId: "app_dev_workspace_2" }],
     ])
+  })
+})
+
+const user = {
+  _id: "us_test",
+  tenantId: "tenant_test",
+  email: "builder@example.com",
+  roles: {},
+  license: {},
+  budibaseAccess: true,
+  accountPortalAccess: true,
+  csrfToken: "csrf",
+} as GetGlobalSelfResponse
+
+describe("portal auth store", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    auth.clearInitInfoState()
+  })
+
+  it("preserves template intent when user details refresh", () => {
+    auth.update(state => ({
+      ...state,
+      initInfo: { projectTemplate: { templateKey: "project/support" } },
+    }))
+
+    auth.setUser(user)
+
+    expect(get(auth).initInfo).toEqual({
+      projectTemplate: { templateKey: "project/support" },
+    })
+  })
+
+  it("clears template intent when the session is invalidated", () => {
+    auth.update(state => ({
+      ...state,
+      initInfo: { projectTemplate: { templateKey: "project/support" } },
+    }))
+
+    auth.clearSession()
+
+    expect(get(auth).initInfo).toEqual({})
+  })
+
+  it("conditionally clears the matching template intent", async () => {
+    auth.update(state => ({
+      ...state,
+      initInfo: { projectTemplate: { templateKey: "project/support" } },
+    }))
+
+    await auth.clearProjectTemplateIntent({ templateKey: "project/support" })
+
+    expect(mocks.setInitInfo).toHaveBeenCalledWith({
+      clearProjectTemplate: { templateKey: "project/support" },
+    })
+    expect(get(auth).initInfo).toEqual({})
+  })
+
+  it("preserves a newer local intent when an earlier clear finishes", async () => {
+    let resolveClear!: (_response: { message: string }) => void
+    mocks.setInitInfo.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveClear = resolve
+      })
+    )
+    auth.update(state => ({
+      ...state,
+      initInfo: { projectTemplate: { templateKey: "project/support" } },
+    }))
+
+    const clearing = auth.clearProjectTemplateIntent({
+      templateKey: "project/support",
+    })
+    auth.update(state => ({
+      ...state,
+      initInfo: { projectTemplate: { templateKey: "project/finance" } },
+    }))
+    resolveClear({ message: "Init info updated." })
+    await clearing
+
+    expect(get(auth).initInfo).toEqual({
+      projectTemplate: { templateKey: "project/finance" },
+    })
+  })
+
+  it("retains the matching intent if its cookie cannot be cleared", async () => {
+    mocks.setInitInfo.mockRejectedValueOnce(new Error("unavailable"))
+    auth.update(state => ({
+      ...state,
+      initInfo: { projectTemplate: { templateKey: "project/support" } },
+    }))
+
+    await expect(
+      auth.clearProjectTemplateIntent({ templateKey: "project/support" })
+    ).rejects.toThrow("unavailable")
+
+    expect(get(auth).initInfo).toEqual({
+      projectTemplate: { templateKey: "project/support" },
+    })
   })
 })
