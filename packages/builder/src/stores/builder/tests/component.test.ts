@@ -33,7 +33,7 @@ import {
 import { makePropSafe as safe } from "@budibase/string-templates"
 import { Utils } from "@budibase/frontend-core"
 import { Component as ComponentTemplate } from "@/templates/Component"
-import type { Component, Table } from "@budibase/types"
+import type { Component, ComponentDefinition, Table } from "@budibase/types"
 
 const getComponentFixture = (type: string) => new ComponentTemplate(type)
 let testStore: ComponentStore
@@ -432,6 +432,110 @@ describe("Component store", () => {
     expect(components).toBeUndefined()
 
     expect(apiDefRequest).not.toBeCalled()
+  })
+
+  describe("settings cache on definition refresh", () => {
+    const PLUGIN = "plugin/my-plugin"
+    const CONTAINER = `${COMP_PREFIX}/container`
+
+    const pluginDefinition = (keys: string[]): ComponentDefinition => ({
+      component: PLUGIN,
+      name: "My plugin",
+      icon: "Text",
+      settings: keys.map(key => ({ type: "text", key, label: key })),
+      legalDirectChildren: [],
+      illegalChildren: [],
+    })
+
+    const refreshWith = async (
+      plugins: Record<string, ComponentDefinition>
+    ) => {
+      const response = {
+        layouts: [],
+        screens: [],
+        libraries: [],
+        features: clientFeaturesResp,
+        ...componentDefinitionMap(),
+        ...plugins,
+      }
+      vi.spyOn(API, "fetchComponentLibDefinitions").mockResolvedValueOnce(
+        response
+      )
+      await testStore.refreshDefinitions("app_dev_workspace_1")
+    }
+
+    const settingKeys = (type: string) =>
+      testStore.getComponentSettings(type).map(setting => setting.key)
+
+    it.each<{
+      plugin: string
+      before: Record<string, ComponentDefinition>
+      after: Record<string, ComponentDefinition>
+      expected: string[]
+    }>([
+      {
+        plugin: "updated",
+        before: { [PLUGIN]: pluginDefinition(["texta"]) },
+        after: { [PLUGIN]: pluginDefinition(["texta", "numb1"]) },
+        expected: ["texta", "numb1"],
+      },
+      {
+        plugin: "reinstalled",
+        before: {},
+        after: { [PLUGIN]: pluginDefinition(["texta"]) },
+        expected: ["texta"],
+      },
+    ])(
+      "uses an $plugin plugin's new settings after a refresh",
+      async ({ before, after, expected }) => {
+        await refreshWith(before)
+        settingKeys(PLUGIN)
+
+        await refreshWith(after)
+
+        expect(settingKeys(PLUGIN)).toEqual(expected)
+      }
+    )
+
+    it("keeps built-in component settings cached across a refresh", async () => {
+      await refreshWith({ [PLUGIN]: pluginDefinition(["texta"]) })
+      const containerSettings = testStore.getComponentSettings(CONTAINER)
+      const cacheSettings = vi.spyOn(testStore, "cacheSettings")
+
+      await refreshWith({ [PLUGIN]: pluginDefinition(["texta", "numb1"]) })
+
+      expect(testStore.getComponentSettings(CONTAINER)).toBe(containerSettings)
+      expect(cacheSettings).not.toHaveBeenCalled()
+    })
+
+    it("rebuilds a plugin's settings once, when they're next needed", async () => {
+      await refreshWith({ [PLUGIN]: pluginDefinition(["texta"]) })
+      settingKeys(PLUGIN)
+      const cacheSettings = vi.spyOn(testStore, "cacheSettings")
+
+      await refreshWith({ [PLUGIN]: pluginDefinition(["texta", "numb1"]) })
+      expect(cacheSettings).not.toHaveBeenCalled()
+
+      settingKeys(PLUGIN)
+      settingKeys(PLUGIN)
+
+      expect(cacheSettings).toHaveBeenCalledOnce()
+      expect(cacheSettings.mock.calls[0][0]).toBe(PLUGIN)
+    })
+
+    it("refreshes with a single store update", async () => {
+      await refreshWith({ [PLUGIN]: pluginDefinition(["texta"]) })
+      settingKeys(PLUGIN)
+      settingKeys(CONTAINER)
+      let updates = 0
+      const unsubscribe = testStore.subscribe(() => updates++)
+      updates = 0
+
+      await refreshWith({ [PLUGIN]: pluginDefinition(["texta", "numb1"]) })
+      unsubscribe()
+
+      expect(updates).toBe(1)
+    })
   })
 
   it("Retrieves component definitions by component type", () => {
