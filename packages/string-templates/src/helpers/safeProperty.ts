@@ -21,19 +21,20 @@ interface PickLookup {
 }
 
 const parsePropertyPath = (path: string | number) => {
-  const segments: string[] = []
-  const tokens = /\[([^\]]*)\]|([^.[\]]+)|\./gy
   const input = String(path)
+  if (input.startsWith(".")) {
+    return []
+  }
+
+  const segments: string[] = []
+  const tokens = /\.?(?:\[([^\]]*)\]|([^.[\]]+))/gy
 
   while (tokens.lastIndex < input.length) {
     const token = tokens.exec(input)
     if (!token) {
       return []
     }
-    const segment = token[1] ?? token[2]
-    if (segment !== undefined) {
-      segments.push(segment)
-    }
+    segments.push(token[1] ?? token[2])
   }
   return segments
 }

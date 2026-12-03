@@ -36,6 +36,19 @@ describe("template property helpers", () => {
     expect(output).toBe("Ada Ada")
   })
 
+  it.each([".profile", "profile.", "profile..name"])(
+    "treats the malformed path %s as missing",
+    async path => {
+      const user = { profile: { name: "Ada" } }
+      const output = await processString(
+        "{{get path user}}|{{pluck users path}}|{{getObject path user}}|{{pick path user}}",
+        { path, user, users: [user] }
+      )
+
+      expect(output).toBe("||{}|{}")
+    }
+  )
+
   it("preserves dots inside bracketed properties across JS helpers", () => {
     const helpers = getJsHelperList()
     const path = `rows[0].${makePropSafe("a.b")}`
