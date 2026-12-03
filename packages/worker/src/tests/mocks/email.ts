@@ -25,6 +25,7 @@ export interface Email {
   cc: Address[]
   from: Address[]
   html: string
+  subject: string
   to: Address[]
 }
 
@@ -112,6 +113,7 @@ function parseEmail(message: ParsedMail, session: SMTPServerSession): Email {
     cc,
     from: getAddresses(message.from),
     html: message.html,
+    subject: message.subject || "",
     to,
   }
 }
