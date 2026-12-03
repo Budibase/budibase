@@ -115,7 +115,12 @@ export interface EmailAttachment {
   filename: string
 }
 
-export interface SendEmailOpts {
+export enum PlatformEmailSubject {
+  INVITATION = "{{ company }} platform invitation",
+  PASSWORD_RECOVERY = "{{ company }} platform password reset",
+}
+
+interface CommonSendEmailOpts {
   to?: string
   // workspaceId If finer grain controls being used then this will lookup config for workspace.
   workspaceId?: string
@@ -125,8 +130,6 @@ export interface SendEmailOpts {
   from?: string
   // contents If sending a custom email then can supply contents which will be added to it.
   contents?: string
-  // subject A custom subject can be specified if the config one is not desired.
-  subject: string
   // info Pass in a structure of information to be stored alongside the invitation.
   info?: any
   cc?: string
@@ -138,6 +141,12 @@ export interface SendEmailOpts {
   invite?: EmailInvite
   attachments?: EmailAttachment[]
 }
+
+export type SendEmailOpts = CommonSendEmailOpts &
+  (
+    | { subject: string; subjectTemplate?: never }
+    | { subject?: never; subjectTemplate: PlatformEmailSubject }
+  )
 
 export const AutomationStepIdArray = [
   ...Object.values(AutomationActionStepId),
