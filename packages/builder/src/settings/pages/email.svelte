@@ -8,11 +8,10 @@
     Select,
     Checkbox,
   } from "@budibase/bbui"
-  import { ConfigType } from "@budibase/types"
   import { admin } from "@/stores/portal/admin"
   import { API } from "@/api"
   import { onMount } from "svelte"
-  import { fetchSmtp } from "@/settings/pages/email/utils"
+  import { fetchSmtp, newSmtpConfig } from "@/settings/pages/email/utils"
   import type { SMTPForm } from "@/settings/pages/email/types"
 
   let smtpConfig = $state<SMTPForm | null>(null)
@@ -22,14 +21,15 @@
     if (!smtpConfig) {
       return
     }
-    // copy it so we can remove stuff if required
+    // copy it so the sign in can be left out if it's not required
     const smtp = $state.snapshot(smtpConfig)
-    if (!requireAuth) {
-      delete smtp.config.auth
-    }
+    const { auth: _auth, ...configWithoutAuth } = smtp.config
     // Save your SMTP config
     try {
-      const savedConfig = await API.saveConfig(smtp)
+      const savedConfig = await API.saveConfig({
+        ...smtp,
+        config: requireAuth ? smtp.config : configWithoutAuth,
+      })
       smtpConfig._rev = savedConfig._rev
       smtpConfig._id = savedConfig._id
       await admin.getChecklist()
@@ -49,12 +49,7 @@
     // Delete the SMTP config
     try {
       await API.deleteConfig(_id, _rev)
-      smtpConfig = {
-        type: ConfigType.SMTP,
-        config: {
-          secure: true,
-        },
-      }
+      smtpConfig = newSmtpConfig()
       await admin.getChecklist()
       notifications.success(`Settings cleared`)
     } catch (error) {
@@ -115,11 +110,11 @@
       {#if requireAuth}
         <div class="form-row">
           <Label size="L">User</Label>
-          <Input bind:value={smtpConfig.config.auth!.user} />
+          <Input bind:value={smtpConfig.config.auth.user} />
         </div>
         <div class="form-row">
           <Label size="L">Password</Label>
-          <Input type="password" bind:value={smtpConfig.config.auth!.pass} />
+          <Input type="password" bind:value={smtpConfig.config.auth.pass} />
         </div>
       {/if}
     </Layout>

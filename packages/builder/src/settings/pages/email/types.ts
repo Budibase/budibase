@@ -1,7 +1,7 @@
 import type { ConfigType } from "@budibase/types"
 
-// The SMTP settings form. A new config starts with only `secure` set, and the
-// port input gives null when it's cleared
+// The SMTP settings form. A new config starts with only `secure` and an empty
+// sign in set, and the port input gives null when it's cleared
 export interface SMTPFormAuth {
   type?: string
   user?: string
@@ -13,7 +13,7 @@ export interface SMTPFormConfig {
   port?: number | null
   from?: string
   secure: boolean
-  auth?: SMTPFormAuth
+  auth: SMTPFormAuth
 }
 
 export interface SMTPForm {
