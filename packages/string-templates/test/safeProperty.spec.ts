@@ -39,7 +39,7 @@ describe("template property helpers", () => {
   it.each([".profile", "profile.", "profile..name"])(
     "treats the malformed path %s as missing",
     async path => {
-      const user = { profile: { name: "Ada" } }
+      const user = { profile: { name: "Ada" }, [path]: "column" }
       const output = await processString(
         "{{get path user}}|{{pluck users path}}|{{getObject path user}}|{{pick path user}}",
         { path, user, users: [user] }
@@ -72,6 +72,70 @@ describe("template property helpers", () => {
     expect(output).toBe("Ada is 32")
   })
 
+  it.each([{ "a.b": "column" }, { "a.b": "column", a: { b: "nested" } }])(
+    "prefers the literal column for get and pluck on %j",
+    async row => {
+      const output = await processString(
+        '{{get "a.b" row}}|{{pluck rows "a.b"}}',
+        { row, rows: [row] }
+      )
+      expect(output).toBe("column|column")
+    }
+  )
+
+  it("keeps nested precedence for getObject and pick", () => {
+    const row = { "a.b": "column", a: { b: "nested" } }
+    const helpers = getJsHelperList()
+    expect(helpers.getObject("a.b", row)).toEqual({ b: "nested" })
+    expect(helpers.pick("a.b", row)).toEqual({ b: "nested" })
+  })
+
+  it("preserves scalar entries when plucking from a mixed collection", () => {
+    const values = [{ name: "Ada" }, false, 0, "text", null, {}]
+    expect(getJsHelperList().pluck(values, "name")).toEqual([
+      "Ada",
+      false,
+      0,
+      "text",
+      null,
+    ])
+  })
+
+  it("projects the length of a string column", () => {
+    expect(getJsHelperList().getObject("name.length", { name: "Ada" })).toEqual(
+      { length: 3 }
+    )
+  })
+
+  it("finds a dotted column nested inside a row", () => {
+    const context = { row: { "a.b": { c: "column" } } }
+    expect(getJsHelperList().get("row.a.b.c", context)).toBe("column")
+  })
+
+  it("reads an escaped dot in a column name", () => {
+    const row = { a: { b: "nested" }, "a.b": "column" }
+    expect(getJsHelperList().get("a\\.b", row)).toBe("column")
+  })
+
+  it("accepts an array of path segments in get and pluck", () => {
+    const row = { "a.b": "column", a: [{ name: "nested" }] }
+    const path = ["a", 0, "name"]
+    const helpers = getJsHelperList()
+    expect(helpers.get(path, row)).toBe("nested")
+    expect(helpers.pluck([row], path)).toEqual(["nested"])
+  })
+
+  it.each([false, 0, "", null, undefined])(
+    "omits %j from getObject and takes the inverse pick branch",
+    async value => {
+      const output = await processString(
+        '{{getObject "enabled" row}}|{{#pick "enabled" row}}picked{{else}}missing{{/pick}}',
+        { row: { enabled: value } }
+      )
+      expect(output).toBe("{}|missing")
+    }
+  )
+
   it.each([
     ['{{get "constructor.constructor" this}}', ""],
     ['{{first (pluck (arrayify this) "constructor.constructor")}}', ""],
@@ -96,6 +160,24 @@ describe("template property helpers", () => {
 
   it("reads a numeric JS getObject path", () => {
     expect(getJsHelperList().getObject(0, { 0: "Ada" })).toEqual(["Ada"])
+  })
+
+  it("preserves the array result for a signed numeric column name", () => {
+    expect(getJsHelperList().getObject("-1", { "-1": "Ada" })).toEqual(["Ada"])
+  })
+
+  it("picks named fields alongside a numeric field", () => {
+    const row = { 0: "first", name: "Ada" }
+    expect(getJsHelperList().pick(["0", "name"], row)).toEqual({ name: "Ada" })
+  })
+
+  it("skips a dotted column defined by a getter", () => {
+    const read = jest.fn(() => "column")
+    const row = Object.defineProperty({ a: { b: "nested" } }, "a.b", {
+      get: read,
+    })
+    expect(getJsHelperList().get("a.b", row)).toBeUndefined()
+    expect(read).not.toHaveBeenCalled()
   })
 
   it("ignores inherited and function properties in JS helpers", () => {

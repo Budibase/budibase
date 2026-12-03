@@ -1,8 +1,8 @@
-import { pluckSafeProperty } from "./safeProperty"
+import { type PropertyPath, pluckSafeProperty } from "./safeProperty"
 
 interface PluckLookup {
   values: object
-  path: string
+  path: PropertyPath
 }
 
 export const pluckCollection = ({ values, path }: PluckLookup) => {

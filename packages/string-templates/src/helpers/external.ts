@@ -8,6 +8,7 @@ import {
 } from "./constants"
 import Handlebars from "handlebars"
 import {
+  type PropertyPath,
   getSafeObject,
   getSafeProperty,
   pickSafeProperties,
@@ -50,7 +51,11 @@ export function registerAll(handlebars: typeof Handlebars) {
   }
   handlebars.registerHelper(
     "get",
-    (path: string, context: object, options: Handlebars.HelperOptions) => {
+    (
+      path: PropertyPath,
+      context: object,
+      options: Handlebars.HelperOptions
+    ) => {
       const value = getSafeProperty({ context, path })
       if (options?.fn) {
         return value ? options.fn(value) : options.inverse(context)
@@ -61,7 +66,7 @@ export function registerAll(handlebars: typeof Handlebars) {
   handlebars.registerHelper("getObject", (path: string, context: object) =>
     getSafeObject({ context, path })
   )
-  handlebars.registerHelper("pluck", (values: object, path: string) =>
+  handlebars.registerHelper("pluck", (values: object, path: PropertyPath) =>
     pluckCollection({ values, path })
   )
   handlebars.registerHelper(

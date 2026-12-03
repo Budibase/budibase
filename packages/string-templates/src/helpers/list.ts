@@ -1,5 +1,6 @@
 import { date, difference, duration, durationFromNow } from "./date"
 import {
+  type PropertyPath,
   getSafeObject,
   getSafeProperty,
   pickSafeProperties,
@@ -70,10 +71,12 @@ export function getJsHelperList() {
   helpers = {
     ...helpers,
     ...addedHelpers,
-    get: (path: string, context: object) => getSafeProperty({ context, path }),
+    get: (path: PropertyPath, context: object) =>
+      getSafeProperty({ context, path }),
     getObject: (path: string, context: object) =>
       getSafeObject({ context, path }),
-    pluck: (values: object, path: string) => pluckCollection({ values, path }),
+    pluck: (values: object, path: PropertyPath) =>
+      pluckCollection({ values, path }),
     pick: (properties: string | string[], context: object) =>
       pickSafeProperties({ context, properties }),
   }
