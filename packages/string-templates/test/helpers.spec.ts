@@ -1,4 +1,9 @@
-import { processString, processObject, isValid } from "../src/index"
+import {
+  getJsHelperList,
+  processString,
+  processObject,
+  isValid,
+} from "../src/index"
 import tableJson from "./examples/table.json"
 import dayjs from "dayjs"
 import { UUID_REGEX } from "./constants"
@@ -319,6 +324,15 @@ describe("Test the object/array helper", () => {
       context
     )
     expect(output).toBe(50)
+  })
+
+  it("returns an empty string for an object collection in Handlebars and JS", async () => {
+    const items = { first: { price: 20 }, second: { price: 30 } }
+    const output = await processString("before{{pluck items 'price'}}after", {
+      items,
+    })
+    expect(output).toBe("beforeafter")
+    expect(getJsHelperList().pluck(items, "price")).toBe("")
   })
 
   it("should allow use of the length helper", async () => {

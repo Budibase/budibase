@@ -25,7 +25,11 @@ export function createPluginsStore() {
     })
   }
 
-  async function createPlugin(source: string, url: string, auth = null) {
+  async function createPlugin(
+    source: string,
+    url: string,
+    auth: string | Record<string, unknown> | null = null
+  ) {
     let pluginData: any = {
       source,
       url,
