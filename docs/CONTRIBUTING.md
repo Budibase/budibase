@@ -21,6 +21,7 @@ If you do plan to raise a pull request, please take a look at the guide below.
 - [Contributor Licence Agreement](#contributor-license-agreement-cla)
 - [Glossary of Terms](#glossary-of-terms)
 - [Contributing to Budibase](#contributing-to-budibase)
+- [Dependency versions](#dependency-versions)
 
 ## External PR Ticket Check
 
@@ -137,6 +138,21 @@ A Budibase agent is an AI assistant configured in a workspace. Agents define goa
 - If the project diverges from your branch, please rebase instead of merging. This makes the commit graph easier to read.
 
 - Once your work is completed, please raise a PR against the `master` branch with some information about what has changed and why.
+
+### Dependency versions
+
+- **Use caret ranges by default** for direct external dependencies in `dependencies`, `devDependencies`, and `optionalDependencies`. A range such as `^1.2.3` declares the minimum version and allows compatible updates. Use the first fixed version as the minimum when addressing a security issue.
+- **Use exact versions for documented compatibility constraints.** Record the reason when adding a pin. Keep versioned tarball references and exact targets for npm aliases that select a specific fork or legacy release.
+- **Keep internal workspace dependencies at `*`.** For peer dependencies, declare the range supported by the consuming application.
+- **Commit changes to tracked lockfiles alongside their manifests.** CI uses `yarn install --frozen-lockfile` for the monorepo. Preserve resolved versions when changing range notation and review version changes separately.
+
+#### Why some dependencies are pinned
+
+- **`svelte`** stays at the same exact version in the root and server manifests. The CLI copies the root version into plugin manifests so independently installed plugins compile against the same Svelte version the builder uses. The server uses Svelte for rendering.
+- **`@types/node`** matches the root Yarn resolution for Node 22 types.
+- **`sanitize-html`** stays at `2.17.5` in shared-core because `2.18.1` pulls in an ESM-only parser that the Node 22 Jest setup cannot load.
+- **`@spectrum-css/vars`, `chalk`, `dotenv`, `jsonwebtoken`, `nock`, and `timekeeper`** keep their existing exact versions where the corresponding caret ranges already resolve to different versions in `yarn.lock`. Switching those declarations to carets is a dependency upgrade and should be reviewed separately.
+- **`google-spreadsheet`, `svelte-legacy`, and `xlsx`** use versioned references to select the Budibase fork, the Svelte 4 runtime for legacy components, and the SheetJS CDN release, respectively.
 
 ### Getting Started For Contributors
 

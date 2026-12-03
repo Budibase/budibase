@@ -26,18 +26,18 @@
     "@budibase/handlebars-helpers": "^0.13.2",
     "@budibase/vm-browserify": "^1.1.4",
     "dayjs": "^1.10.8",
-    "handlebars": "4.7.10"
+    "handlebars": "^4.7.10"
   },
   "devDependencies": {
     "@rollup/plugin-commonjs": "^17.1.0",
     "@rollup/plugin-inject": "^5.0.5",
     "@rollup/plugin-json": "^4.1.0",
     "@rollup/plugin-node-resolve": "^15.2.3",
-    "@rollup/plugin-typescript": "8.3.0",
+    "@rollup/plugin-typescript": "^8.3.0",
     "@types/doctrine": "^0.0.9",
     "doctrine": "^3.0.0",
     "marked": "^4.0.10",
-    "rollup": "4.59.0",
+    "rollup": "^4.59.0",
     "rollup-plugin-polyfill-node": "^0.13.0",
     "@rollup/plugin-terser": "^1.0.0"
   }
