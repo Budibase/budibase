@@ -50,23 +50,24 @@ export async function exportRows(
 
   let result: Row[] = []
   if (rowIds) {
-    let response = (
-      await db.allDocs<Row>({
-        include_docs: true,
-        keys: rowIds.map((row: string) => {
-          const ids = breakRowIdField(row)
-          if (ids.length > 1) {
-            throw new HTTPError(
-              "Export data does not support composite keys.",
-              400
-            )
-          }
-          return ids[0]
-        }),
-      })
-    ).rows.map(row => row.doc!)
+    const response = await db.allDocs<Row>({
+      include_docs: true,
+      keys: rowIds.map((row: string) => {
+        const ids = breakRowIdField(row)
+        if (ids.length > 1) {
+          throw new HTTPError(
+            "Export data does not support composite keys.",
+            400
+          )
+        }
+        return ids[0]
+      }),
+    })
+    const matchingRows = response.rows
+      .map(row => row.doc)
+      .filter((row): row is Row => row?.tableId === tableId)
 
-    result = await outputProcessing(table, response)
+    result = await outputProcessing(table, matchingRows)
   } else {
     let searchResponse = await sdk.rows.search({
       tableId,
@@ -108,7 +109,7 @@ export async function exportRows(
     return {
       fileName: "export.csv",
       content: csv(
-        headers ?? Object.keys(rows[0]),
+        headers ?? Object.keys(rows[0] ?? {}),
         exportRows,
         delimiter,
         customHeaders
