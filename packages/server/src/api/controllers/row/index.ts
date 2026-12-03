@@ -46,6 +46,7 @@ import { addRev } from "../public/utils"
 import * as exporters from "../view/exporters"
 import { Format } from "../view/exporters"
 import * as external from "./external"
+import { afterExternalCommit } from "../../../integrations/base/query"
 import * as internal from "./internal"
 import * as utils from "./utils"
 
@@ -84,17 +85,19 @@ async function _patch(
       ctx.throw(404, "Row not found")
     }
 
-    ctx.eventEmitter?.emitRow({
-      eventName: EventType.ROW_UPDATE,
-      appId,
-      row,
-      table,
-      oldRow,
-      user: sdk.users.getUserContextBindings(ctx.user),
-    })
     ctx.message = `${table.name} updated successfully.`
     ctx.body = row
-    gridSocket?.emitRowUpdate(ctx, row)
+    afterExternalCommit(() => {
+      ctx.eventEmitter?.emitRow({
+        eventName: EventType.ROW_UPDATE,
+        appId,
+        row,
+        table,
+        oldRow,
+        user: sdk.users.getUserContextBindings(ctx.user),
+      })
+      gridSocket?.emitRowUpdate(ctx, row)
+    })
   } catch (err: any) {
     events.action.crudFailed({
       type: "update",
@@ -166,17 +169,18 @@ async function _save(
   }
   const { row, table, squashed } = saveResult
 
-  ctx.eventEmitter?.emitRow({
-    eventName: EventType.ROW_SAVE,
-    appId,
-    row,
-    table,
-    user: sdk.users.getUserContextBindings(ctx.user),
-  })
   ctx.message = `${table.name} saved successfully`
-  // prefer squashed for response
   ctx.body = row || squashed
-  gridSocket?.emitRowUpdate(ctx, row || squashed)
+  afterExternalCommit(() => {
+    ctx.eventEmitter?.emitRow({
+      eventName: EventType.ROW_SAVE,
+      appId,
+      row,
+      table,
+      user: sdk.users.getUserContextBindings(ctx.user),
+    })
+    gridSocket?.emitRowUpdate(ctx, row || squashed)
+  })
 }
 
 export const save = async (
