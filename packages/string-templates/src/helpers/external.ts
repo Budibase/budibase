@@ -56,6 +56,9 @@ export function registerAll(handlebars: typeof Handlebars) {
       context: object,
       options: Handlebars.HelperOptions
     ) => {
+      if (!options) {
+        return undefined
+      }
       const value = getSafeProperty({ context, path })
       if (options?.fn) {
         return value ? options.fn(value) : options.inverse(context)
@@ -63,8 +66,10 @@ export function registerAll(handlebars: typeof Handlebars) {
       return value
     }
   )
-  handlebars.registerHelper("getObject", (path: string, context: object) =>
-    getSafeObject({ context, path })
+  handlebars.registerHelper(
+    "getObject",
+    (path: string, context: object, options: Handlebars.HelperOptions) =>
+      options ? getSafeObject({ context, path }) : {}
   )
   handlebars.registerHelper("pluck", (values: object, path: PropertyPath) =>
     pluckCollection({ values, path })
@@ -76,6 +81,9 @@ export function registerAll(handlebars: typeof Handlebars) {
       context: object,
       options: Handlebars.HelperOptions
     ) => {
+      if (!options) {
+        return {}
+      }
       const result = pickSafeProperties({ context, properties })
       if (options?.fn) {
         return Object.keys(result).length

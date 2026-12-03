@@ -8,8 +8,8 @@ describe("template property helpers", () => {
     }
   )
 
-  it("returns an empty array when the JS pluck collection is empty", () => {
-    expect(getJsHelperList().pluck({}, "name")).toEqual([])
+  it("returns an empty array when the JS pluck collection is an empty array", () => {
+    expect(getJsHelperList().pluck([], "name")).toEqual([])
   })
 
   it("reads own nested values", async () => {
@@ -151,15 +151,88 @@ describe("template property helpers", () => {
     }
   )
 
-  it.each([undefined, null, true, {}])(
-    "returns an empty object for an invalid JS getObject path %s",
+  it.each([0, "", null, undefined, false])(
+    "returns the row for a falsy getObject selector %p",
+    async path => {
+      const row = { "0": "first", name: "Ada" }
+      expect(getJsHelperList().getObject(path, row)).toEqual(row)
+      expect(await processString("{{getObject path row}}", { path, row })).toBe(
+        JSON.stringify(row)
+      )
+    }
+  )
+
+  it("uses string zero as a column selector", () => {
+    expect(getJsHelperList().getObject("0", { 0: "Ada" })).toEqual(["Ada"])
+  })
+
+  it.each([true, {}])(
+    "returns an empty object for an invalid getObject selector %p",
     path => {
       expect(getJsHelperList().getObject(path, { name: "Ada" })).toEqual({})
     }
   )
 
-  it("reads a numeric JS getObject path", () => {
-    expect(getJsHelperList().getObject(0, { 0: "Ada" })).toEqual(["Ada"])
+  it("copies only own data fields when selecting the row or merging a hash", () => {
+    const read = jest.fn()
+    const row = Object.defineProperty(
+      { name: "Ada", callback: read },
+      "computed",
+      {
+        enumerable: true,
+        get: read,
+      }
+    )
+    const helpers = getJsHelperList()
+    expect(helpers.getObject(undefined, row)).toEqual({ name: "Ada" })
+    expect(helpers.pick("hash", { hash: row })).toEqual({ name: "Ada" })
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it("handles a missing Handlebars context when selecting a whole row", async () => {
+    expect(
+      await processString(
+        "{{get absent}}|{{getObject absent}}|{{pick fields}}",
+        { fields: [0] }
+      )
+    ).toBe("|{}|{}")
+  })
+
+  it("returns row data for a missing get selector", () => {
+    const row = { name: "Ada" }
+    expect(getJsHelperList().get(undefined, row)).toEqual(row)
+  })
+
+  it.each(["Amount [USD]", "Amount [USD", "Amount USD]"])(
+    "reads the literal column %s inside a nested row",
+    async column => {
+      const row = { [column]: 42, "Amount ": { USD: 7 } }
+      const path = "row." + column
+      const output = await processString(
+        "{{get path data}}|{{pluck records path}}",
+        {
+          path,
+          data: { row },
+          records: [{ row }],
+        }
+      )
+      expect(output).toBe("42|42")
+    }
+  )
+
+  it("merges the fields of an object named hash in pick", async () => {
+    const row = { name: "Ada", hash: { label: "ok" } }
+    const fields = ["name", "hash"]
+    expect(getJsHelperList().pick(fields, row)).toEqual({
+      name: "Ada",
+      label: "ok",
+    })
+    expect(
+      await processString("{{#pick fields row}}{{label}}{{/pick}}", {
+        fields,
+        row,
+      })
+    ).toBe("ok")
   })
 
   it("preserves the array result for a signed numeric column name", () => {

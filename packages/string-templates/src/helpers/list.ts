@@ -87,3 +87,9 @@ export function getJsHelperList() {
   Object.freeze(helpers)
   return helpers
 }
+
+// The server VM has historically exposed map to JavaScript bindings.
+export const getIsolatedVmHelpers = () => ({
+  ...getJsHelperList(),
+  map: array.map,
+})

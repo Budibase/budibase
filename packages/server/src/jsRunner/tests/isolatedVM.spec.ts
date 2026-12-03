@@ -11,6 +11,17 @@ function runJSWithIsolatedVM(script: string, context: Record<string, any>) {
 }
 
 describe("Test isolated vm directly", () => {
+  it("maps values with a callback in server JavaScript", () => {
+    const runner = new IsolatedVM().withHelpers()
+    try {
+      expect(runner.execute("helpers.map([1, 2], value => value * 2)")).toEqual(
+        [2, 4]
+      )
+    } finally {
+      runner.close()
+    }
+  })
+
   it("uses the bundled property helpers for column lookups", () => {
     const runner = new IsolatedVM().withHelpers()
     try {
