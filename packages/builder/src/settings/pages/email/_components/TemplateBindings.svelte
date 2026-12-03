@@ -2,15 +2,18 @@
   import { Body, Detail } from "@budibase/bbui"
   import { type GlobalTemplateBinding } from "@budibase/types"
 
-  export let bindings: GlobalTemplateBinding[] | undefined
-  export let onBindingClick = (_: GlobalTemplateBinding) => {}
+  interface Props {
+    bindings: GlobalTemplateBinding[] | undefined
+    onBindingClick?: (binding: GlobalTemplateBinding) => void
+  }
+
+  let { bindings, onBindingClick = () => {} }: Props = $props()
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 <div class="bindings">
   {#each bindings || [] as binding}
-    <div class="binding" on:click={() => onBindingClick(binding)}>
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <div class="binding" onclick={() => onBindingClick(binding)}>
       <Detail size="M">{binding.name}</Detail>
       <Body size="XS">{binding.description}</Body>
     </div>
