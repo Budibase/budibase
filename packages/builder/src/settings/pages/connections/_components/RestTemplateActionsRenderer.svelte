@@ -15,18 +15,24 @@
   import { workspaceConnections } from "@/stores/builder/workspaceConnection"
   import ImportRestTemplateModal from "./ImportRestTemplateModal.svelte"
 
-  export let row: RestTemplate
+  interface Props {
+    row: RestTemplate
+  }
 
-  let updateModal: Modal
-  let modalKey = 0
+  let { row }: Props = $props()
 
-  $: isInUse = $workspaceConnections.list.some(
-    connection => connection.templateId === row.id
+  let updateModal = $state<Modal>()
+  let modalKey = $state(0)
+
+  let isInUse = $derived(
+    $workspaceConnections.list.some(
+      connection => connection.templateId === row.id
+    )
   )
 
   const updateSpec = () => {
     modalKey += 1
-    updateModal.show()
+    updateModal?.show()
   }
 
   const deleteSpec = async () => {
@@ -69,8 +75,8 @@
   {#key modalKey}
     <ImportRestTemplateModal
       template={row}
-      onCancel={() => updateModal.hide()}
-      onUploaded={() => updateModal.hide()}
+      onCancel={() => updateModal?.hide()}
+      onUploaded={() => updateModal?.hide()}
     />
   {/key}
 </Modal>
