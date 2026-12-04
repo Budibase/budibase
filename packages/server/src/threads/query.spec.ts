@@ -213,7 +213,7 @@ describe("QueryRunner - template datasource URL resolution", () => {
             ...fields,
             path: fields.path.replace(
               "{{ value }}",
-              Reflect.get(inputs, "value") ?? ""
+              Reflect.get(inputs ?? {}, "value") ?? ""
             ),
           }
         }
