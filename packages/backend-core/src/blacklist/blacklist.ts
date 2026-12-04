@@ -2,6 +2,11 @@ import dns from "dns"
 import net from "net"
 import { promisify } from "util"
 import { Address6 } from "ip-address"
+import {
+  getTenantId,
+  isMultiTenant,
+  isTenantIdSet,
+} from "../context/mainContext"
 import env from "../environment"
 
 const DEFAULT_BLACKLIST = [
@@ -27,6 +32,34 @@ const nat64Prefix = new Address6("64:ff9b::/96")
 function shouldApplyDefaultBlacklist() {
   // Self-hosted BLACKLIST_IPS explicitly replaces the defaults; an empty value disables them.
   return !(env.SELF_HOSTED && env.BLACKLIST_IPS !== undefined)
+}
+
+function normalizeIp(ip: string) {
+  if (!net.isIPv6(ip)) {
+    return ip
+  }
+  const address = new Address6(ip)
+  return address.correctForm() + address.zone
+}
+
+function getTenantAllowlist(): Set<string> | undefined {
+  const allowlist = env.BLACKLIST_IPS_TENANT_ALLOWLIST
+  if (env.SELF_HOSTED || !allowlist || !isMultiTenant() || !isTenantIdSet()) {
+    return
+  }
+
+  // Entries are tenant:ip[,ip], separated by semicolons.
+  const prefix = `${getTenantId()}:`
+  return new Set(
+    allowlist
+      .split(";")
+      .map(entry => entry.trim())
+      .filter(entry => entry.startsWith(prefix))
+      .flatMap(entry => entry.slice(prefix.length).split(","))
+      .map(ip => ip.trim())
+      .filter(ip => net.isIP(ip))
+      .map(normalizeIp)
+  )
 }
 
 function getIpVersion(address: string): "ipv4" | "ipv6" {
@@ -166,6 +199,7 @@ export async function isBlacklisted(address: string): Promise<boolean> {
     await refreshBlacklist()
   }
 
+  const allowlist = getTenantAllowlist()
   let ips: string[]
   try {
     ips = await resolveAddress(address)
@@ -177,6 +211,10 @@ export async function isBlacklisted(address: string): Promise<boolean> {
     return shouldApplyDefaultBlacklist()
   }
   return ips.some(ip => {
+    if (allowlist?.has(normalizeIp(ip))) {
+      return false
+    }
+
     const embeddedIPv4 = extractEmbeddedIPv4(ip)
     if (embeddedIPv4 && blackList!.check(embeddedIPv4, "ipv4")) {
       return true
