@@ -1110,6 +1110,8 @@
               url={customUrl}
               {baseUrlOptions}
               activeWarningMessage={protocolMissingWarningMessage}
+              bindings={mergedBindings}
+              drawerZIndex={panelZIndex + 1}
               on:verbChange={e => {
                 if (editableQuery) {
                   editableQuery.queryVerb = e.detail

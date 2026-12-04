@@ -1732,6 +1732,28 @@ describe("API Endpoint Viewer", () => {
       })
     })
 
+    it("opens a bindings drawer from the endpoint input", async () => {
+      const { container, baseElement } = setupDOM({ datasourceId: REST_DS_ID })
+      const bindingsButton = await waitFor(() => {
+        const button = container.querySelector(
+          'button[aria-label="Open bindings"]'
+        )
+        expect(button).not.toBeNull()
+        return button as HTMLButtonElement
+      })
+
+      await fireEvent.click(bindingsButton)
+
+      await waitFor(() => {
+        expect(baseElement.textContent).toContain("Bindings")
+        expect(
+          Array.from(baseElement.querySelectorAll("button")).some(
+            button => button.textContent?.trim() === "JavaScript"
+          )
+        ).toBe(true)
+      })
+    })
+
     it("CustomEndpointInput is disabled when no datasource is selected", async () => {
       const { container } = setupDOM()
       await waitFor(() => {
@@ -1740,6 +1762,9 @@ describe("API Endpoint Viewer", () => {
             .querySelector(".input-wrap")
             ?.classList.contains("is-disabled")
         ).toBe(true)
+        expect(
+          container.querySelector('button[aria-label="Open bindings"]')
+        ).toBeDisabled()
       })
     })
 
@@ -2350,6 +2375,49 @@ describe("API Endpoint Viewer", () => {
           | undefined
         // The path stored should not include the query string
         expect(saved?.fields?.path).toBe("https://api.example.com/items")
+      })
+    })
+
+    it("includes JavaScript query params when sending a request", async () => {
+      queries.store.update(s => ({ ...s, list: [SAVED_QUERY] }))
+      vi.spyOn(queryModule, "runQuery").mockResolvedValue({
+        response: {
+          rows: [],
+          schema: {},
+          nestedSchemaFields: {},
+          info: {},
+          extra: {},
+        },
+        schema: {},
+        nestedSchemaFields: {},
+      })
+      const { container } = setupDOM({ queryId: QUERY_ID })
+      const urlInput = await waitFor(() => {
+        const input = container.querySelector(".url-input") as HTMLInputElement
+        expect(input).not.toBeNull()
+        return input
+      })
+
+      await fireEvent.input(urlInput, {
+        target: {
+          value:
+            'https://api.example.com/users?abc={{ js "cmV0dXJuIDEyMw==" }}',
+        },
+      })
+      await fireEvent.blur(urlInput)
+
+      const sendButton = await waitFor(() => {
+        const button = getSendButton(container)
+        expect(button?.classList.contains("is-disabled")).toBe(false)
+        return button!
+      })
+      await fireEvent.click(sendButton)
+
+      await waitFor(() => {
+        const query = vi.mocked(queryModule.runQuery).mock.calls[0]?.[0]
+        expect(query?.fields.queryString).toBe(
+          'abc={{ js "cmV0dXJuIDEyMw==" }}'
+        )
       })
     })
   })
