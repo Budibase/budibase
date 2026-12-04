@@ -38,13 +38,15 @@ import { isSQL } from "../integrations/utils"
 
 const createEnvironmentValueMasker = (envVars: Record<string, string>) => {
   const maskString = (value: string) =>
-    Object.entries(envVars).reduce(
-      (maskedValue, [name, envValue]) =>
-        envValue
-          ? maskedValue.replaceAll(envValue, `{{ env.${name} }}`)
-          : maskedValue,
-      value
-    )
+    Object.entries(envVars)
+      .sort(([, left], [, right]) => right.length - left.length)
+      .reduce(
+        (maskedValue, [name, envValue]) =>
+          envValue
+            ? maskedValue.replaceAll(envValue, `{{ env.${name} }}`)
+            : maskedValue,
+        value
+      )
 
   const mask = (value: unknown): unknown => {
     if (typeof value === "string") {
