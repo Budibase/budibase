@@ -40,6 +40,7 @@
     type RestRequestPreview,
     type UIInternalDatasource,
     type EnrichedBinding,
+    type AppContext,
   } from "@budibase/types"
   import {
     customQueryIconColor,
@@ -142,7 +143,7 @@
   let dataSourceStaticBindings: EnrichedBinding[] = []
   let restBindings: EnrichedBinding[] = []
   let mergedBindings: EnrichedBinding[] = []
-  let bindingPreviewContext: Record<string, any> = {}
+  let bindingPreviewContext: AppContext = {}
   let baseUrlOptions: { label: string; url: string }[] = []
   let lastQuerySourceKey: string | undefined
   let openConnectionMenuTimer: ReturnType<typeof setTimeout> | undefined
@@ -1111,6 +1112,7 @@
               {baseUrlOptions}
               activeWarningMessage={protocolMissingWarningMessage}
               bindings={mergedBindings}
+              context={bindingPreviewContext}
               drawerZIndex={panelZIndex + 1}
               on:verbChange={e => {
                 if (editableQuery) {

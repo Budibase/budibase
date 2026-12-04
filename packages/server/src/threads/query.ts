@@ -213,12 +213,13 @@ class QueryRunner {
         query.rawPath = rawPath
       }
       if (this.includeRequest && previewSource) {
-        preview = await this.buildPreview(previewSource, parameters).catch(
-          err => {
-            console.warn("Failed to build request preview", err)
-            return undefined
-          }
-        )
+        preview = await this.buildPreview(
+          previewSource,
+          enrichedParameters
+        ).catch(err => {
+          console.warn("Failed to build request preview", err)
+          return undefined
+        })
       }
     }
     // Add pagination values for REST queries
@@ -325,11 +326,14 @@ class QueryRunner {
     })
     // enrich parameters with dynamic queries defaults
     const defaultParams = query.parameters || []
-    const parameterBindings: string[] = []
+    const parameterBindings = new Set(this.parameterBindings)
     for (let param of defaultParams) {
-      if (!currentParameters[param.name]) {
+      if (
+        currentParameters[param.name] == null ||
+        currentParameters[param.name] === ""
+      ) {
         currentParameters[param.name] = param.default
-        parameterBindings.push(param.name)
+        parameterBindings.add(param.name)
       }
     }
     return new QueryRunner(
@@ -341,7 +345,7 @@ class QueryRunner {
         nullDefaultSupport: query.nullDefaultSupport,
         ctx: this.ctx,
         parameters: currentParameters,
-        parameterBindings,
+        parameterBindings: [...parameterBindings],
         datasource,
         queryId,
       },
@@ -433,15 +437,14 @@ class QueryRunner {
 
   async buildPreview(
     fields: RestQueryFields,
-    parameters: Record<string, unknown>
+    enrichedParameters: Record<string, unknown>
   ): Promise<{ fields: RestQueryFields; config?: RestPreviewConfig }> {
     const envVars = context.getEnvironmentVariables() || {}
     const maskedEnv = Object.fromEntries(
       Object.keys(envVars).map(name => [name, `{{ env.${name} }}`])
     )
     return context.doInEnvironmentContext(maskedEnv, async () => {
-      const previewParameters = await this.enrichParameters(parameters)
-      const previewContext = { ...previewParameters, ...this.ctx }
+      const previewContext = { ...enrichedParameters, ...this.ctx }
       const config = this.previewConfig
         ? (processObjectSync(
             cloneDeep(this.previewConfig),

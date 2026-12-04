@@ -1754,6 +1754,32 @@ describe("API Endpoint Viewer", () => {
       })
     })
 
+    it("provides preview context to the endpoint binding drawer", async () => {
+      await setupDatasources({
+        ...REST_DS,
+        config: {
+          ...REST_DS.config,
+          staticVariables: { resource: "users" },
+        },
+      })
+      const { container, baseElement } = setupDOM({ datasourceId: REST_DS_ID })
+      const bindingsButton = await waitFor(() => {
+        const button = container.querySelector(
+          'button[aria-label="Open bindings"]'
+        )
+        expect(button).not.toBeNull()
+        return button as HTMLButtonElement
+      })
+
+      await fireEvent.click(bindingsButton)
+
+      await waitFor(() => {
+        expect(
+          baseElement.querySelector('.side-tabs [aria-label="play"]')
+        ).not.toBeNull()
+      })
+    })
+
     it("CustomEndpointInput is disabled when no datasource is selected", async () => {
       const { container } = setupDOM()
       await waitFor(() => {

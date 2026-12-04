@@ -13,7 +13,7 @@
   import { customQueryIconColor, QUERY_VERB_MAP } from "@/helpers/data/utils"
   import { applyBaseUrl } from "@budibase/shared-core"
   import ClientBindingPanel from "@/components/common/bindings/ClientBindingPanel.svelte"
-  import type { EnrichedBinding } from "@budibase/types"
+  import type { AppContext, EnrichedBinding } from "@budibase/types"
 
   export let verb: string = "read"
   export let url: string = ""
@@ -21,6 +21,7 @@
   export let disabled: boolean = false
   export let activeWarningMessage: string | undefined = undefined
   export let bindings: EnrichedBinding[] = []
+  export let context: AppContext = {}
   export let drawerZIndex: number | undefined = undefined
 
   const verbOptions = Object.entries(QUERY_VERB_MAP).map(([value, label]) => ({
@@ -177,6 +178,7 @@
       <ClientBindingPanel
         value={bindingUrl}
         {bindings}
+        {context}
         allowJS
         on:change={event => (bindingUrl = event.detail)}
       />

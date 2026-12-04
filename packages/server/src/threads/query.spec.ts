@@ -11,6 +11,7 @@ jest.mock("@budibase/backend-core", () => {
       doInWorkspaceContext: jest.fn((_appId: any, fn: any) => fn()),
       doInEnvironmentContext: jest.fn((_vars: any, fn: any) => fn()),
       getEnvironmentVariables: jest.fn(() => null),
+      getWorkspaceDB: jest.fn(),
     },
   }
 })
@@ -36,6 +37,8 @@ jest.mock("./utils", () => {
       ...actual.default,
       threadSetup: jest.fn(),
       formatResponse: jest.fn((r: any) => r),
+      getCachedVariable: jest.fn().mockResolvedValue(null),
+      storeDynamicVariable: jest.fn(),
     },
   }
 })
@@ -122,6 +125,9 @@ const runEventForPreview = (
 describe("QueryRunner - template datasource URL resolution", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    jest
+      .mocked(sdk.queries.enrichContext)
+      .mockImplementation(fields => Promise.resolve(fields))
   })
 
   it("allows JavaScript for saved defaults but not supplied parameters", async () => {
@@ -189,6 +195,179 @@ describe("QueryRunner - template datasource URL resolution", () => {
     )
 
     expect(path).toBe("https://example.com/123/")
+  })
+
+  it("reuses enriched parameters when building the request preview", async () => {
+    let parameterEvaluations = 0
+    let requestPath: string | undefined
+    let previewPath: string | undefined
+    jest
+      .mocked(sdk.queries.enrichContext)
+      .mockImplementation(async (fields, inputs, options) => {
+        if (options?.allowJS && Object.hasOwn(fields, "value")) {
+          parameterEvaluations += 1
+          return { value: `value-${parameterEvaluations}` }
+        }
+        if (typeof fields.path === "string") {
+          return {
+            ...fields,
+            path: fields.path.replace(
+              "{{ value }}",
+              Reflect.get(inputs, "value") ?? ""
+            ),
+          }
+        }
+        return fields
+      })
+    ;(getIntegration as jest.Mock).mockResolvedValue(async () => ({
+      read: jest.fn(
+        async (
+          query: { path?: string },
+          options: { previewFields?: { path?: string } }
+        ) => {
+          requestPath = query.path
+          previewPath = options?.previewFields?.path
+          return []
+        }
+      ),
+    }))
+
+    await new Promise<void>((resolve, reject) => {
+      execute(
+        buildEvent({
+          includeRequest: true,
+          fields: {
+            path: "https://example.com/{{ value }}",
+            queryString: "",
+            headers: {},
+            bodyType: BodyType.NONE,
+          },
+          parameters: { value: '{{ js "cmV0dXJuIDEyMw==" }}' },
+          parameterBindings: ["value"],
+        }),
+        err => (err ? reject(err) : resolve())
+      )
+    })
+
+    expect(parameterEvaluations).toBe(1)
+    expect(requestPath).toBe("https://example.com/value-1")
+    expect(previewPath).toBe(requestPath)
+  })
+
+  it("preserves saved parameter defaults in nested REST queries", async () => {
+    const savedDefault = '{{ js "cmV0dXJuIDEyMw==" }}'
+    ;(context.getWorkspaceDB as jest.Mock).mockReturnValue({
+      get: jest.fn().mockResolvedValue({
+        datasourceId: "ds_child",
+        queryVerb: "read",
+        fields: {
+          path: "https://example.com/{{ shared }}",
+          queryString: "",
+          headers: {},
+          bodyType: BodyType.NONE,
+        },
+        parameters: [{ name: "shared", default: "child default" }],
+        transformer: null,
+        schema: {},
+        nullDefaultSupport: false,
+      }),
+    })
+    jest.mocked(sdk.datasources.get).mockResolvedValue(buildEvent().datasource)
+
+    await runEvent(
+      buildEvent({
+        datasource: {
+          ...buildEvent().datasource,
+          config: {
+            url: "https://example.com",
+            dynamicVariables: [
+              {
+                queryId: "query_child",
+                name: "nested",
+                value: "nested",
+              },
+            ],
+          },
+        },
+        fields: {
+          path: "https://example.com/{{ nested }}",
+          queryString: "",
+          headers: {},
+          bodyType: BodyType.NONE,
+        },
+        parameters: { shared: savedDefault },
+        parameterBindings: ["shared"],
+      })
+    )
+
+    const trustedParameterCalls = jest
+      .mocked(sdk.queries.enrichContext)
+      .mock.calls.filter(
+        ([parameters, , options]) =>
+          parameters.shared === savedDefault && options?.allowJS
+      )
+    expect(trustedParameterCalls).toHaveLength(2)
+  })
+
+  it("preserves supplied falsy parameters in nested REST queries", async () => {
+    ;(context.getWorkspaceDB as jest.Mock).mockReturnValue({
+      get: jest.fn().mockResolvedValue({
+        datasourceId: "ds_child",
+        queryVerb: "read",
+        fields: {
+          path: "https://example.com/{{ shared }}",
+          queryString: "",
+          headers: {},
+          bodyType: BodyType.NONE,
+        },
+        parameters: [
+          {
+            name: "shared",
+            default: '{{ js "cmV0dXJuIDEyMw==" }}',
+          },
+        ],
+        transformer: null,
+        schema: {},
+        nullDefaultSupport: false,
+      }),
+    })
+    jest.mocked(sdk.datasources.get).mockResolvedValue(buildEvent().datasource)
+
+    await runEvent(
+      buildEvent({
+        datasource: {
+          ...buildEvent().datasource,
+          config: {
+            url: "https://example.com",
+            dynamicVariables: [
+              {
+                queryId: "query_child",
+                name: "nested",
+                value: "nested",
+              },
+            ],
+          },
+        },
+        fields: {
+          path: "https://example.com/{{ nested }}",
+          queryString: "",
+          headers: {},
+          bodyType: BodyType.NONE,
+        },
+        parameters: { shared: 0 },
+        parameterBindings: [],
+      })
+    )
+
+    expect(sdk.queries.enrichContext).toHaveBeenCalledWith(
+      { shared: 0 },
+      undefined
+    )
+    expect(sdk.queries.enrichContext).not.toHaveBeenCalledWith(
+      { shared: '{{ js "cmV0dXJuIDEyMw==" }}' },
+      undefined,
+      { allowJS: true }
+    )
   })
 
   it("swaps the base URL for a template datasource when hosts differ", async () => {
