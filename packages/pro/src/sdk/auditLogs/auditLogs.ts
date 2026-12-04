@@ -19,6 +19,7 @@ import {
 import { Readable } from "stream"
 import * as auditLogs from "../../db/auditLogs"
 import { isAuditLogsEnabled } from "../features"
+import { output } from "./output"
 import {
   deleted,
   fillDates,
@@ -72,7 +73,11 @@ export async function write(
     )
   }
   doc.fallback = fallback
-  return await auditLogs.save(doc)
+  const saved = await auditLogs.save(doc)
+  if (saved) {
+    output(saved)
+  }
+  return saved
 }
 
 async function enrich(logs: AuditLogDoc[]): Promise<AuditLogEnriched[]> {

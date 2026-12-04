@@ -1,6 +1,6 @@
-import { context, events } from "@budibase/backend-core"
+import { context, events, withEnv } from "@budibase/backend-core"
 import { mocks, structures } from "@budibase/backend-core/tests"
-import { Event, IdentityType } from "@budibase/types"
+import { AuditLogDoc, Event, IdentityType } from "@budibase/types"
 import { TestConfiguration } from "../../../../tests"
 
 mocks.licenses.useAuditLogs()
@@ -106,6 +106,55 @@ describe("/api/global/auditlogs (%s)", () => {
       for (let log of response.data) {
         expect(log.name.includes("User")).toBe(true)
       }
+    })
+  })
+
+  describe("AUDIT_LOG_OUTPUT", () => {
+    it("writes new audit logs to stdout in the same format as the download", async () => {
+      const stdout = jest
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true)
+      const email = "stdout-output@example.com"
+
+      // the queue writes asynchronously, keep output enabled until the
+      // download request has completed
+      const response = await withEnv(
+        { AUDIT_LOG_OUTPUT: "stdout" },
+        async () => {
+          await context.doInTenant(config.tenantId, () =>
+            context.doInIdentityContext(
+              {
+                ...BASE_IDENTITY,
+                _id: config.user!._id!,
+                tenantId: config.tenantId,
+              },
+              () => events.user.created(structures.users.user({ email }))
+            )
+          )
+          return await config.api.auditLogs.download({
+            events: [Event.USER_CREATED],
+          })
+        }
+      )
+      const written = stdout.mock.calls
+        .map(([chunk]) => chunk.toString())
+        .filter(line => line.includes(email))
+      stdout.mockRestore()
+      expect(written).toHaveLength(1)
+      expect(written[0].endsWith("\n")).toBe(true)
+      const outputLog: AuditLogDoc = JSON.parse(written[0])
+
+      const downloaded: (AuditLogDoc & { _revisions?: unknown })[] =
+        response.text
+          .split("\n")
+          .filter(Boolean)
+          .map((line: string) => JSON.parse(line))
+      // the download is built from a CouchDB replication, which adds _revisions
+      const { _revisions, ...stored } = downloaded.find(
+        log => log._id === outputLog._id
+      )!
+      expect(_revisions).toBeDefined()
+      expect(outputLog).toStrictEqual(stored)
     })
   })
 })
