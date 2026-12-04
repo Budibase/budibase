@@ -125,6 +125,7 @@ const runEventForPreview = (
 describe("QueryRunner - template datasource URL resolution", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    ;(context.getEnvironmentVariables as jest.Mock).mockReturnValue(null)
     jest
       .mocked(sdk.queries.enrichContext)
       .mockImplementation(fields => Promise.resolve(fields))
@@ -209,12 +210,10 @@ describe("QueryRunner - template datasource URL resolution", () => {
           return { value: `value-${parameterEvaluations}` }
         }
         if (typeof fields.path === "string") {
+          const value = inputs && "value" in inputs ? inputs.value : ""
           return {
             ...fields,
-            path: fields.path.replace(
-              "{{ value }}",
-              Reflect.get(inputs ?? {}, "value") ?? ""
-            ),
+            path: fields.path.replace("{{ value }}", String(value ?? "")),
           }
         }
         return fields
@@ -252,6 +251,60 @@ describe("QueryRunner - template datasource URL resolution", () => {
     expect(parameterEvaluations).toBe(1)
     expect(requestPath).toBe("https://example.com/value-1")
     expect(previewPath).toBe(requestPath)
+  })
+
+  it("masks environment values in enriched preview parameters", async () => {
+    ;(context.getEnvironmentVariables as jest.Mock).mockReturnValue({
+      API_TOKEN: "secret-token",
+    })
+    let parameterEvaluations = 0
+    jest
+      .mocked(sdk.queries.enrichContext)
+      .mockImplementation(async (fields, inputs) => {
+        if (Object.hasOwn(fields, "token")) {
+          parameterEvaluations += 1
+          return { token: { "secret-token": "secret-token" } }
+        }
+        if (typeof fields.path === "string") {
+          const token = inputs && "token" in inputs ? inputs.token : ""
+          return {
+            ...fields,
+            path: fields.path.replace(
+              "{{ token }}",
+              typeof token === "string" ? token : ""
+            ),
+            headers:
+              fields.headers && typeof fields.headers === "object"
+                ? Object.fromEntries(
+                    Object.entries(fields.headers).map(([key, value]) => [
+                      key,
+                      value === "{{ token }}" ? token : value,
+                    ])
+                  )
+                : fields.headers,
+          }
+        }
+        return fields
+      })
+
+    const previewFields = await runEventForPreview(
+      buildEvent({
+        includeRequest: true,
+        fields: {
+          path: "https://example.com/request",
+          queryString: "",
+          headers: { Authorization: "{{ token }}" },
+          bodyType: BodyType.NONE,
+        },
+        parameters: { token: "{{ env.API_TOKEN }}" },
+        parameterBindings: ["token"],
+      })
+    )
+
+    expect(parameterEvaluations).toBe(1)
+    expect(previewFields?.headers).toStrictEqual({
+      Authorization: { "{{ env.API_TOKEN }}": "{{ env.API_TOKEN }}" },
+    })
   })
 
   it("preserves saved parameter defaults in nested REST queries", async () => {
@@ -359,10 +412,14 @@ describe("QueryRunner - template datasource URL resolution", () => {
       })
     )
 
-    expect(sdk.queries.enrichContext).toHaveBeenCalledWith(
-      { shared: 0 },
-      undefined
-    )
+    expect(
+      jest
+        .mocked(sdk.queries.enrichContext)
+        .mock.calls.some(
+          ([parameters, , options]) =>
+            parameters.shared === 0 && options?.allowJS !== true
+        )
+    ).toBe(true)
     expect(sdk.queries.enrichContext).not.toHaveBeenCalledWith(
       { shared: '{{ js "cmV0dXJuIDEyMw==" }}' },
       undefined,

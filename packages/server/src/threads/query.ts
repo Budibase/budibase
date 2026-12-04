@@ -36,6 +36,36 @@ threadUtils.threadSetup()
 import { interpolateSQL } from "../integrations/queries/sql"
 import { isSQL } from "../integrations/utils"
 
+const createEnvironmentValueMasker = (envVars: Record<string, string>) => {
+  const maskString = (value: string) =>
+    Object.entries(envVars).reduce(
+      (maskedValue, [name, envValue]) =>
+        envValue
+          ? maskedValue.replaceAll(envValue, `{{ env.${name} }}`)
+          : maskedValue,
+      value
+    )
+
+  const mask = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      return maskString(value)
+    }
+    if (Array.isArray(value)) {
+      return value.map(mask)
+    }
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [
+          maskString(key),
+          mask(item),
+        ])
+      )
+    }
+    return value
+  }
+  return mask
+}
+
 class QueryRunner {
   datasource: Datasource
   queryVerb: QueryVerb
@@ -443,8 +473,15 @@ class QueryRunner {
     const maskedEnv = Object.fromEntries(
       Object.keys(envVars).map(name => [name, `{{ env.${name} }}`])
     )
+    const maskEnvironmentValue = createEnvironmentValueMasker(envVars)
     return context.doInEnvironmentContext(maskedEnv, async () => {
-      const previewContext = { ...enrichedParameters, ...this.ctx }
+      const previewParameters = Object.fromEntries(
+        Object.entries(enrichedParameters).map(([name, value]) => [
+          name,
+          maskEnvironmentValue(value),
+        ])
+      )
+      const previewContext = { ...previewParameters, ...this.ctx }
       const config = this.previewConfig
         ? (processObjectSync(
             cloneDeep(this.previewConfig),
