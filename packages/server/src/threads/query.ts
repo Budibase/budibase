@@ -42,6 +42,7 @@ class QueryRunner {
   queryId: string
   fields: any
   parameters: any
+  parameterBindings: Set<string>
   pagination: any
   transformer: string | null
   cachedVariables: any[]
@@ -61,6 +62,7 @@ class QueryRunner {
     this.queryVerb = input.queryVerb
     this.fields = input.fields
     this.parameters = input.parameters
+    this.parameterBindings = new Set(input.parameterBindings)
     this.pagination = input.pagination
     this.transformer = input.transformer
     this.queryId = input.queryId!
@@ -92,6 +94,10 @@ class QueryRunner {
     } = this
     let datasourceClone = cloneDeep(datasource)
     let fieldsClone = cloneDeep(fields)
+    const enrichOptions = {
+      allowJS: datasourceClone.source === SourceName.REST,
+      restFields: datasourceClone.source === SourceName.REST,
+    }
 
     const previewSource = this.includeRequest
       ? cloneDeep(fieldsClone)
@@ -115,10 +121,7 @@ class QueryRunner {
 
     // Enrich the parameters with the addition context items.
     // 'user' is now a reserved variable key in mapping parameters
-    const enrichedParameters = await sdk.queries.enrichContext(
-      parameters,
-      this.ctx
-    )
+    const enrichedParameters = await this.enrichParameters(parameters)
     const enrichedContext = { ...enrichedParameters, ...this.ctx }
 
     // Parse global headers
@@ -201,7 +204,11 @@ class QueryRunner {
       )
     } else {
       const rawPath = fieldsClone.path
-      query = await sdk.queries.enrichContext(fieldsClone, enrichedContext)
+      query = await sdk.queries.enrichContext(
+        fieldsClone,
+        enrichedContext,
+        enrichOptions
+      )
       if (datasourceClone.source === SourceName.REST) {
         query.rawPath = rawPath
       }
@@ -310,6 +317,7 @@ class QueryRunner {
     queryId: string,
     currentParameters: Record<string, any>
   ) {
+    currentParameters = { ...currentParameters }
     const db = context.getWorkspaceDB()
     const query = await db.get<Query>(queryId)
     const datasource = await sdk.datasources.get(query.datasourceId, {
@@ -317,9 +325,11 @@ class QueryRunner {
     })
     // enrich parameters with dynamic queries defaults
     const defaultParams = query.parameters || []
+    const parameterBindings: string[] = []
     for (let param of defaultParams) {
       if (!currentParameters[param.name]) {
         currentParameters[param.name] = param.default
+        parameterBindings.push(param.name)
       }
     }
     return new QueryRunner(
@@ -331,6 +341,7 @@ class QueryRunner {
         nullDefaultSupport: query.nullDefaultSupport,
         ctx: this.ctx,
         parameters: currentParameters,
+        parameterBindings,
         datasource,
         queryId,
       },
@@ -394,6 +405,32 @@ class QueryRunner {
   }
 
   // Builds the display-oriented preview
+  async enrichParameters(parameters: Record<string, unknown>) {
+    if (
+      this.datasource.source !== SourceName.REST ||
+      !this.parameterBindings.size
+    ) {
+      return sdk.queries.enrichContext(parameters, this.ctx)
+    }
+    const regular: Record<string, unknown> = {}
+    const bindings: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(parameters)) {
+      const target = this.parameterBindings.has(key) ? bindings : regular
+      Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    }
+    return {
+      ...(await sdk.queries.enrichContext(regular, this.ctx)),
+      ...(await sdk.queries.enrichContext(bindings, this.ctx, {
+        allowJS: true,
+      })),
+    }
+  }
+
   async buildPreview(
     fields: RestQueryFields,
     parameters: Record<string, unknown>
@@ -403,10 +440,7 @@ class QueryRunner {
       Object.keys(envVars).map(name => [name, `{{ env.${name} }}`])
     )
     return context.doInEnvironmentContext(maskedEnv, async () => {
-      const previewParameters = await sdk.queries.enrichContext(
-        parameters,
-        this.ctx
-      )
+      const previewParameters = await this.enrichParameters(parameters)
       const previewContext = { ...previewParameters, ...this.ctx }
       const config = this.previewConfig
         ? (processObjectSync(
@@ -444,7 +478,10 @@ class QueryRunner {
         }
       }
       return {
-        fields: await sdk.queries.enrichContext(fields, previewContext),
+        fields: await sdk.queries.enrichContext(fields, previewContext, {
+          allowJS: this.datasource.source === SourceName.REST,
+          restFields: this.datasource.source === SourceName.REST,
+        }),
         config,
       }
     })
@@ -473,6 +510,7 @@ class QueryRunner {
         this.doesStaticBindingMatchLocal(namedValue, staticBindingKey)
       if (shouldOverrideNamed) {
         parameters[staticBindingKey] = staticBindingValue
+        this.parameterBindings.delete(staticBindingKey)
       }
       for (const [localBindingName, localBindingValue] of Object.entries(
         parameters
@@ -484,6 +522,7 @@ class QueryRunner {
           this.doesStaticBindingMatchLocal(localBindingValue, staticBindingKey)
         ) {
           parameters[localBindingName] = staticBindingValue
+          this.parameterBindings.delete(localBindingName)
         }
       }
     }
@@ -515,6 +554,7 @@ class QueryRunner {
             escapeNewlines: true,
           }
         )
+        this.parameterBindings.delete(variable.name)
         // make sure its known that this uses dynamic variables in case it fails
         this.hasDynamicVariables = true
       }

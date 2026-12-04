@@ -48,11 +48,18 @@ jest.mock("../integrations/utils", () => ({
   isSQL: jest.fn(() => false),
 }))
 
+jest.mock("../sdk/utils", () => ({
+  ...jest.requireActual("../sdk/utils"),
+  getEnvironmentVariables: jest.fn().mockResolvedValue({}),
+}))
+
 import { context } from "@budibase/backend-core"
 import { getIntegration } from "../integrations"
+import sdk from "../sdk"
 import { execute } from "./query"
 import { BodyType, SourceName } from "@budibase/types"
 import type { QueryEvent } from "./definitions"
+import * as jsRunner from "../jsRunner"
 
 const buildEvent = (overrides: Partial<QueryEvent> = {}): QueryEvent => ({
   appId: "app_test",
@@ -115,6 +122,73 @@ const runEventForPreview = (
 describe("QueryRunner - template datasource URL resolution", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+  })
+
+  it("allows JavaScript for saved defaults but not supplied parameters", async () => {
+    await runEvent(
+      buildEvent({
+        parameters: {
+          savedDefault: '{{ js "cmV0dXJuIDEyMw==" }}',
+          suppliedParameter: '{{ js "cmV0dXJuIDEyMw==" }}',
+        },
+        parameterBindings: ["savedDefault"],
+      })
+    )
+
+    expect(sdk.queries.enrichContext).toHaveBeenCalledWith(
+      { savedDefault: '{{ js "cmV0dXJuIDEyMw==" }}' },
+      undefined,
+      { allowJS: true }
+    )
+    expect(sdk.queries.enrichContext).toHaveBeenCalledWith(
+      { suppliedParameter: '{{ js "cmV0dXJuIDEyMw==" }}' },
+      undefined
+    )
+  })
+
+  it.each([
+    ["supplied", [], undefined],
+    ["saved", ["__proto__"], { allowJS: true }],
+  ])(
+    "preserves a __proto__ parameter when %s",
+    async (_source, parameterBindings, options) => {
+      const parameters = JSON.parse('{"__proto__":"value"}')
+
+      await runEvent(buildEvent({ parameters, parameterBindings }))
+
+      const calls = jest.mocked(sdk.queries.enrichContext).mock.calls
+      const matchingCall = calls.find(
+        ([fields, , opts]) =>
+          Object.hasOwn(fields, "__proto__") &&
+          (options ? opts?.allowJS : !opts)
+      )
+      expect(matchingCall?.[0]).toStrictEqual(parameters)
+    }
+  )
+
+  it("does not execute JavaScript in supplied parameter values", async () => {
+    jsRunner.init()
+    const { enrichContext } = jest.requireActual(
+      "../sdk/workspace/queries/queries"
+    )
+    jest
+      .mocked(sdk.queries.enrichContext)
+      .mockImplementationOnce(enrichContext)
+      .mockImplementationOnce(enrichContext)
+      .mockImplementationOnce(enrichContext)
+
+    const path = await runEvent(
+      buildEvent({
+        fields: { path: "https://example.com/{{ trusted }}/{{ supplied }}" },
+        parameters: {
+          trusted: '{{ js "cmV0dXJuIDEyMw==" }}',
+          supplied: '{{ js "cmV0dXJuIDQ1Ng==" }}',
+        },
+        parameterBindings: ["trusted"],
+      })
+    )
+
+    expect(path).toBe("https://example.com/123/")
   })
 
   it("swaps the base URL for a template datasource when hosts differ", async () => {
