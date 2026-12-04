@@ -29,7 +29,6 @@
     width: fit-content;
     padding: var(--spacing-xs) var(--spacing-s);
     border-radius: var(--radius-s);
-    color: var(--spectrum-global-color-gray-700);
     cursor: pointer;
     list-style: none;
   }

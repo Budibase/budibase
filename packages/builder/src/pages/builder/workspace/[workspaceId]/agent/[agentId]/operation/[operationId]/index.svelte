@@ -1506,10 +1506,15 @@
     min-height: 100%;
   }
 
-  .editor-body :global(.cm-editor) {
+  .editor-body :global(.code-editor .cm-editor) {
     min-height: 100%;
     height: 100%;
-    background: var(--spectrum-global-color-gray-100) !important;
+    font-size: 13px;
+    background-color: var(--spectrum-global-color-gray-75) !important;
+  }
+
+  .editor-body :global(.code-editor .cm-gutters) {
+    background-color: var(--spectrum-global-color-gray-100) !important;
   }
 
   .editor-footer {

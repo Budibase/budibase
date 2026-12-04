@@ -493,17 +493,16 @@
               />
             </div>
             <div class="editor-footer">
-              <span
-                >TypeScript · {saving
-                  ? "Saving..."
-                  : "Changes save automatically"}</span
-              >
-              {#if validating}
-                <span class="validating"
-                  ><ProgressCircle size="S" /> Checking...</span
-                >
-              {/if}
-              <FunctionTrustNotice />
+              <div class="footer-status">
+                <span class:inactive={validating}>TypeScript</span>
+                <span class="checking-label" class:inactive={!validating}>
+                  Checking...
+                </span>
+              </div>
+              <div class="footer-actions">
+                <span class="save-status">Changes save automatically</span>
+                <FunctionTrustNotice />
+              </div>
             </div>
           </div>
           {#if diagnostics.length}
@@ -620,7 +619,6 @@
   }
   .code-header,
   .code-actions,
-  .validating,
   .action-error,
   .diagnostic {
     display: flex;
@@ -702,8 +700,53 @@
     min-height: 34px;
     padding: 0 var(--spacing-m);
     border-top: 1px solid var(--spectrum-global-color-gray-200);
-    color: var(--spectrum-global-color-gray-600);
+    color: var(--spectrum-global-color-gray-700);
     font-size: 12px;
+  }
+  .footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    column-gap: var(--spacing-s);
+    margin-inline-start: auto;
+  }
+  .footer-status {
+    display: grid;
+    align-items: center;
+  }
+  .footer-status > * {
+    grid-area: 1 / 1;
+  }
+  .footer-status > .inactive {
+    visibility: hidden;
+  }
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    @supports (background-clip: text) {
+      .checking-label:not(.inactive) {
+        background-image: linear-gradient(
+          105deg,
+          var(--spectrum-global-color-gray-700) 40%,
+          var(--spectrum-global-color-gray-900) 50%,
+          var(--spectrum-global-color-gray-700) 60%
+        );
+        background-size: 220% 100%;
+        background-clip: text;
+        color: transparent;
+        animation: checking-glimmer 1.2s linear infinite;
+      }
+    }
+  }
+  @keyframes checking-glimmer {
+    from {
+      background-position: 100% 50%;
+    }
+    to {
+      background-position: 0% 50%;
+    }
+  }
+  .save-status {
+    text-align: end;
   }
   .settings-rail {
     min-width: 0;
