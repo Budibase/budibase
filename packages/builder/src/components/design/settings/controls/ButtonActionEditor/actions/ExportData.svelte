@@ -114,6 +114,7 @@
     <div class="file-name-input">
       <DrawerBindableInput
         title="File name"
+        placeholder={`Optional. Defaults to export.${parameters.type}`}
         {bindings}
         value={parameters.fileName}
         on:change={value => (parameters.fileName = value.detail)}
