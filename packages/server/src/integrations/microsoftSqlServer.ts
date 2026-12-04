@@ -290,6 +290,8 @@ class SqlServerIntegration
       response.connected = true
     } catch (e: any) {
       response.error = e.message
+    } finally {
+      await this.client?.close()
     }
     return response
   }
@@ -377,9 +379,10 @@ class SqlServerIntegration
 
           clientCfg.authentication = {
             type: "ntlm",
-            // @ts-expect-error - username and password not required for NTLM
             options: {
               domain,
+              userName: this.config.user,
+              password: this.config.password,
             },
           }
           clientCfg.options ??= {}
@@ -394,6 +397,9 @@ class SqlServerIntegration
       }
 
       const pool = new sqlServer.ConnectionPool(clientCfg)
+      pool.on("error", err => {
+        console.error("MSSQL connection pool error", err)
+      })
 
       this.client = await pool.connect()
     } catch (err: any) {
