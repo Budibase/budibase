@@ -58,7 +58,9 @@
 <style>
   .field {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns:
+      minmax(0, 1fr) minmax(0, var(--schema-field-type-width, 1fr))
+      auto;
     align-items: center;
     gap: var(--spacing-m);
     min-width: 0;

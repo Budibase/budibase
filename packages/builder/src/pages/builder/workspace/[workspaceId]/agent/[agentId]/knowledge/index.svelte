@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Body, Button, Layout, notifications, Toggle } from "@budibase/bbui"
+  import RailSectionHeader from "@/components/common/RailSectionHeader.svelte"
   import { bb } from "@/stores/bb"
   import { confirm } from "@/helpers"
   import {
@@ -17,7 +18,6 @@
   } from "@/stores/portal"
   import KnowledgeCardList from "./KnowledgeCardList.svelte"
   import KnowledgeAddControls from "./KnowledgeAddControls.svelte"
-  import OperationRailSectionHeader from "../OperationRailSectionHeader.svelte"
   import SelectSharePointSiteModal from "./new/SelectSharePointSiteModal.svelte"
   import { onDestroy, onMount } from "svelte"
   import type {
@@ -410,7 +410,7 @@
 
 <Layout gap="S" noPadding>
   <div class="knowledge-section">
-    <OperationRailSectionHeader
+    <RailSectionHeader
       title="Knowledge"
       description="Add files and sources this operation can search when handling requests."
     >
@@ -447,7 +447,7 @@
           />
         </div>
       {/snippet}
-    </OperationRailSectionHeader>
+    </RailSectionHeader>
 
     {#if knowledgeTableRows.length}
       <div class="sources-access">

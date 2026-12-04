@@ -7,7 +7,6 @@
   import { functionStore, toCapabilityInputs } from "@/stores/builder/functions"
   import { auth } from "@/stores/portal"
   import {
-    Badge,
     Body,
     Button,
     Heading,
@@ -33,6 +32,11 @@
   import { canManageFunctions } from "../permissions"
   import { getFunctionEditorCapabilities } from "../functionCompletions"
 
+  interface BuildOperation {
+    load: Promise<FunctionResponse>
+    request?: Promise<FunctionResponse>
+  }
+
   let fn: FunctionResponse | undefined
   let loading = true
   let error = ""
@@ -43,7 +47,8 @@
   let validating = false
   let validationFailed = false
   let saving = false
-  let building = false
+  let buildOperation: BuildOperation | undefined
+  let buildSuccessTimeout: ReturnType<typeof setTimeout> | undefined
   let queriesDirty = false
   let inputsDirty = false
   let pendingInputSchema: FunctionInputDefinition[] | undefined
@@ -63,24 +68,33 @@
   }
   $: sourceDirty = !!fn && source !== savedSource
   $: draftDirty = sourceDirty || queriesDirty || inputsDirty
+  $: buildingHere = !!buildOperation && buildOperation.load === currentLoad
   $: buildDisabled =
-    draftDirty ||
-    fn?.readiness === "ready" ||
-    saving ||
-    building ||
-    validating ||
-    validationFailed ||
-    diagnostics.length > 0
+    !fn ||
+    buildingHere ||
+    !!buildOperation?.request ||
+    queriesDirty ||
+    inputsDirty ||
+    (!sourceDirty && fn.readiness === "ready")
   $: displayedReadiness = draftDirty ? "build_required" : fn?.readiness
+  $: showBuildSpinner = buildingHere && !!buildOperation?.request
+  $: showBuildRetry = !buildingHere && displayedReadiness === "build_failed"
+  $: showBuildSuccess =
+    displayedReadiness === "ready" && buildSuccessTimeout !== undefined
   $: editorCapabilities = getFunctionEditorCapabilities({
     capabilities: fn?.capabilities || [],
     catalog: $functionStore.queryCatalog,
   })
 
-  const readinessLabels = {
-    ready: "Ready",
-    build_required: "Build required",
-    build_failed: "Build failed",
+  const clearBuildSuccess = () => {
+    clearTimeout(buildSuccessTimeout)
+    buildSuccessTimeout = undefined
+  }
+
+  const clearPreviewValidation = () => {
+    validationRequest += 1
+    validating = false
+    validationFailed = false
   }
 
   const debouncedValidate = Utils.debounce(
@@ -157,6 +171,7 @@
 
   const load = async (id: string) => {
     fn = undefined
+    clearBuildSuccess()
     debouncedSave.cancel()
     pendingCapabilities = undefined
     queriesDirty = false
@@ -227,6 +242,15 @@
   }
 
   const persistDraft = async (): Promise<boolean> => {
+    const loadAtSave = currentLoad
+    const buildRequest = buildOperation?.request
+    if (buildRequest) {
+      // A build writes a new revision. Save edits against that revision once it returns.
+      await buildRequest.catch(() => undefined)
+      if (currentLoad !== loadAtSave) {
+        return false
+      }
+    }
     const functionToSave = fn
     if (!functionToSave?._rev || functionToSave._id !== functionId) {
       return false
@@ -239,7 +263,6 @@
       return true
     }
     const sourceToSave = source
-    const loadAtSave = currentLoad
     saving = true
     if (!validationFailed) {
       actionError = ""
@@ -293,23 +316,57 @@
   const debouncedSave = debounce(() => saveCoordinator.save(), 500)
 
   const build = async () => {
-    if (!fn || buildDisabled) {
+    if (!fn || !currentLoad || buildDisabled) {
       return
     }
-    building = true
+    let operation: BuildOperation = { load: currentLoad }
+    buildOperation = operation
+    clearBuildSuccess()
+    clearPreviewValidation()
+    debouncedSave.cancel()
     actionError = ""
     try {
-      fn = await functionStore.build(fn)
+      const saved = await saveCoordinator.save()
+      if (
+        !saved ||
+        currentLoad !== operation.load ||
+        !fn ||
+        source !== savedSource ||
+        queriesDirty ||
+        inputsDirty
+      ) {
+        return
+      }
+
+      const functionToBuild = fn
+      clearPreviewValidation()
+      const buildRequest = functionStore.build(functionToBuild)
+      operation = { ...operation, request: buildRequest }
+      buildOperation = operation
+      const builtFunction = await buildRequest
+      if (currentLoad !== operation.load) {
+        return
+      }
+      fn = builtFunction
+      if (source !== functionToBuild.source) {
+        return
+      }
       diagnostics = fn.lastBuild?.diagnostics || []
       if (fn.readiness === "ready") {
-        notifications.success("Function build succeeded")
+        buildSuccessTimeout = setTimeout(() => {
+          buildSuccessTimeout = undefined
+        }, 4000)
       } else {
         notifications.error("Function build failed")
       }
     } catch (buildError) {
-      actionError = getErrorMessage(buildError) || "Unable to build Function"
+      if (currentLoad === operation.load) {
+        actionError = getErrorMessage(buildError) || "Unable to build Function"
+      }
     } finally {
-      building = false
+      if (buildOperation === operation) {
+        buildOperation = undefined
+      }
     }
   }
 
@@ -325,6 +382,7 @@
     currentLoad = undefined
     destroyed = true
     validationRequest += 1
+    clearBuildSuccess()
     debouncedSave.cancel()
     if (source !== savedSource || saving) {
       void saveCoordinator.save()
@@ -368,31 +426,50 @@
         <Button secondary on:click={() => load(functionId)}>Retry</Button>
       </div>
     {:else}
-      <FunctionTrustNotice />
       <div class="function-content">
         <main class="code-pane">
           <div class="code-header">
-            <div class="code-title">
-              <Body size="S" weight="500">Code</Body>
-              {#if displayedReadiness}
-                <Badge
-                  size="S"
-                  grey={displayedReadiness === "build_required"}
-                  red={displayedReadiness === "build_failed"}
-                  green={displayedReadiness === "ready"}
-                >
-                  {readinessLabels[displayedReadiness]}
-                </Badge>
-              {/if}
-            </div>
-            <div class="code-actions">
+            <Body size="S" weight="500">Code</Body>
+            <div
+              class="code-actions"
+              class:build-in-progress={buildingHere}
+              class:build-succeeded={showBuildSuccess}
+              aria-live="polite"
+              aria-atomic="true"
+            >
               <Button
-                primary
-                size="S"
+                cta={!showBuildRetry}
+                warning={showBuildRetry}
+                size="M"
                 disabled={buildDisabled}
                 on:click={build}
               >
-                {building ? "Building..." : "Build"}
+                <span class="build-button-label">
+                  {#if showBuildSpinner}
+                    <Icon
+                      name="spinner-gap"
+                      size="S"
+                      color="currentColor"
+                      hidden
+                    />
+                    Building...
+                  {:else if buildingHere}
+                    Preparing...
+                  {:else if showBuildSuccess}
+                    <Icon
+                      name="check-circle"
+                      size="S"
+                      weight="fill"
+                      color="currentColor"
+                      hidden
+                    />
+                    Build succeeded
+                  {:else if showBuildRetry}
+                    Retry build
+                  {:else}
+                    Build function
+                  {/if}
+                </span>
               </Button>
             </div>
           </div>
@@ -416,16 +493,16 @@
               />
             </div>
             <div class="editor-footer">
-              <span
-                >TypeScript · {saving
-                  ? "Saving..."
-                  : "Changes save automatically"}</span
-              >
-              {#if validating}
-                <span class="validating"
-                  ><ProgressCircle size="S" /> Checking...</span
-                >
-              {/if}
+              <div class="footer-status">
+                <span class:inactive={validating}>TypeScript</span>
+                <span class="checking-label" class:inactive={!validating}>
+                  Checking...
+                </span>
+              </div>
+              <div class="footer-actions">
+                <span class="save-status">Changes save automatically</span>
+                <FunctionTrustNotice />
+              </div>
             </div>
           </div>
           {#if diagnostics.length}
@@ -541,9 +618,7 @@
     padding: 10px 12px 12px;
   }
   .code-header,
-  .code-title,
   .code-actions,
-  .validating,
   .action-error,
   .diagnostic {
     display: flex;
@@ -551,12 +626,51 @@
     gap: var(--spacing-s);
   }
   .code-header {
+    flex-wrap: wrap;
     justify-content: space-between;
     min-height: 30px;
   }
   .code-actions {
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+  .code-actions.build-in-progress {
+    --build-button-feedback-color: var(
+      --spectrum-button-cta-m-background-color,
+      var(--spectrum-semantic-cta-color-background-default)
+    );
+  }
+  .code-actions.build-succeeded {
+    --build-button-feedback-color: var(
+      --spectrum-semantic-positive-color-background
+    );
+  }
+  .code-actions.build-in-progress,
+  .code-actions.build-succeeded {
+    --spectrum-button-cta-m-background-color-disabled: var(
+      --build-button-feedback-color
+    );
+    --spectrum-button-cta-m-border-color-disabled: var(
+      --build-button-feedback-color
+    );
+    --spectrum-button-cta-m-text-color-disabled: var(
+      --spectrum-button-cta-m-text-color,
+      var(--spectrum-global-color-static-white)
+    );
+  }
+  .build-button-label {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xs);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .build-button-label :global(.ph-spinner-gap) {
+      animation: build-spinner 1s linear infinite;
+    }
+  }
+  @keyframes build-spinner {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .editor-shell {
     display: flex;
@@ -578,14 +692,61 @@
     border-radius: 0;
   }
   .editor-footer {
+    position: relative;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    column-gap: var(--spacing-s);
     min-height: 34px;
     padding: 0 var(--spacing-m);
     border-top: 1px solid var(--spectrum-global-color-gray-200);
-    color: var(--spectrum-global-color-gray-600);
+    color: var(--spectrum-global-color-gray-700);
     font-size: 12px;
+  }
+  .footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    column-gap: var(--spacing-s);
+    margin-inline-start: auto;
+  }
+  .footer-status {
+    display: grid;
+    align-items: center;
+  }
+  .footer-status > * {
+    grid-area: 1 / 1;
+  }
+  .footer-status > .inactive {
+    visibility: hidden;
+  }
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    @supports (background-clip: text) {
+      .checking-label:not(.inactive) {
+        background-image: linear-gradient(
+          105deg,
+          var(--spectrum-global-color-gray-700) 40%,
+          var(--spectrum-global-color-gray-900) 50%,
+          var(--spectrum-global-color-gray-700) 60%
+        );
+        background-size: 220% 100%;
+        background-clip: text;
+        color: transparent;
+        animation: checking-glimmer 1.2s linear infinite;
+      }
+    }
+  }
+  @keyframes checking-glimmer {
+    from {
+      background-position: 100% 50%;
+    }
+    to {
+      background-position: 0% 50%;
+    }
+  }
+  .save-status {
+    text-align: end;
   }
   .settings-rail {
     min-width: 0;

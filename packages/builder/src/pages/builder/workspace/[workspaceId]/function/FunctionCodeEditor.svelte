@@ -294,16 +294,25 @@
     overflow: hidden;
     border: 1px solid var(--spectrum-global-color-gray-300);
     border-radius: var(--radius-l);
-    background: var(--spectrum-global-color-gray-50);
-    font-size: 15px;
+    background: var(--spectrum-global-color-gray-75);
+    font-size: 13px;
   }
   .function-code-editor :global(.cm-editor) {
     height: 100%;
     min-height: 420px;
+    background-color: inherit;
+  }
+  .function-code-editor :global(.cm-gutters.cm-gutters-before) {
+    background-color: var(--spectrum-global-color-gray-75);
+    border: 0 solid var(--spectrum-global-color-gray-200);
+    border-inline-end-width: 1px;
+  }
+  .function-code-editor :global(.cm-lineNumbers .cm-gutterElement) {
+    min-width: 28px;
+    padding-inline: 7px 9px;
   }
   .function-code-editor :global(.cm-scroller) {
     overflow: auto;
-    font-family: var(--font-family-code);
   }
   .function-code-editor :global(.cm-focused) {
     outline: none;
