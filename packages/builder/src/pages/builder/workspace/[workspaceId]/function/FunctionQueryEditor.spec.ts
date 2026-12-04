@@ -95,11 +95,20 @@ describe("FunctionQueryEditor", () => {
       onSave,
     })
 
-    await fireEvent.click(screen.getByRole("button", { name: /Add query/ }))
+    const description = screen.getByText(
+      "Run saved Data and API queries from your function."
+    )
+    const addQuery = screen.getByRole("button", { name: /Add query/ })
+    await fireEvent.click(addQuery)
     await fireEvent.click(
       screen.getByRole("menuitem", { name: /Find renamed customer/ })
     )
-    await fireEvent.click(screen.getByRole("button", { name: /Add query/ }))
+    const firstQuery = screen.getByTestId("linked-query-query_customer")
+    expect(description).toBeInTheDocument()
+    expect(addQuery.compareDocumentPosition(firstQuery)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    await fireEvent.click(addQuery)
     await fireEvent.click(screen.getByRole("menuitem", { name: /Send event/ }))
     await fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
@@ -125,7 +134,9 @@ describe("FunctionQueryEditor", () => {
     })
 
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: "Save" })
+    ).not.toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: /Add query/ }))
     await fireEvent.click(
       screen.getByRole("menuitem", { name: /Find renamed customer/ })
@@ -136,7 +147,9 @@ describe("FunctionQueryEditor", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Remove Find renamed customer" })
     )
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: "Save" })
+    ).not.toBeInTheDocument()
   })
 
   it("removes links, including saved queries that are now missing", async () => {

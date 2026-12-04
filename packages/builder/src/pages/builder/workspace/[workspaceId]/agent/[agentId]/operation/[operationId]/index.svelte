@@ -28,6 +28,7 @@
     hbAutocomplete,
   } from "@/components/common/CodeEditor"
   import LiveToggleButton from "@/components/common/LiveToggleButton.svelte"
+  import RailSectionHeader from "@/components/common/RailSectionHeader.svelte"
   import {
     automationStore,
     contextMenuStore,
@@ -48,7 +49,6 @@
   import OperationApprovalRuleModal from "../../OperationApprovalRuleModal.svelte"
   import GenerateInstructionsControl from "../../GenerateInstructionsControl.svelte"
   import Knowledge from "../../knowledge/index.svelte"
-  import OperationRailSectionHeader from "../../OperationRailSectionHeader.svelte"
   import ToolIcon from "../../ToolIcon.svelte"
   import ToolsDropdown from "../../ToolsDropdown.svelte"
   import WebSearchConfigModal from "../../WebSearchConfigModal.svelte"
@@ -1200,7 +1200,7 @@
               {@render toolsLoadStatus()}
             {:else}
               <div class="rail-section">
-                <OperationRailSectionHeader
+                <RailSectionHeader
                   title="Tools"
                   description="Give the operation access to the tools it needs to complete requests and take action."
                 >
@@ -1219,7 +1219,7 @@
                       />
                     </div>
                   {/snippet}
-                </OperationRailSectionHeader>
+                </RailSectionHeader>
                 <div class="tools-list" role="list">
                   {#each configuredToolList as item (item.config.toolName)}
                     {@const tool = item.tool}
@@ -1300,7 +1300,7 @@
             <Knowledge bind:operation onUpdated={() => saveOperation()} />
           {:else}
             <div class="rail-section">
-              <OperationRailSectionHeader
+              <RailSectionHeader
                 title="Approvals"
                 description="Reusable approval policies deciding who reviews this operation's gated actions."
               >
@@ -1314,7 +1314,7 @@
                     Add approval policy
                   </Button>
                 {/snippet}
-              </OperationRailSectionHeader>
+              </RailSectionHeader>
               <div class="policies-list" role="list">
                 {#each approvalPolicies as policy (policy.id)}
                   <div role="listitem" class="policy-row">
@@ -1511,10 +1511,6 @@
     height: 100%;
     font-size: 13px;
     background-color: var(--spectrum-global-color-gray-75) !important;
-  }
-
-  .editor-body :global(.code-editor .cm-gutters) {
-    background-color: var(--spectrum-global-color-gray-100) !important;
   }
 
   .editor-footer {
