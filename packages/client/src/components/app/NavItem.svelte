@@ -199,7 +199,7 @@
     gap: var(--spacing-s);
   }
   .dropdown .text a.parent-link {
-    padding: 0;
+    margin: -4px -8px;
   }
   a,
   .text span {
