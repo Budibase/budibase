@@ -60,6 +60,28 @@ describe("Activity layout", () => {
     expect(actionsTab).toHaveAttribute("aria-current", "page")
   })
 
+  it.each([
+    {
+      activePath: "./requests",
+      description:
+        "Follow each agent request from submission through escalation and approval.",
+    },
+    {
+      activePath: "./actions",
+      description:
+        "Inspect individual executions, including agent runs, tool calls, automations, and steps.",
+    },
+  ])(
+    "explains the scope of the active $activePath view",
+    ({ activePath, description }) => {
+      mocks.activePath = activePath
+
+      render(ActivityLayout)
+
+      expect(screen.getByText(description)).toBeInTheDocument()
+    }
+  )
+
   it("navigates between tabs", async () => {
     render(ActivityLayout)
 

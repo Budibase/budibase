@@ -12,6 +12,9 @@
   let disabledTabActive = $derived(
     ACTIVITY_TABS.some(tab => !tabs.includes(tab) && $isActive(tab.url))
   )
+  let activeDescription = $derived(
+    tabs.find(tab => $isActive(tab.url))?.description
+  )
 
   $effect(() => {
     if (!activityEnabled) {
@@ -35,6 +38,9 @@
         </button>
       {/each}
     </AgentTabList>
+    {#if activeDescription}
+      <p class="activity-description">{activeDescription}</p>
+    {/if}
     <div class="activity-content">
       <!-- svelte-ignore slot_element_deprecated -->
       <slot />
@@ -49,6 +55,12 @@
     flex: 1 1 auto;
     min-height: 0;
     background: var(--background-alt);
+  }
+
+  .activity-description {
+    margin: 12px 0 0;
+    padding: 0 var(--spacing-l);
+    color: var(--spectrum-global-color-gray-600);
   }
 
   .activity-content {
