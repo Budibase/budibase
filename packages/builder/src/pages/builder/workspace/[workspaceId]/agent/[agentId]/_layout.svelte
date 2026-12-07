@@ -63,8 +63,16 @@
   onMount(async () => {
     if (!$agentsStore.agentsLoaded) {
       await agentsStore.init()
+    } else if ($agentsStore.toolsLoaded || $agentsStore.toolsLoadFailed) {
+      await agentsStore.fetchTools()
     }
   })
+
+  const refreshVisibleTools = () => {
+    if (document.visibilityState === "visible") {
+      void agentsStore.fetchTools()
+    }
+  }
 
   $effect(() => {
     if (
@@ -136,6 +144,8 @@
 
   onDestroy(() => stopSyncing?.())
 </script>
+
+<svelte:document onvisibilitychange={refreshVisibleTools} />
 
 {#if operationPage}
   <slot />
