@@ -29,5 +29,6 @@ export async function proxyFetch(
     url,
   })
 
-  return fetch(input, { ...init, dispatcher })
+  const requestInit = { ...init, dispatcher }
+  return fetch(input, requestInit)
 }
