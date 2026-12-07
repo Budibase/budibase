@@ -13,7 +13,8 @@
       runs inside an automation worker with application credentials and network
       access. An isolate escape could expose credentials, files, and internal
       services. A native crash could stop the worker and its automations. Only
-      grant authoring access to people you trust to write JavaScript automations.
+      grant authoring access to people you trust to write JavaScript
+      automations.
     </Body>
   </aside>
 </details>
