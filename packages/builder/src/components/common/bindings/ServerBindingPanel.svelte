@@ -6,7 +6,6 @@
   export let value = ""
   export let allowJS = false
   export let allowHBS = true
-  /** @type {object} */
   export let context = null
 
   $: enrichedBindings = enrichBindings(bindings)
