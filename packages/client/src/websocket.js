@@ -5,11 +5,11 @@ import { createWebsocket } from "@budibase/frontend-core"
 let socket
 
 export const initWebsocket = () => {
-  const { inBuilder, location } = get(builderStore)
+  const { inBuilder } = get(builderStore)
   const { cloud } = get(environmentStore)
 
   // Only connect when we're inside the builder preview, for now
-  if (!inBuilder || !location || cloud || socket) {
+  if (!inBuilder || cloud || socket) {
     return
   }
 
