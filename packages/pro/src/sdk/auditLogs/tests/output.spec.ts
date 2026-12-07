@@ -1,4 +1,5 @@
 import dgram from "dgram"
+import dns from "dns"
 import net from "net"
 import { context, withEnv } from "@budibase/backend-core"
 import { mocks } from "@budibase/backend-core/tests"
@@ -58,6 +59,7 @@ describe("audit log output", () => {
         AUDIT_LOG_OUTPUT: "syslog",
         AUDIT_LOG_SYSLOG_HOST: "127.0.0.1",
         AUDIT_LOG_SYSLOG_PORT: `${server.address().port}`,
+        AUDIT_LOG_SYSLOG_PROTOCOL: "udp",
         AUDIT_LOG_SYSLOG_FACILITY: "local0",
       },
       writeEvent
@@ -113,6 +115,48 @@ describe("audit log output", () => {
     expect(message.endsWith(`${JSON.stringify(saved)}\n`)).toBe(true)
   })
 
+  it("sends audit logs to an IPv6 syslog host over UDP", async () => {
+    const server = dgram.createSocket("udp6")
+    await new Promise<void>(resolve => server.bind(0, "::1", resolve))
+    const received = new Promise<string>(resolve =>
+      server.once("message", msg => resolve(msg.toString()))
+    )
+
+    const saved = await withEnv(
+      {
+        AUDIT_LOG_OUTPUT: "syslog",
+        AUDIT_LOG_SYSLOG_HOST: "::1",
+        AUDIT_LOG_SYSLOG_PORT: `${server.address().port}`,
+        AUDIT_LOG_SYSLOG_PROTOCOL: "udp",
+        AUDIT_LOG_SYSLOG_FACILITY: "local0",
+      },
+      writeEvent
+    )
+
+    const message = await received
+    server.close()
+    expect(message.endsWith(JSON.stringify(saved))).toBe(true)
+  })
+
+  it("rejects facilities that are not syslog facility names", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation()
+
+    await withEnv(
+      {
+        AUDIT_LOG_OUTPUT: "syslog",
+        AUDIT_LOG_SYSLOG_HOST: "127.0.0.1",
+        AUDIT_LOG_SYSLOG_PROTOCOL: "udp",
+        AUDIT_LOG_SYSLOG_FACILITY: "constructor",
+      },
+      writeEvent
+    )
+
+    expect(consoleError).toHaveBeenCalledWith(
+      "bb-alert: Failed to output audit log",
+      new Error('Invalid AUDIT_LOG_SYSLOG_FACILITY "constructor"')
+    )
+  })
+
   it("still stores the audit log when the output is misconfigured", async () => {
     const consoleError = jest.spyOn(console, "error").mockImplementation()
 
@@ -137,8 +181,12 @@ describe("audit log output", () => {
       metadata: {},
     }
 
+    // withEnv sets backend-core env directly, so it skips the coercion these
+    // tests cover; reload the modules with process.env set instead
     const outputWithProcessEnv = async (vars: Record<string, string>) => {
-      const original = { ...process.env }
+      const previous = Object.fromEntries(
+        Object.keys(vars).map(key => [key, process.env[key]])
+      )
       Object.assign(process.env, vars)
       try {
         await jest.isolateModulesAsync(async () => {
@@ -146,7 +194,13 @@ describe("audit log output", () => {
           output(doc)
         })
       } finally {
-        process.env = original
+        for (const [key, value] of Object.entries(previous)) {
+          if (value === undefined) {
+            delete process.env[key]
+          } else {
+            process.env[key] = value
+          }
+        }
       }
     }
 
@@ -162,23 +216,17 @@ describe("audit log output", () => {
       expect(consoleError).not.toHaveBeenCalled()
     })
 
-    it("supports AUDIT_LOG_SYSLOG_FACILITY=0", async () => {
-      const server = dgram.createSocket("udp4")
-      await new Promise<void>(resolve => server.bind(0, "127.0.0.1", resolve))
-      const received = new Promise<string>(resolve =>
-        server.once("message", msg => resolve(msg.toString()))
-      )
+    it("does not send AUDIT_LOG_SYSLOG_FACILITY=false as the kern facility", async () => {
+      const lookup = jest.spyOn(dns, "lookup")
 
       await outputWithProcessEnv({
         AUDIT_LOG_OUTPUT: "syslog",
         AUDIT_LOG_SYSLOG_HOST: "127.0.0.1",
-        AUDIT_LOG_SYSLOG_PORT: `${server.address().port}`,
-        AUDIT_LOG_SYSLOG_FACILITY: "0",
+        AUDIT_LOG_SYSLOG_PROTOCOL: "udp",
+        AUDIT_LOG_SYSLOG_FACILITY: "false",
       })
 
-      const message = await received
-      server.close()
-      expect(message.startsWith("<6>1 ")).toBe(true)
+      expect(lookup).not.toHaveBeenCalled()
     })
   })
 })

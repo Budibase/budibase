@@ -110,14 +110,28 @@ describe("/api/global/auditlogs (%s)", () => {
   })
 
   describe("AUDIT_LOG_OUTPUT", () => {
-    it("writes new audit logs to stdout in the same format as the download", async () => {
-      const stdout = jest
+    let stdout: jest.SpyInstance
+
+    beforeEach(() => {
+      stdout = jest
         .spyOn(process.stdout, "write")
         .mockImplementation(() => true)
+    })
+
+    afterEach(() => {
+      stdout.mockRestore()
+    })
+
+    const writtenLines = (email: string) =>
+      stdout.mock.calls
+        .map(([chunk]) => chunk.toString())
+        .filter(line => line.includes(email))
+
+    it("writes new audit logs to stdout in the same format as the download", async () => {
       const email = "stdout-output@example.com"
 
-      // the queue writes asynchronously, keep output enabled until the
-      // download request has completed
+      // the audit log is saved by a queue job, wait until it has been output
+      // (which happens after the save) before downloading
       const response = await withEnv(
         { AUDIT_LOG_OUTPUT: "stdout" },
         async () => {
@@ -131,15 +145,15 @@ describe("/api/global/auditlogs (%s)", () => {
               () => events.user.created(structures.users.user({ email }))
             )
           )
+          for (let i = 0; i < 50 && writtenLines(email).length === 0; i++) {
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
           return await config.api.auditLogs.download({
             events: [Event.USER_CREATED],
           })
         }
       )
-      const written = stdout.mock.calls
-        .map(([chunk]) => chunk.toString())
-        .filter(line => line.includes(email))
-      stdout.mockRestore()
+      const written = writtenLines(email)
       expect(written).toHaveLength(1)
       expect(written[0].endsWith("\n")).toBe(true)
       const outputLog: AuditLogDoc = JSON.parse(written[0])
