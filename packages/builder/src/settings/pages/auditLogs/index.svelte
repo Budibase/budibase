@@ -422,8 +422,8 @@
 </LockedFeature>
 
 {#if selectedLog}
-  <!-- svelte-ignore a11y-no-static-element-interactions -->
-  <!-- svelte-ignore a11y-click-events-have-key-events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     id="side-panel"
     class:wide={wideSidePanel}
@@ -455,7 +455,7 @@
     <Divider />
 
     <div class="side-panel-body">
-      <div on:click={copySelectedMetadata} class="copy-icon">
+      <div onclick={copySelectedMetadata} class="copy-icon">
         <Icon name="copy" size="S" />
       </div>
       <CoreTextArea

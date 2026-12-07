@@ -9,6 +9,7 @@
     "build": {
       "inputs": [
         "default",
+        "^default",
         "{workspaceRoot}/scripts/*",
         "{workspaceRoot}/lerna.json",
         "{workspaceRoot}/.github/workflows/*",

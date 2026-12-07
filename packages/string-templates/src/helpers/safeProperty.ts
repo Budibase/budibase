@@ -42,14 +42,33 @@ const parsePropertyPath = (path: PropertyPath) => {
   }
 
   const segments: string[] = []
-  const tokens = /\.?(?:\[([^\]]*)\]|([^.[\]]+))/gy
-
-  while (tokens.lastIndex < input.length) {
-    const token = tokens.exec(input)
-    if (!token) {
+  let index = 0
+  while (index < input.length) {
+    if (input[index] === ".") {
+      index++
+    }
+    if (input[index] === "[") {
+      const end = input.indexOf("]", index + 1)
+      if (end === -1) {
+        return []
+      }
+      segments.push(input.slice(index + 1, end))
+      index = end + 1
+      continue
+    }
+    const start = index
+    while (
+      index < input.length &&
+      input[index] !== "." &&
+      input[index] !== "[" &&
+      input[index] !== "]"
+    ) {
+      index++
+    }
+    if (index === start) {
       return []
     }
-    segments.push(token[1] ?? token[2])
+    segments.push(input.slice(start, index))
   }
   return segments
 }

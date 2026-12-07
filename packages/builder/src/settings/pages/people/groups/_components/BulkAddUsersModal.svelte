@@ -94,12 +94,7 @@
 
   {#if !results}
     <div class="dropzone">
-      <input
-        id="file-upload"
-        accept=".csv"
-        type="file"
-        on:change={handleFile}
-      />
+      <input id="file-upload" accept=".csv" type="file" onchange={handleFile} />
       <label for="file-upload" class:uploaded={files[0]}>
         {#if files[0]}{files[0].name}{:else}Upload{/if}
       </label>
