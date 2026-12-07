@@ -29,11 +29,11 @@
 
   // Read once when the page opens
   const pwaEnabled = $licensing.pwaEnabled
-  const storedConfig = $workspaceStore.pwa
 
   let uploadingIcons = $state(false)
+  // A $state copy of the saved config, so edits stay on this page until saved
   let pwaConfig = $state<PWAManifest>(
-    storedConfig || {
+    $workspaceStore.pwa || {
       name: "",
       short_name: "",
       description: "",
@@ -51,15 +51,6 @@
   let iconStatusText = $derived(
     iconCount ? `${iconCount} icons uploaded` : undefined
   )
-
-  // A saved config is the store's own object, and edits are written to it too,
-  // so unsaved edits stay in the store until a save replaces the object
-  const edit = (changes: Partial<PWAManifest>) => {
-    Object.assign(pwaConfig, changes)
-    if (storedConfig) {
-      Object.assign(storedConfig, changes)
-    }
-  }
 
   // API errors are plain { message } objects, not Error instances
   const getMessage = (error: unknown) =>
@@ -91,7 +82,7 @@
   async function handlePWAZip(e: CustomEvent<File | undefined>) {
     const file = e.detail
     if (!file) {
-      edit({ icons: [] })
+      pwaConfig.icons = []
       notifications.success("PWA icons cleared")
       return
     }
@@ -102,7 +93,7 @@
       data.append("file", file)
       const result = await API.uploadPWAZip(data)
 
-      edit({ icons: result.icons })
+      pwaConfig.icons = result.icons
       notifications.success(`Processed ${pwaConfig.icons.length} icons`)
     } catch (error) {
       notifications.error(`Failed to process zip: ${getMessage(error)}`)
@@ -172,8 +163,7 @@
           <Label size="L">App name</Label>
           <div>
             <Input
-              value={pwaConfig.name}
-              on:change={e => edit({ name: e.detail })}
+              bind:value={pwaConfig.name}
               placeholder="Full name of your app"
               disabled={!pwaEnabled}
             />
@@ -184,8 +174,7 @@
           <Label size="L">Short name</Label>
           <div>
             <Input
-              value={pwaConfig.short_name}
-              on:change={e => edit({ short_name: e.detail })}
+              bind:value={pwaConfig.short_name}
               placeholder="Short name for app icon"
               disabled={!pwaEnabled}
             />
@@ -196,8 +185,7 @@
           <Label size="L">Description</Label>
           <div>
             <Input
-              value={pwaConfig.description}
-              on:change={e => edit({ description: e.detail })}
+              bind:value={pwaConfig.description}
               placeholder="Describe your app"
               disabled={!pwaEnabled}
             />
@@ -244,7 +232,7 @@
           <div>
             <ColorPicker
               value={pwaConfig.background_color}
-              on:change={e => edit({ background_color: e.detail })}
+              on:change={e => (pwaConfig.background_color = e.detail)}
             />
           </div>
         </div>
@@ -254,7 +242,7 @@
           <div>
             <ColorPicker
               value={pwaConfig.theme_color}
-              on:change={e => edit({ theme_color: e.detail })}
+              on:change={e => (pwaConfig.theme_color = e.detail)}
             />
           </div>
         </div>
@@ -275,8 +263,7 @@
           <Label size="L">Display mode</Label>
           <div>
             <Select
-              value={pwaConfig.display}
-              on:change={e => edit({ display: e.detail })}
+              bind:value={pwaConfig.display}
               options={DISPLAY_OPTIONS}
               disabled={!pwaEnabled}
             />
