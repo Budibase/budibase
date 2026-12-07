@@ -31,6 +31,7 @@ import dayjs from "dayjs"
 import { cloneDeep } from "lodash/fp"
 import { isRelationshipColumn } from "../../../db/utils"
 import env from "../../../environment"
+import { isTransactional } from "../../../integrations"
 import {
   type ExternalQuery,
   makeExternalQuery,
@@ -875,7 +876,7 @@ export class ExternalRequest<T extends Operation> {
     }
 
     const savesRelationships =
-      isSql &&
+      isTransactional(this.datasource) &&
       (operation === Operation.CREATE || operation === Operation.UPDATE) &&
       Object.values(table.schema).some(
         field =>

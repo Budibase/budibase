@@ -7,7 +7,11 @@ import {
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { enrichQueryJson } from "../../sdk/workspace/rows/utils"
-import { getIntegration, isDatasourcePlus } from "../index"
+import {
+  getIntegration,
+  isDatasourcePlus,
+  supportsTransactions,
+} from "../index"
 
 function isEnriched(
   json: QueryJson | EnrichedQueryJson
@@ -21,30 +25,17 @@ export type ExternalQuery = (
 
 export type TransactionQuery = DatasourcePlus["query"]
 
-interface TransactionalDatasource extends DatasourcePlus {
-  transaction<T>(run: (query: TransactionQuery) => Promise<T>): Promise<T>
-}
-
-function supportsTransactions(
-  integration: DatasourcePlus
-): integration is TransactionalDatasource {
-  return (
-    "transaction" in integration &&
-    typeof integration.transaction === "function"
-  )
-}
-
 export async function withExternalTransaction<T>({
   datasource,
   run,
 }: {
   datasource: Datasource
-  run: (transactionQuery?: ExternalQuery) => Promise<T>
+  run: (transactionQuery: ExternalQuery) => Promise<T>
 }): Promise<T> {
   const enriched = await sdk.datasources.enrich(datasource)
   const integration = await createQueryIntegration(enriched)
   if (!supportsTransactions(integration)) {
-    return run()
+    throw new Error("Datasource does not support transactions")
   }
 
   return integration.transaction(query =>
