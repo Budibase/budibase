@@ -1488,7 +1488,8 @@
 
 <style>
   .workspace-home {
-    background: var(--background-alt);
+    --home-surface-background: var(--spectrum-global-color-gray-100);
+    background: var(--background);
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
@@ -1496,6 +1497,14 @@
     overflow-y: auto;
     padding: 0 var(--spacing-l);
     box-sizing: border-box;
+  }
+
+  :global(.spectrum--darkest) .workspace-home {
+    --home-surface-background: color-mix(
+      in srgb,
+      var(--spectrum-global-color-gray-100),
+      var(--spectrum-global-color-gray-200)
+    );
   }
 
   .content {
@@ -1572,7 +1581,7 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    background: var(--background-alt);
+    background: var(--background);
     display: flex;
     align-items: center;
     justify-content: space-between;

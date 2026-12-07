@@ -183,7 +183,7 @@
   }
 
   .metric-card {
-    background: var(--spectrum-global-color-gray-100);
+    background: var(--home-surface-background);
     border-radius: 4px;
     padding: var(--spacing-m) var(--spacing-l);
     display: flex;
