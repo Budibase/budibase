@@ -33,7 +33,7 @@
     "@rollup/plugin-inject": "^5.0.5",
     "@rollup/plugin-json": "^4.1.0",
     "@rollup/plugin-node-resolve": "^15.2.3",
-    "@rollup/plugin-typescript": "8.3.0",
+    "@rollup/plugin-typescript": "12.3.1",
     "@types/doctrine": "^0.0.9",
     "doctrine": "^3.0.0",
     "marked": "^4.0.10",

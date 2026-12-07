@@ -100,6 +100,14 @@ For example, if I command `git add, commit, push` go ahead and do that once. Any
   in square brackets, e.g. [BUDI-1234]. The link to the bug should go into the
   "Addresses" section of pull_request_template.md.
 
+### Public Cloud hotfixes
+
+- Fetch the deployed release branch with `git fetch origin cloud` and create the hotfix branch with `git switch -c hotfix/<name> origin/cloud`.
+- Implement and test the smallest safe fix. Push the hotfix branch and open a draft PR targeting `cloud`. For this flow, use `origin/cloud` as the base throughout and do not update the hotfix branch from `master`.
+- After checks and human review pass, merging into `cloud` triggers automatic merge-back to public and private `master` and dispatches the Cloud hotfix workflow. The workflow selects the revision and deploys it. The manual trigger is available for recovery.
+
+See the [public Cloud hotfix release flow](https://github.com/Budibase/budibase-deploys/blob/master/docs/RELEASE_FLOW.md#3-public-cloud-hotfix).
+
 ## Browser use
 
 - If you're browsing the Budibase product in a browser, you can find
