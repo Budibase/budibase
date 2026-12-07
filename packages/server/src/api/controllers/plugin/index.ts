@@ -139,7 +139,7 @@ export async function create(
       origin
     )
 
-    clientAppSocket?.emit("plugins-update", { name, hash: doc.hash })
+    clientAppSocket?.emit("plugin-update", { name: doc.name, hash: doc.hash })
     ctx.body = { plugin: doc }
   } catch (err: any) {
     const errMsg = err?.message ? err?.message : err
@@ -170,6 +170,7 @@ export async function destroy(ctx: UserCtx<void, DeletePluginResponse>) {
 
   try {
     await pro.plugins.deletePlugin(pluginId)
+    clientAppSocket?.emit("plugin-delete", { pluginId })
 
     ctx.body = { message: `Plugin ${ctx.params.pluginId} deleted.` }
   } catch (err: any) {

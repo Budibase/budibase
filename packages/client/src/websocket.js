@@ -1,4 +1,9 @@
-import { builderStore, environmentStore, notificationStore } from "@/stores"
+import {
+  builderStore,
+  environmentStore,
+  eventStore,
+  notificationStore,
+} from "@/stores"
 import { get } from "svelte/store"
 import { createWebsocket } from "@budibase/frontend-core"
 
@@ -22,5 +27,11 @@ export const initWebsocket = () => {
   socket.on("plugin-update", data => {
     builderStore.actions.updateUsedPlugin(data.name, data.hash)
     notificationStore.actions.info(`"${data.name}" plugin reloaded`)
+  })
+
+  // A deleted plugin has no script to reload, so only the builder's component
+  // definitions need refreshing
+  socket.on("plugin-delete", () => {
+    eventStore.actions.dispatchEvent("reload-plugin")
   })
 }
