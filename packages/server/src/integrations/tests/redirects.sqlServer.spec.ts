@@ -106,7 +106,8 @@ async function startRedirectingSqlServer(target: {
     const packetLength = () => (buffer[2] << 8) | buffer[3]
     socket.on("error", () => {})
     socket.on("data", chunk => {
-      buffer = concat(buffer, new Uint8Array(chunk))
+      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk
+      buffer = concat(buffer, new Uint8Array(bytes))
       while (buffer.length >= 8 && buffer.length >= packetLength()) {
         const type = buffer[0]
         buffer = buffer.subarray(packetLength())
@@ -153,6 +154,7 @@ describe("SQL Server and routing redirects", () => {
       password: "password",
       database: "master",
       schema: "dbo",
+      encrypt: false,
     }).testConnection()
 
   it("does not follow a routing redirect to a blocked host", async () => {

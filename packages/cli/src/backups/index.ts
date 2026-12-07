@@ -2,6 +2,7 @@ import { Command } from "../structures/Command"
 import { CommandWord } from "../constants"
 import fs from "fs"
 import { join } from "path"
+import * as tar from "tar"
 import { getAllDbs } from "../core/db"
 import { progressBar, httpCall } from "../utils"
 import {
@@ -13,8 +14,6 @@ import {
   getPouches,
 } from "./utils"
 import { exportObjects, importObjects } from "./objectStore"
-
-const tar = require("tar")
 
 type BackupOpts = { env?: string; import?: string; export?: string }
 
@@ -47,9 +46,8 @@ async function exportBackup(opts: BackupOpts) {
   bar.stop()
   console.log("S3 Export")
   await exportObjects()
-  tar.create(
+  await tar.create(
     {
-      sync: true,
       gzip: true,
       file: filename,
       cwd: join(TEMP_DIR),
@@ -72,8 +70,7 @@ async function importBackup(opts: BackupOpts) {
     fs.rmSync(TEMP_DIR, { recursive: true })
   }
   fs.mkdirSync(TEMP_DIR)
-  tar.extract({
-    sync: true,
+  await tar.extract({
     cwd: join(TEMP_DIR),
     file: filename,
   })
