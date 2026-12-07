@@ -294,6 +294,169 @@ describe("Function editor route", () => {
     expect(screen.queryByText("Build succeeded")).not.toBeInTheDocument()
   })
 
+  it("builds another Function while a build is pending and saves edits on return", async () => {
+    let finishA: (value: FunctionResponse) => void = () => undefined
+    let finishB: (value: FunctionResponse) => void = () => undefined
+    const pendingA = new Promise<FunctionResponse>(resolve => {
+      finishA = resolve
+    })
+    const pendingB = new Promise<FunctionResponse>(resolve => {
+      finishB = resolve
+    })
+    const functionA = { ...createFunction("function-a"), source: "A original" }
+    const functionB = { ...createFunction("function-b"), source: "B original" }
+    const builtA = { ...functionA, _rev: "2-a", readiness: "ready" as const }
+    mocks.fetchOne.mockImplementation(async (id: string) =>
+      id === functionA._id ? functionA : functionB
+    )
+    mocks.build.mockReturnValueOnce(pendingA).mockReturnValueOnce(pendingB)
+    mocks.save.mockImplementation(async (fn, request) => ({
+      ...fn,
+      ...request,
+      _rev: fn._id === functionB._id ? "2-b" : "3-a",
+      readiness: "build_required",
+    }))
+    mocks.available.set(true)
+    render(FunctionPage)
+    const buildA = await screen.findByRole("button", { name: "Build function" })
+
+    vi.useFakeTimers()
+    await fireEvent.click(buildA)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(mocks.build).toHaveBeenCalledExactlyOnceWith(functionA)
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "A edited before switching" },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(mocks.save).not.toHaveBeenCalled()
+
+    await act(async () => {
+      mocks.params.set({
+        workspaceId: "app_dev_one",
+        functionId: functionB._id,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "B edited" },
+    })
+    const buildB = screen.getByRole("button", { name: "Build function" })
+    expect(buildB).toBeEnabled()
+    await fireEvent.click(buildB)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(mocks.build).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        _id: functionB._id,
+        _rev: "2-b",
+        source: "B edited",
+      })
+    )
+
+    await act(async () => {
+      mocks.params.set({
+        workspaceId: "app_dev_one",
+        functionId: functionA._id,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole("button", { name: "Building..." })).toBeDisabled()
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "A edited after returning" },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(mocks.save).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      finishA(builtA)
+      await pendingA
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(mocks.save).toHaveBeenCalledTimes(2)
+    expect(mocks.save).toHaveBeenLastCalledWith(
+      builtA,
+      expect.objectContaining({
+        _rev: "2-a",
+        source: "A edited after returning",
+      })
+    )
+
+    await act(async () => {
+      finishB({
+        ...functionB,
+        _rev: "3-b",
+        source: "B edited",
+        readiness: "ready",
+      })
+      await pendingB
+    })
+    expect(screen.getByTestId("function-name")).toHaveTextContent(
+      functionA.name
+    )
+    expect(screen.getByRole("textbox")).toHaveValue("A edited after returning")
+    expect(screen.getByRole("button", { name: "Build function" })).toBeEnabled()
+  })
+
+  it("uses the build revision when a return load finishes with an older revision", async () => {
+    let finishBuild: (value: FunctionResponse) => void = () => undefined
+    let finishReload: (value: FunctionResponse) => void = () => undefined
+    const pendingBuild = new Promise<FunctionResponse>(resolve => {
+      finishBuild = resolve
+    })
+    const pendingReload = new Promise<FunctionResponse>(resolve => {
+      finishReload = resolve
+    })
+    const functionA = createFunction("function-a")
+    const builtA = { ...functionA, _rev: "2-a", readiness: "ready" as const }
+    mocks.fetchOne
+      .mockResolvedValueOnce(functionA)
+      .mockResolvedValueOnce(createFunction("function-b"))
+      .mockReturnValueOnce(pendingReload)
+    mocks.build.mockReturnValueOnce(pendingBuild)
+    mocks.save.mockImplementation(async (fn, request) => ({
+      ...fn,
+      ...request,
+      _rev: "3-a",
+    }))
+    mocks.available.set(true)
+    render(FunctionPage)
+    const build = await screen.findByRole("button", { name: "Build function" })
+
+    vi.useFakeTimers()
+    await fireEvent.click(build)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    await act(async () => {
+      mocks.params.set({ workspaceId: "app_dev_one", functionId: "function-b" })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await act(async () => {
+      mocks.params.set({ workspaceId: "app_dev_one", functionId: "function-a" })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(mocks.fetchOne).toHaveBeenNthCalledWith(3, functionA._id)
+    await act(async () => {
+      finishBuild(builtA)
+      await pendingBuild
+    })
+    await act(async () => {
+      finishReload(functionA)
+      await pendingReload
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "A edited after reloading" },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+      builtA,
+      expect.objectContaining({
+        _rev: "2-a",
+        source: "A edited after reloading",
+      })
+    )
+  })
+
   it("saves edits made during a build against the revision returned by the build", async () => {
     let resolveBuild: (value: FunctionResponse) => void = () => undefined
     const pendingBuild = new Promise<FunctionResponse>(resolve => {

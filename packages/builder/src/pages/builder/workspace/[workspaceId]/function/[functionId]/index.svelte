@@ -1,3 +1,15 @@
+<script lang="ts" module>
+  import type { FunctionResponse } from "@budibase/types"
+  import { writable } from "svelte/store"
+
+  interface BuildRequest {
+    revision?: string
+    promise: Promise<FunctionResponse>
+  }
+
+  const buildRequests = writable(new Map<string, BuildRequest>())
+</script>
+
 <script lang="ts">
   import { functionsAvailable } from "@/stores/builder/functionsAvailability"
   import FunctionTrustNotice from "../FunctionTrustNotice.svelte"
@@ -19,7 +31,6 @@
     FunctionBuildDiagnostic,
     FunctionInputDefinition,
     FunctionQueryCapabilityInput,
-    FunctionResponse,
   } from "@budibase/types"
   import { params } from "@roxi/routify"
   import { debounce } from "lodash"
@@ -32,11 +43,6 @@
   import { canManageFunctions } from "../permissions"
   import { getFunctionEditorCapabilities } from "../functionCompletions"
 
-  interface BuildOperation {
-    load: Promise<FunctionResponse>
-    request?: Promise<FunctionResponse>
-  }
-
   let fn: FunctionResponse | undefined
   let loading = true
   let error = ""
@@ -46,8 +52,7 @@
   let diagnostics: FunctionBuildDiagnostic[] = []
   let validating = false
   let validationFailed = false
-  let saving = false
-  let buildOperation: BuildOperation | undefined
+  let preparingBuild: Promise<FunctionResponse> | undefined
   let buildSuccessTimeout: ReturnType<typeof setTimeout> | undefined
   let queriesDirty = false
   let inputsDirty = false
@@ -68,16 +73,17 @@
   }
   $: sourceDirty = !!fn && source !== savedSource
   $: draftDirty = sourceDirty || queriesDirty || inputsDirty
-  $: buildingHere = !!buildOperation && buildOperation.load === currentLoad
+  $: activeBuild = $buildRequests.get(functionId)
+  $: buildingHere =
+    !!activeBuild || (!!currentLoad && preparingBuild === currentLoad)
   $: buildDisabled =
     !fn ||
     buildingHere ||
-    !!buildOperation?.request ||
     queriesDirty ||
     inputsDirty ||
     (!sourceDirty && fn.readiness === "ready")
   $: displayedReadiness = draftDirty ? "build_required" : fn?.readiness
-  $: showBuildSpinner = buildingHere && !!buildOperation?.request
+  $: showBuildSpinner = !!activeBuild
   $: showBuildRetry = !buildingHere && displayedReadiness === "build_failed"
   $: showBuildSuccess =
     displayedReadiness === "ready" && buildSuccessTimeout !== undefined
@@ -145,12 +151,12 @@
     debouncedValidate(value, fn, request)
   }
 
-  const validateChangedSource = (value: string) => {
+  const validateChangedSource = (value: string, id: string) => {
     if (value !== lastObservedSource) {
       lastObservedSource = value
       validate(value)
       if (value !== savedSource) {
-        debouncedSave()
+        debouncedSave(id)
       } else {
         debouncedSave.cancel()
       }
@@ -158,7 +164,7 @@
   }
 
   $: if (fn) {
-    validateChangedSource(source)
+    validateChangedSource(source, fn._id)
   }
 
   const fetchFunction = async (id: string): Promise<FunctionResponse> => {
@@ -170,6 +176,7 @@
   }
 
   const load = async (id: string) => {
+    const buildAtLoad = $buildRequests.get(id)
     fn = undefined
     clearBuildSuccess()
     debouncedSave.cancel()
@@ -202,6 +209,10 @@
           ? loadedFunction.lastBuild?.diagnostics || []
           : []
       validate(source)
+      const pendingBuild = $buildRequests.get(id) ?? buildAtLoad
+      if (pendingBuild) {
+        void observeBuild(pendingLoad, pendingBuild)
+      }
     }
     error = loadError
     loading = false
@@ -216,7 +227,7 @@
     const id = fn._id
     debouncedSave.cancel()
     pendingCapabilities = capabilities
-    if (!(await saveCoordinator.save())) {
+    if (!(await saveDraft(id))) {
       throw new Error(actionError || "Unable to save linked queries")
     }
     if (!destroyed && enabled && functionId === id) {
@@ -232,7 +243,7 @@
     const id = fn._id
     debouncedSave.cancel()
     pendingInputSchema = inputSchema
-    if (!(await saveCoordinator.save())) {
+    if (!(await saveDraft(id))) {
       throw new Error(actionError || "Unable to save inputs")
     }
     if (!destroyed && enabled && functionId === id) {
@@ -241,14 +252,26 @@
     }
   }
 
-  const persistDraft = async (): Promise<boolean> => {
+  const savingFunctions = new Set<string>()
+
+  const persistDraft = async (id: string): Promise<boolean> => {
+    if (fn?._id !== id || functionId !== id) {
+      return false
+    }
     const loadAtSave = currentLoad
-    const buildRequest = buildOperation?.request
+    const buildRequest = $buildRequests.get(id)
     if (buildRequest) {
       // A build writes a new revision. Save edits against that revision once it returns.
-      await buildRequest.catch(() => undefined)
-      if (currentLoad !== loadAtSave) {
+      const builtFunction = await buildRequest.promise.catch(() => undefined)
+      if (currentLoad !== loadAtSave && !destroyed) {
         return false
+      }
+      if (
+        builtFunction &&
+        fn?._id === id &&
+        fn._rev === buildRequest.revision
+      ) {
+        fn = builtFunction
       }
     }
     const functionToSave = fn
@@ -263,7 +286,7 @@
       return true
     }
     const sourceToSave = source
-    saving = true
+    savingFunctions.add(id)
     if (!validationFailed) {
       actionError = ""
     }
@@ -292,7 +315,7 @@
         pendingCapabilities = undefined
       }
       if (source !== sourceToSave && !destroyed) {
-        void saveCoordinator.save()
+        void saveDraft(id)
       }
       return true
     } catch (saveError) {
@@ -308,47 +331,39 @@
       }
       return false
     } finally {
-      saving = false
+      savingFunctions.delete(id)
     }
   }
 
-  const saveCoordinator = createSaveCoordinator(persistDraft)
-  const debouncedSave = debounce(() => saveCoordinator.save(), 500)
-
-  const build = async () => {
-    if (!fn || !currentLoad || buildDisabled) {
-      return
+  const saveCoordinators = new Map<
+    string,
+    ReturnType<typeof createSaveCoordinator>
+  >()
+  const saveDraft = (id: string) => {
+    let coordinator = saveCoordinators.get(id)
+    if (!coordinator) {
+      coordinator = createSaveCoordinator(() => persistDraft(id))
+      saveCoordinators.set(id, coordinator)
     }
-    let operation: BuildOperation = { load: currentLoad }
-    buildOperation = operation
-    clearBuildSuccess()
-    clearPreviewValidation()
-    debouncedSave.cancel()
-    actionError = ""
+    return coordinator.save()
+  }
+  const debouncedSave = debounce(saveDraft, 500)
+
+  const observeBuild = async (
+    load: Promise<FunctionResponse>,
+    request: BuildRequest
+  ) => {
     try {
-      const saved = await saveCoordinator.save()
+      const builtFunction = await request.promise
       if (
-        !saved ||
-        currentLoad !== operation.load ||
-        !fn ||
-        source !== savedSource ||
-        queriesDirty ||
-        inputsDirty
+        currentLoad !== load ||
+        fn?._id !== builtFunction._id ||
+        (fn._rev !== request.revision && fn._rev !== builtFunction._rev)
       ) {
         return
       }
-
-      const functionToBuild = fn
-      clearPreviewValidation()
-      const buildRequest = functionStore.build(functionToBuild)
-      operation = { ...operation, request: buildRequest }
-      buildOperation = operation
-      const builtFunction = await buildRequest
-      if (currentLoad !== operation.load) {
-        return
-      }
       fn = builtFunction
-      if (source !== functionToBuild.source) {
+      if (source !== builtFunction.source) {
         return
       }
       diagnostics = fn.lastBuild?.diagnostics || []
@@ -360,12 +375,55 @@
         notifications.error("Function build failed")
       }
     } catch (buildError) {
-      if (currentLoad === operation.load) {
+      if (currentLoad === load) {
+        actionError = getErrorMessage(buildError) || "Unable to build Function"
+      }
+    }
+  }
+
+  const build = async () => {
+    if (!fn || !currentLoad || buildDisabled) {
+      return
+    }
+    const id = fn._id
+    const loadAtBuild = currentLoad
+    preparingBuild = loadAtBuild
+    clearBuildSuccess()
+    clearPreviewValidation()
+    debouncedSave.cancel()
+    actionError = ""
+    try {
+      const saved = await saveDraft(id)
+      if (
+        !saved ||
+        currentLoad !== loadAtBuild ||
+        !fn ||
+        $buildRequests.has(id) ||
+        source !== savedSource ||
+        queriesDirty ||
+        inputsDirty
+      ) {
+        return
+      }
+
+      clearPreviewValidation()
+      const request = { revision: fn._rev, promise: functionStore.build(fn) }
+      buildRequests.update(requests => requests.set(id, request))
+      try {
+        await observeBuild(loadAtBuild, request)
+      } finally {
+        buildRequests.update(requests => {
+          requests.delete(id)
+          return requests
+        })
+      }
+    } catch (buildError) {
+      if (currentLoad === loadAtBuild) {
         actionError = getErrorMessage(buildError) || "Unable to build Function"
       }
     } finally {
-      if (buildOperation === operation) {
-        buildOperation = undefined
+      if (preparingBuild === loadAtBuild) {
+        preparingBuild = undefined
       }
     }
   }
@@ -384,8 +442,8 @@
     validationRequest += 1
     clearBuildSuccess()
     debouncedSave.cancel()
-    if (source !== savedSource || saving) {
-      void saveCoordinator.save()
+    if (fn && (source !== savedSource || savingFunctions.has(fn._id))) {
+      void saveDraft(fn._id)
     }
   })
 </script>
