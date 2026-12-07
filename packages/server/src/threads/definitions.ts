@@ -37,6 +37,7 @@ export interface QueryEvent
   queryId?: string
   environmentVariables?: Record<string, string>
   parameters: QueryEventParameters
+  parameterBindings?: string[]
   ctx?: QueryEventCtx
   // Set only by the query preview path, which is builder authenticated. Never
   // set on execution, so the request preview cannot reach an app end user.
