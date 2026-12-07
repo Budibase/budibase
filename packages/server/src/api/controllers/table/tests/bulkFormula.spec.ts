@@ -21,7 +21,7 @@ jest.mock("../../row/staticFormula", () => ({
 jest.mock("../utils", () => ({ clearColumns: jest.fn() }))
 
 describe("static formula checks on table save", () => {
-  const oldTable: Table = {
+  const tableWithStaticFormula = {
     name: "Orders",
     type: "table",
     sourceId: INTERNAL_TABLE_SOURCE_ID,
@@ -34,18 +34,48 @@ describe("static formula checks on table save", () => {
         formula: "{{ amount }}",
       },
     },
-  }
+  } satisfies Table
 
   beforeEach(() => jest.clearAllMocks())
+
+  it("recalculates when a static formula column is added", async () => {
+    const oldTable = { ...tableWithStaticFormula, schema: {} }
+
+    await runStaticFormulaChecks(tableWithStaticFormula, { oldTable })
+
+    expect(updateAllFormulasInTable).toHaveBeenCalledWith(
+      tableWithStaticFormula
+    )
+  })
+
+  it("recalculates when a dynamic formula becomes static", async () => {
+    const oldTable: Table = {
+      ...tableWithStaticFormula,
+      schema: {
+        total: {
+          ...tableWithStaticFormula.schema.total,
+          formulaType: FormulaType.DYNAMIC,
+        },
+      },
+    }
+
+    await runStaticFormulaChecks(tableWithStaticFormula, { oldTable })
+
+    expect(updateAllFormulasInTable).toHaveBeenCalledWith(
+      tableWithStaticFormula
+    )
+  })
 
   it.each([{ width: 200 }, { order: 2 }])(
     "skips recalculation for a layout change %j",
     async change => {
       const table = {
-        ...oldTable,
-        schema: { total: { ...oldTable.schema.total, ...change } },
+        ...tableWithStaticFormula,
+        schema: {
+          total: { ...tableWithStaticFormula.schema.total, ...change },
+        },
       }
-      await runStaticFormulaChecks(table, { oldTable })
+      await runStaticFormulaChecks(table, { oldTable: tableWithStaticFormula })
       expect(updateAllFormulasInTable).not.toHaveBeenCalled()
     }
   )
@@ -55,10 +85,10 @@ describe("static formula checks on table save", () => {
     { responseType: FieldType.NUMBER as const },
   ])("recalculates when a formula setting changes %j", async change => {
     const table = {
-      ...oldTable,
-      schema: { total: { ...oldTable.schema.total, ...change } },
+      ...tableWithStaticFormula,
+      schema: { total: { ...tableWithStaticFormula.schema.total, ...change } },
     }
-    await runStaticFormulaChecks(table, { oldTable })
+    await runStaticFormulaChecks(table, { oldTable: tableWithStaticFormula })
     expect(updateAllFormulasInTable).toHaveBeenCalledWith(table)
   })
 })
