@@ -29,6 +29,6 @@ export async function proxyFetch(
     url,
   })
 
-  // @ts-expect-error - dispatcher is a valid option for fetch in Node.js
-  return fetch(input, { ...init, dispatcher })
+  const requestInit = { ...init, dispatcher }
+  return fetch(input, requestInit)
 }
