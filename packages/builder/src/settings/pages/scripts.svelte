@@ -36,13 +36,15 @@
     },
   }
 
-  let selectedScript: AppScript | undefined
-  let isNew = false
-  let confirmDeleteModal: any
+  let selectedScript = $state<AppScript>()
+  let isNew = $state(false)
+  let confirmDeleteModal = $state<ConfirmDialog>()
 
-  $: nameError = selectedScript?.name ? undefined : "Please enter a name"
-  $: invalid = !!nameError
-  $: enabled = $licensing.customAppScriptsEnabled
+  let nameError = $derived(
+    selectedScript?.name ? undefined : "Please enter a name"
+  )
+  let invalid = $derived(!!nameError)
+  let enabled = $derived($licensing.customAppScriptsEnabled)
 
   const addScript = () => {
     const name = getSequentialName($workspaceStore.scripts, "Script ", {
@@ -53,8 +55,8 @@
     isNew = true
   }
 
-  const editScript = (e: any) => {
-    selectedScript = { ...(e.detail as AppScript) }
+  const editScript = (e: CustomEvent<AppScript>) => {
+    selectedScript = { ...e.detail }
     isNew = false
   }
 
@@ -66,9 +68,10 @@
     if (!selectedScript) {
       return
     }
+    const script = $state.snapshot(selectedScript)
     const newScripts = $workspaceStore.scripts
-      .filter(script => script.id !== selectedScript!.id)
-      .concat([selectedScript])
+      .filter(existing => existing.id !== script.id)
+      .concat([script])
     await workspaceStore.updateWorkspace({ scripts: newScripts })
     notifications.success("Script saved successfully")
     selectedScript = undefined
@@ -82,8 +85,9 @@
     if (!selectedScript) {
       return
     }
+    const { id } = selectedScript
     const newScripts = $workspaceStore.scripts.filter(
-      script => script.id !== selectedScript!.id
+      script => script.id !== id
     )
     await workspaceStore.updateWorkspace({ scripts: newScripts })
     notifications.success("Script deleted successfully")

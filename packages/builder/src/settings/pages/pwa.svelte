@@ -9,11 +9,12 @@
     ColorPicker,
     Button,
     Label,
-    File,
+    File as FileInput,
     notifications,
     Select,
     Helpers,
   } from "@budibase/bbui"
+  import type { PWAManifest } from "@budibase/types"
   import { workspaceStore } from "@/stores/builder"
   import { licensing } from "@/stores/portal/licensing"
   import { API } from "@/api"
@@ -26,24 +27,45 @@
     { label: "Minimal UI", value: "minimal-ui" },
   ]
 
-  let pwaEnabled = $licensing.pwaEnabled
-  let uploadingIcons = false
+  // Read once when the page opens
+  const pwaEnabled = $licensing.pwaEnabled
+  const storedConfig = $workspaceStore.pwa
 
-  let pwaConfig = $workspaceStore.pwa || {
-    name: "",
-    short_name: "",
-    description: "",
-    icons: [],
-    screenshots: [],
-    background_color: "#FFFFFF",
-    theme_color: "#FFFFFF",
-    display: "standalone",
-    start_url: "",
-    scope: "",
+  let uploadingIcons = $state(false)
+  let pwaConfig = $state<PWAManifest>(
+    storedConfig || {
+      name: "",
+      short_name: "",
+      description: "",
+      icons: [],
+      screenshots: [],
+      background_color: "#FFFFFF",
+      theme_color: "#FFFFFF",
+      display: "standalone",
+      start_url: "",
+      scope: "",
+    }
+  )
+
+  let iconCount = $derived(pwaConfig.icons?.length || 0)
+  let iconStatusText = $derived(
+    iconCount ? `${iconCount} icons uploaded` : undefined
+  )
+
+  // A saved config is the store's own object, and edits are written to it too,
+  // so unsaved edits stay in the store until a save replaces the object
+  const edit = (changes: Partial<PWAManifest>) => {
+    Object.assign(pwaConfig, changes)
+    if (storedConfig) {
+      Object.assign(storedConfig, changes)
+    }
   }
 
-  $: iconCount = pwaConfig.icons?.length || 0
-  $: iconStatusText = iconCount ? `${iconCount} icons uploaded` : undefined
+  // API errors are plain { message } objects, not Error instances
+  const getMessage = (error: unknown) =>
+    error && typeof error === "object" && "message" in error
+      ? error.message
+      : undefined
 
   function getCssVariableValue(cssVar: string) {
     try {
@@ -66,25 +88,24 @@
     }
   }
 
-  async function handlePWAZip(e: CustomEvent) {
-    if (!e.detail) {
-      pwaConfig.icons = []
+  async function handlePWAZip(e: CustomEvent<File | undefined>) {
+    const file = e.detail
+    if (!file) {
+      edit({ icons: [] })
       notifications.success("PWA icons cleared")
       return
     }
 
-    const file: File = e.detail as File
-
     try {
       uploadingIcons = true
       const data = new FormData()
-      data.append("file", file as any)
+      data.append("file", file)
       const result = await API.uploadPWAZip(data)
 
-      pwaConfig.icons = result.icons
+      edit({ icons: result.icons })
       notifications.success(`Processed ${pwaConfig.icons.length} icons`)
-    } catch (error: any) {
-      notifications.error("Failed to process zip: " + error.message)
+    } catch (error) {
+      notifications.error(`Failed to process zip: ${getMessage(error)}`)
     } finally {
       uploadingIcons = false
     }
@@ -93,7 +114,7 @@
   const handleSubmit = async () => {
     try {
       const pwaConfigToSave = {
-        ...pwaConfig,
+        ...$state.snapshot(pwaConfig),
         background_color: getCssVariableValue(pwaConfig.background_color),
         theme_color: getCssVariableValue(pwaConfig.theme_color),
       }
@@ -105,14 +126,6 @@
     } catch (error) {
       notifications.error("Error saving PWA settings")
     }
-  }
-
-  const handleThemeColorChange = (e: CustomEvent) => {
-    pwaConfig.theme_color = e.detail
-  }
-
-  const handleBackgroundColorChange = (e: CustomEvent) => {
-    pwaConfig.background_color = e.detail
   }
 </script>
 
@@ -159,7 +172,8 @@
           <Label size="L">App name</Label>
           <div>
             <Input
-              bind:value={pwaConfig.name}
+              value={pwaConfig.name}
+              on:change={e => edit({ name: e.detail })}
               placeholder="Full name of your app"
               disabled={!pwaEnabled}
             />
@@ -170,7 +184,8 @@
           <Label size="L">Short name</Label>
           <div>
             <Input
-              bind:value={pwaConfig.short_name}
+              value={pwaConfig.short_name}
+              on:change={e => edit({ short_name: e.detail })}
               placeholder="Short name for app icon"
               disabled={!pwaEnabled}
             />
@@ -181,7 +196,8 @@
           <Label size="L">Description</Label>
           <div>
             <Input
-              bind:value={pwaConfig.description}
+              value={pwaConfig.description}
+              on:change={e => edit({ description: e.detail })}
               placeholder="Describe your app"
               disabled={!pwaEnabled}
             />
@@ -211,7 +227,7 @@
             />
           </div>
           <div>
-            <File
+            <FileInput
               title="Upload zip"
               handleFileTooLarge={() =>
                 notifications.error("File too large. 20mb limit")}
@@ -228,7 +244,7 @@
           <div>
             <ColorPicker
               value={pwaConfig.background_color}
-              on:change={handleBackgroundColorChange}
+              on:change={e => edit({ background_color: e.detail })}
             />
           </div>
         </div>
@@ -238,7 +254,7 @@
           <div>
             <ColorPicker
               value={pwaConfig.theme_color}
-              on:change={handleThemeColorChange}
+              on:change={e => edit({ theme_color: e.detail })}
             />
           </div>
         </div>
@@ -259,7 +275,8 @@
           <Label size="L">Display mode</Label>
           <div>
             <Select
-              bind:value={pwaConfig.display}
+              value={pwaConfig.display}
+              on:change={e => edit({ display: e.detail })}
               options={DISPLAY_OPTIONS}
               disabled={!pwaEnabled}
             />
