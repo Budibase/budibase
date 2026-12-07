@@ -15,6 +15,7 @@
     snippets,
     themeStore,
   } from "@/stores/builder"
+  import { plugins } from "@/stores/portal"
   import { Body, Heading, Icon, Layout, notifications } from "@budibase/bbui"
   import { ClientAppSkeleton } from "@budibase/frontend-core"
   import ErrorSVG from "@budibase/frontend-core/assets/error.svg?raw"
@@ -198,10 +199,7 @@
       const { id, definition } = data
       await componentStore.handleEjectBlock(id, definition)
     } else if (type === "reload-plugin") {
-      await Promise.all([
-        componentStore.refreshDefinitions($workspaceStore.appId),
-        workspaceStore.refreshUsedPlugins(),
-      ])
+      await plugins.refresh()
     } else if (type === "drop-new-component") {
       const { component, parent, index, props } = data
       componentTreeSearchStore.clearSearch()
