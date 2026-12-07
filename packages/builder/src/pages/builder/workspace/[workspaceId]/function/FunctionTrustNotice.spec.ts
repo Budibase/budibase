@@ -1,13 +1,18 @@
-import { render, screen } from "@testing-library/svelte"
+import { fireEvent, render, screen } from "@testing-library/svelte"
 import { describe, expect, it } from "vitest"
 import FunctionTrustNotice from "./FunctionTrustNotice.svelte"
 
 describe("Function trusted author warning", () => {
-  it("explains the credentialed worker and native failure boundary", () => {
+  it("keeps safety guidance collapsed until requested", async () => {
     render(FunctionTrustNotice)
     const warning = screen.getByLabelText(
       "Functions alpha trusted author warning"
     )
+    expect(warning).not.toBeVisible()
+
+    await fireEvent.click(screen.getByText("Function safety"))
+
+    expect(warning).toBeVisible()
     expect(warning).toHaveTextContent(
       "application credentials and network access"
     )

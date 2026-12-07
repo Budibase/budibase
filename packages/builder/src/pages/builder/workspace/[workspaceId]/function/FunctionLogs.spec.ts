@@ -201,6 +201,23 @@ describe("FunctionLogs", () => {
     )
   })
 
+  it("refreshes from the compact header when there are no runs", async () => {
+    api.getFunctionRuns
+      .mockResolvedValueOnce(runsResponse([]))
+      .mockResolvedValueOnce(runsResponse([makeRun("success")]))
+
+    render(FunctionLogs, { functionId: "fn_one", compact: true })
+    const empty = await screen.findByTestId("function-logs-empty")
+    expect(
+      within(empty).queryByRole("button", { name: "Refresh" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
+
+    expect(
+      await screen.findByRole("button", { name: /View .* run from/ })
+    ).toBeInTheDocument()
+  })
+
   it("shows an error state and retries", async () => {
     api.getFunctionRuns
       .mockRejectedValueOnce(new Error("History unavailable"))
