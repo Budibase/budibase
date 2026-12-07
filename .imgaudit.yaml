@@ -1,0 +1,12 @@
+# Advisory container image audit configuration.
+# Findings are reported but never fail the build.
+fail-on: none
+
+# Budibase publishes these images itself, so their tags and lifecycle are not
+# third-party risk. Keep auditing everything else, including base images.
+ignore-images:
+  - budibase/apps*
+  - budibase/worker*
+  - budibase/proxy*
+  - budibase/minio*
+  - budibase/database*
