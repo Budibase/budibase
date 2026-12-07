@@ -298,18 +298,18 @@ export class ExternalRequest<T extends Operation> {
   private async removeManyToManyRelationships({
     rowId,
     table,
-    query = makeExternalQuery,
+    transactionQuery,
   }: {
     rowId: string
     table: Table
-    query?: ExternalQuery
+    transactionQuery?: ExternalQuery
   }) {
     const filters = this.prepareFilters(rowId, {}, table)
 
     // safety check, if there are no filters on deletion bad things happen
     if (Object.keys(filters).length !== 0) {
       const endpoint = getEndpoint(table._id!, Operation.DELETE)
-      await query({ endpoint, filters })
+      await (transactionQuery ?? makeExternalQuery)({ endpoint, filters })
     }
   }
 
@@ -317,18 +317,18 @@ export class ExternalRequest<T extends Operation> {
     rowId,
     table,
     colName,
-    query = makeExternalQuery,
+    transactionQuery,
   }: {
     rowId: string
     table: Table
     colName: string
-    query?: ExternalQuery
+    transactionQuery?: ExternalQuery
   }) {
     const tableId = table._id!
     const filters = this.prepareFilters(rowId, {}, table)
     // safety check, if there are no filters on deletion bad things happen
     if (Object.keys(filters).length !== 0) {
-      await query({
+      await (transactionQuery ?? makeExternalQuery)({
         endpoint: getEndpoint(tableId, Operation.UPDATE),
         body: { [colName]: null },
         filters,
@@ -476,11 +476,11 @@ export class ExternalRequest<T extends Operation> {
   private async lookupRelations({
     tableId,
     row,
-    query = makeExternalQuery,
+    transactionQuery,
   }: {
     tableId: string
     row: Row
-    query?: ExternalQuery
+    transactionQuery?: ExternalQuery
   }) {
     const related: Record<
       string,
@@ -531,7 +531,7 @@ export class ExternalRequest<T extends Operation> {
       if (!relatedTable) {
         throw new Error("unable to find related table")
       }
-      const response = await query({
+      const response = await (transactionQuery ?? makeExternalQuery)({
         endpoint,
         filters: {
           equal: {
@@ -569,19 +569,17 @@ export class ExternalRequest<T extends Operation> {
     mainTableId,
     row,
     relationships,
-    query,
-    transactional,
+    transactionQuery,
   }: {
     mainTableId: string
     row: Row
     relationships: ManyRelationship[]
-    query: ExternalQuery
-    transactional: boolean
+    transactionQuery?: ExternalQuery
   }) {
     const related = await this.lookupRelations({
       tableId: mainTableId,
       row,
-      query,
+      transactionQuery,
     })
     for (let relationship of relationships) {
       const {
@@ -658,7 +656,7 @@ export class ExternalRequest<T extends Operation> {
       )
       const operation = isUpdate ? Operation.UPDATE : Operation.CREATE
       if (!existingRelationship) {
-        await query({
+        await (transactionQuery ?? makeExternalQuery)({
           endpoint: getEndpoint(tableId, operation),
           body,
           filters: this.prepareFilters(id, {}, linkTable),
@@ -683,14 +681,18 @@ export class ExternalRequest<T extends Operation> {
       for (const row of rows) {
         const rowId = generateIdForRow(row, table)
         const removal = isMany
-          ? this.removeManyToManyRelationships({ rowId, table, query })
+          ? this.removeManyToManyRelationships({
+              rowId,
+              table,
+              transactionQuery,
+            })
           : this.removeOneToManyRelationships({
               rowId,
               table,
               colName: field,
-              query,
+              transactionQuery,
             })
-        if (transactional) {
+        if (transactionQuery) {
           await removal
         } else {
           pendingRemovals.push(removal)
@@ -843,7 +845,8 @@ export class ExternalRequest<T extends Operation> {
       await this.removeRelationshipsToRow(table, generateRowIdField(id))
     }
 
-    const execute = async (query: ExternalQuery, transactional = false) => {
+    const execute = async (transactionQuery?: ExternalQuery) => {
+      const query = transactionQuery ?? makeExternalQuery
       let response: DatasourcePlusQueryResponse
       // Relationship-only updates have no columns to update on the main row.
       if (
@@ -865,8 +868,7 @@ export class ExternalRequest<T extends Operation> {
           mainTableId: table._id || "",
           row: responseRows[0],
           relationships: processed.manyRelationships,
-          query,
-          transactional,
+          transactionQuery,
         })
       }
       return response
@@ -884,7 +886,7 @@ export class ExternalRequest<T extends Operation> {
           datasource: this.datasource,
           run: execute,
         })
-      : await execute(makeExternalQuery)
+      : await execute()
 
     if (operation === Operation.COUNT) {
       return processRowCountResponse(response) as ExternalRequestReturnType<T>

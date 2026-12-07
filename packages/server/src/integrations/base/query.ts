@@ -39,12 +39,12 @@ export async function withExternalTransaction<T>({
   run,
 }: {
   datasource: Datasource
-  run: (query: ExternalQuery, transactional: boolean) => Promise<T>
+  run: (transactionQuery?: ExternalQuery) => Promise<T>
 }): Promise<T> {
   const enriched = await sdk.datasources.enrich(datasource)
   const integration = await createQueryIntegration(enriched)
   if (!supportsTransactions(integration)) {
-    return run(makeExternalQuery, false)
+    return run()
   }
 
   return integration.transaction(query =>
@@ -57,7 +57,7 @@ export async function withExternalTransaction<T>({
         throw new Error("Transaction queries must use the same datasource")
       }
       return query(enrichedJson)
-    }, true)
+    })
   )
 }
 
