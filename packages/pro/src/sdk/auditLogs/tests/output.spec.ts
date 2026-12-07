@@ -157,6 +157,30 @@ describe("audit log output", () => {
     )
   })
 
+  it.each(["abc", "70000"])(
+    "logs an alert for an invalid syslog port %s",
+    async port => {
+      const consoleError = jest.spyOn(console, "error").mockImplementation()
+      const lookup = jest.spyOn(dns, "lookup")
+
+      await withEnv(
+        {
+          AUDIT_LOG_OUTPUT: "syslog",
+          AUDIT_LOG_SYSLOG_HOST: "127.0.0.1",
+          AUDIT_LOG_SYSLOG_PORT: port,
+          AUDIT_LOG_SYSLOG_PROTOCOL: "udp",
+        },
+        writeEvent
+      )
+
+      expect(consoleError).toHaveBeenCalledWith(
+        "bb-alert: Failed to output audit log",
+        new Error(`Invalid AUDIT_LOG_SYSLOG_PORT "${port}"`)
+      )
+      expect(lookup).not.toHaveBeenCalled()
+    }
+  )
+
   it("still stores the audit log when the output is misconfigured", async () => {
     const consoleError = jest.spyOn(console, "error").mockImplementation()
 

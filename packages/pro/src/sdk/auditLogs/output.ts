@@ -7,6 +7,7 @@ import { AuditLogDoc } from "@budibase/types"
 
 const SYSLOG_SEVERITY_INFO = 6
 const SYSLOG_FACILITIES = new Map<string, number>([
+  ["kern", 0],
   ["user", 1],
   ["mail", 2],
   ["daemon", 3],
@@ -45,6 +46,15 @@ function syslogFacility(): number {
   return code
 }
 
+function syslogPort(): number {
+  const value = envValue(env.AUDIT_LOG_SYSLOG_PORT)
+  const port = Number(value)
+  if (!/^\d+$/.test(value) || port < 1 || port > 65535) {
+    throw new Error(`Invalid AUDIT_LOG_SYSLOG_PORT "${value}"`)
+  }
+  return port
+}
+
 // RFC 5424 message
 function syslogMessage(doc: AuditLogDoc, json: string) {
   const pri = syslogFacility() * 8 + SYSLOG_SEVERITY_INFO
@@ -69,29 +79,32 @@ function udpSocket(family: number) {
   return socket
 }
 
-function sendUdp(message: string) {
+function sendUdp(message: string, port: number) {
   const host = env.AUDIT_LOG_SYSLOG_HOST
-  const port = parseInt(env.AUDIT_LOG_SYSLOG_PORT)
   // prefer IPv4 so "localhost" keeps resolving to 127.0.0.1, fall back to IPv6
   dns.lookup(host, { all: true }, (err, addresses) => {
     if (err) {
       logging.logAlert("Failed to resolve audit log syslog host", err)
       return
     }
-    const target = addresses.find(a => a.family === 4) || addresses[0]
-    udpSocket(target.family).send(message, port, target.address, err => {
-      if (err) {
-        logging.logAlert("Failed to send audit log to syslog", err)
-      }
-    })
+    try {
+      const target = addresses.find(a => a.family === 4) || addresses[0]
+      udpSocket(target.family).send(message, port, target.address, err => {
+        if (err) {
+          logging.logAlert("Failed to send audit log to syslog", err)
+        }
+      })
+    } catch (err) {
+      logging.logAlert("Failed to send audit log to syslog", err)
+    }
   })
 }
 
-function sendTcp(message: string) {
+function sendTcp(message: string, port: number) {
   if (!tcpSocket || tcpSocket.destroyed) {
     const socket = net.createConnection({
       host: env.AUDIT_LOG_SYSLOG_HOST,
-      port: parseInt(env.AUDIT_LOG_SYSLOG_PORT),
+      port,
     })
     socket.unref()
     socket.on("error", err => {
@@ -123,11 +136,12 @@ export function output(doc: AuditLogDoc) {
         break
       case "syslog": {
         const message = syslogMessage(doc, json)
+        const port = syslogPort()
         const protocol = envValue(env.AUDIT_LOG_SYSLOG_PROTOCOL)
         if (protocol === "tcp") {
-          sendTcp(message)
+          sendTcp(message, port)
         } else if (protocol === "udp") {
-          sendUdp(message)
+          sendUdp(message, port)
         } else {
           throw new Error(`Invalid AUDIT_LOG_SYSLOG_PROTOCOL "${protocol}"`)
         }
