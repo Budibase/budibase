@@ -106,6 +106,7 @@ describe("plugins store", () => {
         "https://example.com/plugin.tar.gz"
       )
 
+      expect(mock).toHaveBeenCalledOnce()
       expect(get(plugins)).toEqual([plugin])
     }
   )
