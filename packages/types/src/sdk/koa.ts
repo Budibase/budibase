@@ -56,7 +56,8 @@ export interface Ctx<
   RequestBody = any,
   ResponseBody = any,
   Params extends Record<string, any> = any,
-> extends Omit<ExtendableContext, "request">, DefaultContext {
+> extends Omit<ExtendableContext, "request">,
+    DefaultContext {
   params: Params
   request: BBRequest<RequestBody>
   body: ResponseBody
