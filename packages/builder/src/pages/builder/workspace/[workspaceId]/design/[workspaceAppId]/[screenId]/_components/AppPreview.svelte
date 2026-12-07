@@ -198,7 +198,10 @@
       const { id, definition } = data
       await componentStore.handleEjectBlock(id, definition)
     } else if (type === "reload-plugin") {
-      await componentStore.refreshDefinitions($workspaceStore.appId)
+      await Promise.all([
+        componentStore.refreshDefinitions($workspaceStore.appId),
+        workspaceStore.refreshUsedPlugins(),
+      ])
     } else if (type === "drop-new-component") {
       const { component, parent, index, props } = data
       componentTreeSearchStore.clearSearch()
