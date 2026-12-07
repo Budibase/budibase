@@ -178,7 +178,7 @@ export const getSafeObject = ({ context, path }: ObjectLookup) => {
   }
 
   const segments = parsePropertyPath(path)
-  const last = segments.at(-1)
+  const last = segments[segments.length - 1]
   const value = segments.reduce<unknown>(
     (current, key) => readOwnValue({ context: current, key }),
     context
