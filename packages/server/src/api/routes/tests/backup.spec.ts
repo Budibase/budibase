@@ -2,8 +2,6 @@ import { constants, context, events } from "@budibase/backend-core"
 import { generator, mocks } from "@budibase/backend-core/tests"
 import { DocumentType, Workspace } from "@budibase/types"
 import path from "path"
-import { Readable, Writable } from "stream"
-import { pipeline } from "stream/promises"
 import * as tar from "tar"
 import tk from "timekeeper"
 import { withEnv } from "../../../environment"
@@ -34,14 +32,14 @@ describe("/backups", () => {
       opts: { includeRows: boolean; isEncrypted: boolean }
     ) {
       const exportedFiles: string[] = []
-      const parser = tar.list({
-        onReadEntry: entry => {
+      await tar.list({
+        input: new Uint8Array(buffer),
+        onEntry: entry => {
           if (entry.type !== "Directory") {
             exportedFiles.push(entry.path)
           }
         },
       })
-      await pipeline(Readable.from(buffer), parser as unknown as Writable)
 
       const encodeIfNeeded = (value: string) =>
         opts.isEncrypted ? `${value}.enc` : value

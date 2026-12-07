@@ -24,7 +24,7 @@ nvm use
 node -v
 ```
 
-Budibase requires Node `>=22.0.0 <23.0.0`; this repo pins `v22.18.0` in `.nvmrc`.
+Use the Node.js version pinned in the repository root's `.nvmrc`. The root `package.json` declares the supported range in `engines.node`.
 
 3. Install Yarn if needed:
 
