@@ -201,6 +201,20 @@
   .dropdown .text a.parent-link {
     margin: -4px -8px;
   }
+  .dropdown .text:has(a.parent-link:global(.active)),
+  .dropdown .text:has(a.parent-link.builderActive) {
+    background: var(--navLinkActiveBackground, rgba(0, 0, 0, 0.15));
+    color: var(--navLinkActiveTextColor, var(--navTextColor));
+    --navLinkIconColor: var(
+      --navLinkActiveIconColor,
+      var(--navLinkActiveTextColor, var(--navTextColor))
+    );
+  }
+  .dropdown .text:has(a.parent-link:hover) a.parent-link,
+  .dropdown .text:has(a.parent-link:global(.active)) a.parent-link,
+  .dropdown .text:has(a.parent-link.builderActive) a.parent-link {
+    background: transparent;
+  }
   a,
   .text span {
     opacity: 0.75;
