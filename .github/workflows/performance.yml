@@ -78,7 +78,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/performance-client"
           echo "$RUNNER_TEMP/performance-client/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/performance-client/bin/pip" install playwright==1.56.0
+          "$RUNNER_TEMP/performance-client/bin/pip" install -r scripts/performance/requirements.txt
           "$RUNNER_TEMP/performance-client/bin/python" scripts/performance/run.py --plan
           "$RUNNER_TEMP/performance-client/bin/playwright" install --with-deps chromium
       - name: Free build space
@@ -94,9 +94,10 @@ jobs:
         run: yarn install --frozen-lockfile
       - name: Build branch image
         run: |
-          yarn build:apps
           release=$(git describe --tags --match 'v[0-9]*' --abbrev=0)
-          docker build --build-arg "BUDIBASE_VERSION=${release#v}+perf.${GITHUB_SHA:0:8}" -f hosting/single/Dockerfile -t budibase:performance .
+          BUDIBASE_IMAGE_TAG=budibase:performance \
+            BUDIBASE_IMAGE_VERSION="${release#v}+perf.${GITHUB_SHA:0:8}" \
+            yarn build:docker:single
       - name: Run selected benchmark
         timeout-minutes: 50
         run: python scripts/performance/run.py

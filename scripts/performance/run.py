@@ -13,7 +13,6 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
 from scenarios import Benchmark
 
 OUTPUT = Path("performance-results.json")
@@ -193,12 +192,17 @@ def run_sample(playwright, browser, config, record, checkpoint):
                 container,
                 "curl",
                 "--silent",
+                "--show-error",
                 "--fail",
                 "--retry",
-                "30",
+                "60",
                 "--retry-connrefused",
+                "--max-time",
+                "5",
+                "--retry-max-time",
+                "120",
                 "--retry-delay",
-                "1",
+                "2",
                 "http://localhost:4001/health",
             )
             sampler.peak = sampler.current
@@ -308,6 +312,9 @@ def main():
     if args.plan:
         print(json.dumps(plan, indent=2))
         return
+
+    from playwright.sync_api import sync_playwright
+
     report = {
         "options": config,
         "plan": plan,

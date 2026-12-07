@@ -11,6 +11,19 @@ In GitHub Actions, select **Performance benchmarks → Run workflow**, choose th
 
 Use **baseline** or **5000-rows** for individual fixtures. **scale-rows** doubles from 1,000 to the selected ceiling, with 50,000 as an optional final point after 32,000. **scale-formulas** varies formula count from 0 to 8 at 1,000 rows for publish or row loading. Set a fixed formula count on a row series to check a combined row/column workload. Select static or dynamic for row loading. **scale-width** varies the lookup table’s payload field from 32 to 512 ASCII bytes for archive tests. The other fixture fields stay fixed.
 
+## Run locally
+
+From the branch checkout, use the Node version in `.nvmrc`, install dependencies with `yarn install --frozen-lockfile`, and start Docker. The command also needs Python 3 with `venv`. On Linux, Chromium's system libraries must be installed. Playwright can install them with `python -m playwright install-deps chromium` from an environment with the dependencies in [requirements.txt](requirements.txt).
+
+```sh
+yarn test:performance
+SCENARIO=publish SERIES=scale-rows ROW_CEILING=2000 SAMPLES=3 yarn test:performance
+```
+
+The command builds the Docker image from your checkout and runs the same benchmark against a disposable instance. It uses a temporary Python environment and Playwright caches Chromium for subsequent runs. The summary prints in the terminal and the detailed results go to `performance-results.json` at the repository root. Each run overwrites that file.
+
+Use `yarn test:performance --plan` to print the selected fixture sizes without building the image or starting Docker. Use the same environment variables as the workflow to change the scenario (`SCENARIO`), scaling series (`SERIES`), row ceiling (`ROW_CEILING`), formula settings (`FORMULA_COUNT` and `FORMULA_TYPE`), export variant (`ARCHIVE`), sample count (`SAMPLES`), or operation deadline (`DEADLINE_SECONDS`).
+
 ## Interpreting a run
 
 The Actions summary compares each operation with the preceding fixture size. The JSON artifact contains individual samples, deadlines, host resources, commit, and measurements. Memory is the sampled container working set, including the database and app processes, excluding inactive file cache and the external browser. CouchDB read/write counters cover the isolated node over the measurement interval. The publish scenario also counts lookup rows whose revisions changed. Publish timings cover the end-to-end request. Formula evaluation can take time even when every stored value stays the same. First visits and revisits appear as separate operations.
