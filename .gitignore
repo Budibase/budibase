@@ -123,4 +123,5 @@ docker-compose.yaml
 
 # Performance benchmark output
 /performance-results.json
+/performance-results.html
 /performance-results.tmp

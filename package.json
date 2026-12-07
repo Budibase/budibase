@@ -97,6 +97,7 @@
     "build:docker:single": "./scripts/build-single-image.sh",
     "test:docker:single": "./scripts/test-single-image.sh",
     "test:performance": "bash scripts/performance/local.sh",
+    "test:performance:report": "python3 -B scripts/performance/report.py",
     "check:litellm-version": "node ./scripts/syncLiteLLMVersion.js --check",
     "sync:litellm-version": "node ./scripts/syncLiteLLMVersion.js",
     "build:docker:dependencies": "docker build -f hosting/dependencies/Dockerfile -t budibase/dependencies:latest ./hosting",

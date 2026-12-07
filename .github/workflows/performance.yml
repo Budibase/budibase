@@ -1,5 +1,5 @@
 name: Performance benchmarks
-run-name: Performance · ${{ inputs.scenario }} · ${{ inputs.series }} · ${{ github.ref_name }}
+run-name: Performance · ${{ inputs.scenario }} · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
@@ -8,42 +8,20 @@ on:
         description: Operation to benchmark
         type: choice
         default: row-loading
-        options: [row-loading, publish, seed-recovery, import-export]
-      series:
-        description: Fixture or scaling axis (formula counts for rows/publish, payload width for archives)
-        type: choice
-        default: baseline
-        options: [baseline, 5000-rows, scale-rows, scale-formulas, scale-width]
-      row_ceiling:
-        description: Largest point for scale-rows (stop earlier on failure)
-        type: choice
-        default: "8000"
-        options: ["2000", "4000", "8000", "16000", "32000", "50000"]
-      formula_count:
-        description: Lookup formula columns (scale-formulas varies this automatically)
-        type: choice
-        default: "1"
-        options: ["0", "1", "2", "4", "8"]
-      formula_type:
-        description: Formula type for row-loading
-        type: choice
-        default: static
-        options: [static, dynamic]
-      archive:
-        description: Workspace export variant
-        type: choice
-        default: edited
-        options: [edited, published, exclude-rows, encrypted, empty]
+        options: [row-loading, publish, import-export]
+      row_counts:
+        description: Internal table sizes, separated by commas
+        type: string
+        default: "1000,8000"
+      formula_counts:
+        description: Static formula counts at each table size, separated by commas
+        type: string
+        default: "0,8"
       samples:
         description: Independent samples per size
         type: choice
         default: "1"
         options: ["1", "3"]
-      deadline_seconds:
-        description: Maximum seconds per measured operation
-        type: choice
-        default: "60"
-        options: ["60", "120", "30"]
 
 permissions:
   contents: read
@@ -60,13 +38,9 @@ jobs:
       HUSKY: 0
       NX_PARALLEL: 2
       SCENARIO: ${{ inputs.scenario }}
-      SERIES: ${{ inputs.series }}
-      ROW_CEILING: ${{ inputs.row_ceiling }}
-      FORMULA_COUNT: ${{ inputs.formula_count }}
-      FORMULA_TYPE: ${{ inputs.formula_type }}
-      ARCHIVE: ${{ inputs.archive }}
+      ROW_COUNTS: ${{ inputs.row_counts }}
+      FORMULA_COUNTS: ${{ inputs.formula_counts }}
       SAMPLES: ${{ inputs.samples }}
-      DEADLINE_SECONDS: ${{ inputs.deadline_seconds }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -101,8 +75,13 @@ jobs:
       - name: Run selected benchmark
         timeout-minutes: 50
         run: python scripts/performance/run.py
+      - name: Generate report from interrupted benchmark
+        if: always() && hashFiles('performance-results.json') != '' && hashFiles('performance-results.html') == ''
+        run: python3 scripts/performance/report.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: performance-${{ inputs.scenario }}-${{ github.run_attempt }}
-          path: performance-results.json
+          path: |
+            performance-results.json
+            performance-results.html

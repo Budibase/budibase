@@ -6,14 +6,15 @@ import json
 import os
 import platform
 import secrets
-import statistics
 import subprocess
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from scenarios import Benchmark
+from capacity import TIMEOUT_SECONDS, boundaries
+from report import write_report
+from scenarios import Benchmark, BudgetExceeded
 
 OUTPUT = Path("performance-results.json")
 MEMORY_LIMIT = 4 * 1024**3
@@ -21,47 +22,37 @@ MEMORY_BUDGET = int(MEMORY_LIMIT * 0.9)
 
 
 def options():
+    scenario = os.getenv("SCENARIO", "row-loading")
     return {
-        "scenario": os.getenv("SCENARIO", "row-loading"),
-        "series": os.getenv("SERIES", "baseline"),
-        "formulaCount": int(os.getenv("FORMULA_COUNT", "1")),
-        "formulaType": os.getenv("FORMULA_TYPE", "static"),
-        "archive": os.getenv("ARCHIVE", "edited"),
+        "scenario": scenario,
+        "series": "capacity",
+        "rowCounts": sorted(
+            {int(n) for n in os.getenv("ROW_COUNTS", "1000,8000").split(",")}
+        ),
+        "formulaCounts": sorted(
+            {int(n) for n in os.getenv("FORMULA_COUNTS", "0,8").split(",")}
+        ),
+        "formulaType": "static",
         "samples": int(os.getenv("SAMPLES", "1")),
-        "deadlineSeconds": int(os.getenv("DEADLINE_SECONDS", "60")),
-        "rowCeiling": int(os.getenv("ROW_CEILING", "8000")),
+        "deadlineSeconds": TIMEOUT_SECONDS,
+        "targetSeconds": TIMEOUT_SECONDS,
     }
 
 
 def fixtures(config):
-    series = config["series"]
-    scenario = config["scenario"]
-    if series == "scale-formulas" and scenario not in ("row-loading", "publish"):
-        raise ValueError("Formula scaling requires row-loading or publish")
-    if series == "scale-width" and scenario != "import-export":
-        raise ValueError("Payload width scaling requires import-export")
-    if config["formulaType"] == "dynamic" and scenario != "row-loading":
-        raise ValueError("Dynamic formulas are supported for row-loading")
-    if config["archive"] != "edited" and scenario != "import-export":
-        raise ValueError("Archive variants require import-export")
-    if config["archive"] == "empty" and series != "baseline":
-        raise ValueError("Use the baseline series for the empty control")
-    point = {"rows": 1000, "formulas": config["formulaCount"], "width": 32}
-    if config["archive"] == "empty":
-        return [{"rows": 0, "formulas": 0, "width": 0}]
-    ceiling = config["rowCeiling"]
-    series_values = {
-        "baseline": ("rows", [1000]),
-        "5000-rows": ("rows", [5000]),
-        "scale-rows": (
-            "rows",
-            [n for n in (1000, 2000, 4000, 8000, 16000, 32000, 50000) if n <= ceiling],
-        ),
-        "scale-formulas": ("formulas", [0, 1, 2, 4, 8]),
-        "scale-width": ("width", [32, 64, 128, 256, 512]),
-    }
-    axis, values = series_values[series]
-    return [{**point, axis: value} for value in values]
+    if config["scenario"] not in ("row-loading", "publish", "import-export"):
+        raise ValueError("Choose row-loading, publish, or import-export")
+    if min(config["rowCounts"]) < 50:
+        raise ValueError("ROW_COUNTS must contain sizes of at least 50")
+    if min(config["formulaCounts"]) < 0:
+        raise ValueError("FORMULA_COUNTS must contain nonnegative counts")
+    if config["samples"] < 1:
+        raise ValueError("SAMPLES must be positive")
+    return [
+        {"rows": rows, "formulas": count, "width": 32}
+        for count in config["formulaCounts"]
+        for rows in config["rowCounts"]
+    ]
 
 
 def docker(*args):
@@ -135,7 +126,10 @@ class MemorySampler:
         if not self.reader.is_alive() or not self.current:
             raise RuntimeError("Container memory sampling unavailable")
         if self.peak > MEMORY_BUDGET:
-            raise RuntimeError("Container exceeded the benchmark memory budget")
+            raise BudgetExceeded(
+                f"Peak working set {self.peak / 1024**3:.2f} GiB exceeded the "
+                f"{MEMORY_BUDGET / 1024**3:.2f} GiB budget"
+            )
 
     def close(self):
         self.process.terminate()
@@ -232,71 +226,113 @@ def run_sample(playwright, browser, config, record, checkpoint):
 def summary(report):
     config = report["options"]
     lines = [
-        f"## {config['scenario']} · {config['series']}",
+        f"## {config['scenario']} capacity",
         "",
-        f"One client, 2 container CPUs, 4 GiB memory limit. Deadline {config['deadlineSeconds']} s per operation.",
+        f"One client, 2 CPUs, 4 GiB. Target {TIMEOUT_SECONDS} s total measured time per sample.",
         "",
-        "| Rows | Formulas | Payload B | Operation | Timed samples | Median ms (min–max) | Time ratio | Peak MiB | Median CouchDB reads / writes (ratio) |",
-        "|---:|---:|---:|---|---:|---:|---:|---:|---|",
+        "Cells show the slowest sample or the outcome. A dash marks an unselected combination.",
     ]
-    previous = {}
-    previous_work = {}
-    verified = None
-    for point in report["plan"]:
-        samples = [s for s in report["samples"] if s["fixture"] == point]
-        if not samples:
-            break
-        operations = {}
-        for sample in samples:
-            for op in sample["operations"]:
-                if op["status"] == "passed":
-                    operations.setdefault(op["operation"], []).append(op)
-        for name, entries in operations.items():
-            values = [entry["elapsedMs"] for entry in entries]
-            work = []
-            for counter in ("database_reads", "document_writes"):
-                counts = [entry[counter] for entry in entries if counter in entry]
-                if not counts:
-                    work.append("—")
-                    continue
-                count = statistics.median(counts)
-                prior = previous_work.get((name, counter))
-                work.append(
-                    f"{count:g} ({count / prior:.2f}×)" if prior else f"{count:g}"
-                )
-                previous_work[(name, counter)] = count
-            peak_mib = (
-                max(entry["sampledContainerPeakBytes"] for entry in entries) / 1024**2
-            )
-            median = statistics.median(values)
-            ratio = f"{median / previous[name]:.2f}×" if previous.get(name) else "—"
-            lines.append(
-                f"| {point['rows']} | {point['formulas']} | {point['width']} | {name} | {len(values)} | "
-                f"{median:.1f} ({min(values):.1f}–{max(values):.1f}) | {ratio} | {peak_mib:.0f} | {' / '.join(work)} |"
-            )
-            previous[name] = median
-        if len(samples) == config["samples"] and all(
-            s["status"] == "passed" for s in samples
-        ):
-            verified = point
-        else:
-            lines.extend(
-                [
-                    "",
-                    f"First incomplete or failing fixture: `{point}`. See JSON for the last operation and error.",
-                ]
-            )
+    lanes = boundaries(report=report)
+    for width in sorted({width for _, width in lanes}):
+        formulas = sorted(count for count, w in lanes if w == width)
+        headings = [f"{n:,} {'formula' if n == 1 else 'formulas'}" for n in formulas]
+        lines.extend(
+            [
+                "",
+                f"**{width:,}-byte payload field**",
+                "",
+                "| Lookup rows | " + " | ".join(headings) + " |",
+                "|" + "---:|" * (1 + len(formulas)),
+            ]
+        )
+        matrix = {
+            (size, count): reason.removesuffix(" total")
+            if status == "Passed"
+            else status
+            for count in formulas
+            for size, status, reason in lanes[count, width]
+        }
+        for size in sorted({size for size, _ in matrix}):
+            cells = [matrix.get((size, count), "—") for count in formulas]
+            lines.append(f"| {size:,} | " + " | ".join(cells) + " |")
     lines.extend(
         [
             "",
-            f"Largest fully passing fixture in this run: `{verified}`.",
-            (
-                "At input doublings, work ratios near 2× or 4× are consistent with linear or quadratic growth over that range. "
-                "Use three samples and check the spread and operation counts before drawing a conclusion."
-            ),
+            "Open performance-results.html for the measured ranges and sample details.",
         ]
     )
     return "\n".join(lines) + "\n"
+
+
+def run_fixture(*, playwright, browser, config, point, report, checkpoint):
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    for index in range(config["samples"]):
+        sample = {
+            "fixture": point,
+            "sample": index + 1,
+            "fixtureRowJsonBytes": 0,
+            "status": "running",
+            "phase": "startup",
+            "operations": [],
+        }
+        report["samples"].append(sample)
+        checkpoint()
+        try:
+            run_sample(playwright, browser, config, sample, checkpoint)
+            sample.update(status="passed", phase="complete")
+        except Exception as error:
+            sample.update(status="failed", error=f"{type(error).__name__}: {error}")
+            last = sample["operations"][-1] if sample["operations"] else {}
+            if isinstance(error, BudgetExceeded):
+                where = sample["phase"]
+                if last.get("status") == "failed":
+                    where = sample["limitOperation"] = last["operation"]
+                sample["limit"] = f"{where} · {error}"
+            elif isinstance(error, BrowserTimeout) and sample["phase"] in (
+                "creating lookup table",
+                "loading Lookup rows",
+                "creating lookup formula columns",
+            ):
+                sample["limit"] = f"Fixture setup · {sample['phase']} hit the deadline"
+            elif (
+                isinstance(error, BrowserTimeout)
+                and last.get("status") == "failed"
+                and last.get("elapsedMs", 0) >= config["deadlineSeconds"] * 1000
+            ):
+                sample["limit"] = f"{last['operation']} hit the deadline"
+                sample["limitOperation"] = last["operation"]
+            else:
+                raise
+        finally:
+            checkpoint()
+        if sample["status"] == "failed":
+            return sample
+    return sample
+
+
+def sweep(*, report, measure):
+    hard_limits = []
+    for point in report["plan"]:
+        for sample in hard_limits:
+            previous = sample["fixture"]
+            if (
+                point["rows"] >= previous["rows"]
+                and point["formulas"] >= previous["formulas"]
+            ):
+                report["skipped"].append(
+                    {
+                        "fixture": point,
+                        "reason": (
+                            f"{previous['rows']:,} rows with {previous['formulas']} formulas: {sample['limit']}"
+                        ),
+                    }
+                )
+                break
+        else:
+            sample = measure(point)
+            if sample["status"] == "failed" and sample.get("limit"):
+                hard_limits.append(sample)
 
 
 def main():
@@ -333,6 +369,8 @@ def main():
             "memoryLimitBytes": MEMORY_LIMIT,
             "memoryBudgetBytes": MEMORY_BUDGET,
         },
+        "completed": False,
+        "skipped": [],
         "samples": [],
     }
 
@@ -344,29 +382,22 @@ def main():
     checkpoint()
     try:
         with sync_playwright() as playwright, playwright.chromium.launch() as browser:
-            for point in report["plan"]:
-                for index in range(config["samples"]):
-                    sample = {
-                        "fixture": point,
-                        "sample": index + 1,
-                        "fixtureRowJsonBytes": 0,
-                        "status": "running",
-                        "phase": "startup",
-                        "operations": [],
-                    }
-                    report["samples"].append(sample)
-                    checkpoint()
-                    try:
-                        run_sample(playwright, browser, config, sample, checkpoint)
-                        sample.update(status="passed", phase="complete")
-                    except Exception as error:
-                        sample.update(
-                            status="failed", error=f"{type(error).__name__}: {error}"
-                        )
-                        raise
-                    finally:
-                        checkpoint()
+
+            def measure(point):
+                return run_fixture(
+                    playwright=playwright,
+                    browser=browser,
+                    config=config,
+                    point=point,
+                    report=report,
+                    checkpoint=checkpoint,
+                )
+
+            sweep(report=report, measure=measure)
+            report["completed"] = True
+            checkpoint()
     finally:
+        write_report(results_path=OUTPUT, report=report)
         result = summary(report)
         print(result)
         if destination := os.getenv("GITHUB_STEP_SUMMARY"):
