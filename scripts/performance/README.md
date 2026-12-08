@@ -19,6 +19,8 @@ SCENARIO=publish ROW_COUNTS=1000,4000,16000 FORMULA_COUNTS=4 yarn test:performan
 SCENARIO=import-export yarn test:performance
 ```
 
+During a local run, the terminal shows the current fixture and sample, startup and readiness checks, row-loading progress in 25% increments, and each timed operation in seconds. If the app never becomes ready, the runner prints the final health-check error.
+
 The target is **60 seconds of measured work per sample**. The grid and publish workloads each time one operation. The archive workload adds its export and import times. Instance startup, fixture preparation and verification run outside the timer. A completed workload over 60 seconds is recorded and the next fixture runs. If an individual operation hits its 60-second deadline or sampled working memory exceeds 3.6 GiB, the runner skips remaining fixtures with at least as many rows **and** formulas. Each skipped cell names the fixture and limit responsible. A correctness or infrastructure error stops the run. The JSON checkpoint preserves the evidence collected so far.
 
 ## Read the report

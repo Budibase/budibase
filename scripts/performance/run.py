@@ -60,6 +60,23 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
+def wait_for_app(container):
+    probe = subprocess.run(
+        [
+            "docker", "exec", container, "curl", "--silent", "--show-error", "--fail",
+            "--retry", "60", "--retry-all-errors", "--max-time", "5",
+            "--retry-max-time", "120", "--retry-delay", "2",
+            "http://localhost:4001/health",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode:
+        errors = probe.stderr.strip().splitlines()
+        reason = errors[-1] if errors else f"exit code {probe.returncode}"
+        raise RuntimeError(f"App readiness check failed: {reason}")
+
+
 @contextmanager
 def instance(password):
     container = docker(
@@ -182,24 +199,9 @@ def run_sample(playwright, browser, config, record, checkpoint):
                 "app",
                 "--update-env",
             )
-            docker(
-                "exec",
-                container,
-                "curl",
-                "--silent",
-                "--show-error",
-                "--fail",
-                "--retry",
-                "60",
-                "--retry-all-errors",
-                "--max-time",
-                "5",
-                "--retry-max-time",
-                "120",
-                "--retry-delay",
-                "2",
-                "http://localhost:4001/health",
-            )
+            record["phase"] = "waiting for app readiness after restart"
+            checkpoint()
+            wait_for_app(container)
             sampler.peak = sampler.current
             bench = Benchmark(
                 context=context,
@@ -336,6 +338,47 @@ def sweep(*, report, measure):
                 hard_limits.append(sample)
 
 
+class ConsoleProgress:
+    def __init__(self):
+        self.last_update = None
+
+    def update(self, report):
+        if not report["samples"]:
+            return
+        sample = report["samples"][-1]
+        point = sample["fixture"]
+        phase = sample["phase"]
+        operations = sample["operations"]
+        if sample["status"] == "failed":
+            message = f"Failed during {phase} · {sample.get('limit') or sample['error']}"
+        elif sample["status"] == "passed":
+            message = "Sample passed"
+        elif phase == "startup":
+            message = "Starting container and waiting for Budibase"
+        elif operations:
+            op = operations[-1]
+            message = f"Measuring {op['operation']}"
+            if op["status"] == "passed":
+                message = f"{op['operation']} took {op['elapsedMs'] / 1000:.2f} s"
+        elif phase == "loading Lookup rows":
+            imported = sample.get("fixtureRowsImported", 0)
+            milestone = 25 * (4 * imported // point["rows"])
+            message = f"Loading Lookup rows · {milestone}%"
+        else:
+            message = phase[0].upper() + phase[1:]
+
+        update = (len(report["samples"]), message)
+        if update != self.last_update:
+            fixture = report["plan"].index(point) + 1
+            print(
+                f"[Fixture {fixture}/{len(report['plan'])} · {point['rows']:,} rows · "
+                f"{point['formulas']} formulas · sample {sample['sample']}/"
+                f"{report['options']['samples']}] {message}",
+                flush=True,
+            )
+            self.last_update = update
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -343,6 +386,7 @@ def main():
         action="store_true",
         help="Validate the dispatch and print its fixture sizes",
     )
+    parser.add_argument("--progress", action="store_true", help="Print live sample progress")
     args = parser.parse_args()
     config = options()
     plan = fixtures(config)
@@ -375,10 +419,14 @@ def main():
         "samples": [],
     }
 
+    progress = ConsoleProgress() if args.progress else None
+
     def checkpoint():
         tmp = OUTPUT.with_suffix(".tmp")
         tmp.write_text(json.dumps(report, indent=2))
         tmp.replace(OUTPUT)
+        if progress:
+            progress.update(report)
 
     archive_previous_run(OUTPUT)
     checkpoint()
@@ -399,6 +447,11 @@ def main():
             report["completed"] = True
             checkpoint()
     finally:
+        if progress:
+            skipped = len(report["skipped"])
+            if skipped:
+                print(f"Skipped {skipped} fixture(s) after reaching a capacity limit.", flush=True)
+            print("Generating performance-results.html…", flush=True)
         write_full_report(OUTPUT)
         result = summary(report)
         print(result)

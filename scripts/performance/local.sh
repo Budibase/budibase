@@ -12,7 +12,8 @@ if (( $# > 0 )); then
   exit 2
 fi
 
-python3 scripts/performance/run.py --plan
+echo "Preparing the local performance benchmark…"
+python3 scripts/performance/run.py --plan >/dev/null
 docker info >/dev/null
 
 benchmark_env=$(mktemp -d)
@@ -23,8 +24,9 @@ python3 -m venv "$benchmark_env"
 
 release=$(git describe --tags --match 'v[0-9]*' --abbrev=0)
 revision=$(git rev-parse --short=8 HEAD)
+echo "Building the Budibase benchmark image…"
 BUDIBASE_IMAGE_TAG=budibase:performance \
   BUDIBASE_IMAGE_VERSION="${release#v}+perf.${revision}" \
   yarn build:docker:single
 
-"$benchmark_env/bin/python" scripts/performance/run.py
+"$benchmark_env/bin/python" scripts/performance/run.py --progress
