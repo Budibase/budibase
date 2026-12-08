@@ -12,11 +12,11 @@ on:
       row_counts:
         description: Internal table sizes, separated by commas
         type: string
-        default: "1000,8000"
+        default: "50000,100000,200000"
       formula_counts:
         description: Static formula counts at each table size, separated by commas
         type: string
-        default: "0,8"
+        default: "0,16,32,64,128"
       samples:
         description: Independent samples per size
         type: choice

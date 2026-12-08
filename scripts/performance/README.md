@@ -10,7 +10,7 @@ Run one workload on demand from **Actions → Performance benchmarks → Run wor
 
 ## Choose the fixtures
 
-The default matrix tests **1,000 and 8,000 rows**, each with **0 and 8 static formulas**. Each formula joins five text fields. Each sample runs alone on a fresh instance with two container CPUs and 4 GiB of memory. Choose exact row and formula counts to widen a passing range or narrow a gap. The runner tests their combinations and includes intermediate sizes only when you request them.
+The default matrix tests **50,000, 100,000 and 200,000 rows**, each with **0, 16, 32, 64 and 128 static formulas**. Every formula column uses the same JavaScript expression, `return [$("[field0]"), $("[field1]"), $("[field2]"), $("[field3]"), $("[field4]")].join("|")`. The grid reads the stored result. Each sample runs alone on a fresh instance with two container CPUs and 4 GiB of memory. Choose exact row and formula counts to widen a passing range or narrow a gap. The runner tests their combinations and includes intermediate sizes only when you request them.
 
 ```sh
 yarn test:performance --plan
@@ -23,7 +23,7 @@ The target is **60 seconds of measured work per sample**. The grid and publish w
 
 ## Read the report
 
-Open `performance-results.html` in the repository root. In Actions, download the performance artifact and open its HTML file. Rows run down the matrix and formula columns run across it. Each measured cell shows its elapsed time or stopping reason. A dash means that combination was outside the plan. A setup limit leaves the workload time unknown. Saved measurements are evaluated against the same 60-second target when regenerating HTML. The expandable details show elapsed times, memory, and CouchDB work. For growth estimates, request at least three positive sizes along one dimension and keep the other fixed.
+Open `performance-results.html` in the repository root. In Actions, download the performance artifact and open its HTML file. Rows run down the matrix and formula columns run across it. Each measured cell shows its elapsed time or stopping reason. A dash means that combination was outside the plan. A setup limit leaves the workload time unknown. Saved measurements are evaluated against the same 60-second target when regenerating HTML. The line chart plots median operation time against formula count, with a series for each measured row count. The capacity table includes every planned row count. The companion JSON contains individual sample timings, memory and CouchDB measurements.
 
 Use `yarn test:performance:report` to regenerate the HTML from the current JSON, or pass a saved JSON path. The report works offline. Local runs overwrite the root result files.
 

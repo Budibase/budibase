@@ -4,8 +4,7 @@ import argparse
 import json
 from collections import defaultdict
 from html import escape
-from itertools import combinations
-from math import log
+from math import ceil, floor, log10
 from pathlib import Path
 from statistics import median
 from string import Template
@@ -13,12 +12,6 @@ from string import Template
 from capacity import TIMEOUT_SECONDS, assess, boundaries, capacity_range
 
 TEMPLATE = Template(Path(__file__).with_name("report.html").read_text(encoding="utf-8"))
-
-
-def fixture_label(point):
-    formulas = point["formulas"]
-    unit = "formula" if formulas == 1 else "formulas"
-    return f"{point['rows']:,} rows · {formulas:g} {unit} · {point['width']:g} B"
 
 
 def capacity_tables(*, report, operation=None):
@@ -87,125 +80,125 @@ def capacity_tables(*, report, operation=None):
     return "".join(output)
 
 
-def couch_count(*, entries, key):
-    counts = [entry[key] for entry in entries if key in entry]
-    return f"{median(counts):,g}" if counts else "—"
+def timing_chart(*, plan, measurements, timeouts, deadline):
+    series = defaultdict(dict)
+    for point, operation, seconds in measurements:
+        series[point["rows"], operation, point["width"]][point["formulas"]] = seconds
+    for key in timeouts:
+        series.setdefault(key, {})
+    if not series:
+        return "<p>No timings available for the plotted row counts.</p>"
 
+    sizes = sorted({point["formulas"] for point in plan})
+    left, right, top, bottom = 54, 454, 38, 226
 
-def growth_table(fixtures):
-    rows = []
-    for axis, fixed in (("rows", "formulas"), ("formulas", "rows")):
-        series = defaultdict(dict)
-        for point, samples, _, groups in fixtures:
-            if (
-                point[axis] <= 0
-                or not samples
-                or any(s["status"] != "passed" for s in samples)
-            ):
+    if len(sizes) == 1:
+        positions = {sizes[0]: (left + right) / 2}
+    else:
+        spacing = (right - left) / (len(sizes) - 1)
+        positions = {size: left + index * spacing for index, size in enumerate(sizes)}
+
+    peak = max((seconds for _, _, seconds in measurements), default=0)
+    if timeouts:
+        peak = max(peak, deadline)
+    rough_step = (peak or 1) / 4
+    base = 10 ** floor(log10(rough_step))
+    step = next(n * base for n in (1, 2, 5, 10) if n * base >= rough_step)
+    ticks = max(1, ceil(peak / step))
+
+    def y(seconds):
+        return bottom - (bottom - top) * seconds / (ticks * step)
+
+    chart = ['<text x="8" y="18">Median time (s)</text>']
+    for i in range(ticks + 1):
+        seconds = i * step
+        pos = y(seconds)
+        chart.append(
+            f'<line class="gridline" x1="{left}" x2="{right}" y1="{pos}" y2="{pos}"/>'
+            f'<text x="{left - 9}" y="{pos + 4}" text-anchor="end">{seconds:g}</text>'
+        )
+    last_tick = float("-inf")
+    for size in sizes:
+        pos = positions[size]
+        if size != sizes[-1] and (pos - last_tick < 38 or right - pos < 38):
+            continue
+        chart.append(f'<text x="{pos}" y="247" text-anchor="middle">{size:,}</text>')
+        last_tick = pos
+    chart.append('<text x="254" y="274" text-anchor="middle">Formula columns</text>')
+
+    colors = ("#176c89", "#b55219", "#7154a0", "#007b60", "#aa4167", "#635c28")
+    operations = {name for _, name, _ in series}
+    widths = {width for _, _, width in series}
+    legend = []
+    for index, ((rows, name, width), points) in enumerate(sorted(series.items())):
+        color = colors[index % len(colors)]
+        label = f"{rows:,} rows"
+        if len(operations) > 1:
+            label += f" · {name}"
+        if len(widths) > 1:
+            label += f" · {width} B"
+        legend.append(f'<li><i style="background:{color}"></i>{escape(label)}</li>')
+        segments = []
+        dots = []
+        command = "M"
+        for size in sizes:
+            if size not in points:
+                command = "M"
                 continue
-            for name, entries in groups.items():
-                series[point[fixed], point["width"], name][point[axis]] = entries
-        for (value, width, name), points in sorted(series.items()):
-            sizes = sorted(points)
-            if len(sizes) < 3 or sizes[-1] < 2 * sizes[0]:
-                continue
-            factors = []
-            for metric in ("elapsedMs", "database_reads", "document_writes"):
-                values = [
-                    median(e[metric] for e in points[n])
-                    for n in sizes
-                    if all(metric in e for e in points[n])
-                ]
-                if len(values) != len(sizes) or min(values) <= 0:
-                    factors.append("—")
-                    continue
-                slopes = [
-                    log(b / a) / log(y / x)
-                    for (x, a), (y, b) in combinations(zip(sizes, values), 2)
-                    if y >= 2 * x
-                ]
-                factors.append(f"{2 ** median(slopes):.2f}×")
-            rows.append(
-                f"<tr><th>{escape(name)}</th><td>{sizes[0]:,}–{sizes[-1]:,} {axis}</td>"
-                f"<td>{value:,} {fixed} · {width} B</td><td>{len(sizes)}</td>"
-                + "".join(f"<td>{factor}</td>" for factor in factors)
-                + "</tr>"
+            seconds = points[size]
+            px, py = positions[size], y(seconds)
+            segments.append(f"{command}{px:.2f},{py:.2f}")
+            command = "L"
+            tooltip = escape(f"{size:,} formulas · {label} · {name} · {seconds:.2f} s")
+            dots.append(
+                f'<circle cx="{px:.2f}" cy="{py:.2f}" r="4" fill="{color}">'
+                f'<title>{tooltip}</title></circle>'
             )
-    if not rows:
-        return "<p>Growth requires three positive sizes on one axis spanning at least one doubling.</p>"
+        path = " ".join(segments)
+        chart.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="2.5"/>')
+        chart.extend(dots)
+        for size in sorted(timeouts.get((rows, name, width), ())):
+            px, py = positions[size], y(deadline)
+            tooltip = escape(f"{size:,} formulas · {label} · {name} · {deadline:g} s deadline")
+            chart.append(
+                f'<path d="M{px-4},{py-4}l8,8m-8,0l8,-8" fill="none" stroke="{color}" '
+                f'stroke-width="3"><title>{tooltip}</title></path>'
+            )
+    if timeouts:
+        legend.append(f"<li>× Reached {deadline:g} s deadline</li>")
     return (
-        '<div class="scroll"><table><thead><tr><th>Operation</th><th>Measured range</th>'
-        "<th>Fixed fixture</th><th>Sizes</th><th>Time per doubling</th><th>Reads per doubling</th>"
-        "<th>Writes per doubling</th></tr></thead><tbody>"
-        + "".join(rows)
-        + "</tbody></table></div>"
+        '<svg viewBox="0 0 490 284" role="img" aria-label="Median operation time by formula count">'
+        + "".join(chart)
+        + '</svg><ul class="legend">' + "".join(legend) + "</ul>"
     )
 
 
 def render(report):
     config = report["options"]
     container = report["container"]
-    cards, measurements = [], []
-    comparison = None
-    previous = {}
-    fixtures = []
+    measurements = []
+    timeouts = defaultdict(set)
+    statuses = []
     for point in report["plan"]:
-        samples = [s for s in report["samples"] if s["fixture"] == point]
         status, _ = assess(point=point, report=report)
+        statuses.append(status)
+        samples = [s for s in report["samples"] if s["fixture"] == point]
         groups = defaultdict(list)
         for sample in samples:
             for op in sample["operations"]:
                 if op["status"] == "passed":
                     groups[op["operation"]].append(op)
-        fixtures.append((point, samples, status, groups))
+                elif (
+                    sample.get("limitOperation") == op["operation"]
+                    and "deadline" in sample.get("limit", "").lower()
+                ):
+                    key = (point["rows"], op["operation"], point["width"])
+                    timeouts[key].add(point["formulas"])
 
-    for point, samples, status, groups in fixtures:
-        label = fixture_label(point)
-        requested = config["samples"]
-        passed = sum(s["status"] == "passed" for s in samples)
-        details = []
-        for s in samples:
-            error = f"<pre>{escape(s['error'])}</pre>" if s.get("error") else ""
-            details.append(
-                f"<details><summary>Sample {s['sample']:d} · {escape(s['status'])}"
-                f" · {escape(s.get('phase', 'sample details'))}</summary>"
-                f"<pre>{escape(json.dumps(s, indent=2))}</pre></details>{error}"
-            )
-        cards.append(
-            f'<article><h3>{label}</h3><p><strong class="{status.lower()}">{status}</strong>'
-            f" · {passed} of {requested:d} samples completed without error</p>{''.join(details)}</article>"
-        )
-        lane = (
-            (point["formulas"], point["width"])
-            if config["series"] == "capacity"
-            else ()
-        )
-        if lane != comparison or not groups:
-            previous.clear()
-            comparison = lane
-        rows = []
-        current = {}
         for name, entries in groups.items():
-            times = [e["elapsedMs"] for e in entries]
-            ms = current[name] = median(times)
-            ratio = f"{ms / previous[name]:.2f}×" if previous.get(name) else "—"
-            peak = max(e["sampledContainerPeakBytes"] for e in entries) / 1024**2
-            rows.append(
-                f'<tr><th scope="row">{escape(name)}</th><td>{len(times)}</td><td>{ms:,.1f}</td>'
-                f"<td>{min(times):,.1f}–{max(times):,.1f}</td><td>{ratio}</td><td>{peak:,.0f}</td>"
-                f"<td>{couch_count(entries=entries, key='database_reads')}</td>"
-                f"<td>{couch_count(entries=entries, key='document_writes')}</td></tr>"
-            )
-        if rows:
-            measurements.append(
-                f'<div class="scroll"><table><caption>{label}</caption><thead><tr>'
-                "<th>Operation</th><th>Samples</th><th>Median ms</th><th>Min–max ms</th>"
-                "<th>Time ratio</th><th>Peak MiB</th><th>DB reads</th><th>Doc writes</th>"
-                f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
-            )
-        previous = current
+            seconds = median(e["elapsedMs"] for e in entries) / 1000
+            measurements.append((point, name, seconds))
 
-    statuses = [status for _, _, status, _ in fixtures]
     run_status = (
         "Passed" if statuses and all(s == "Passed" for s in statuses) else "Incomplete"
     )
@@ -244,16 +237,19 @@ def render(report):
         status_class=run_status.lower(),
         matrix="".join(matrices),
         selector=selector,
-        growth=growth_table(fixtures),
+        formula_chart=timing_chart(
+            plan=report["plan"],
+            measurements=measurements,
+            timeouts=timeouts,
+            deadline=config["deadlineSeconds"],
+        ),
         target=TIMEOUT_SECONDS,
-        page_context="Timing starts when a fresh Builder session navigates to the table and ends when the first data cell is visible. A separate check verifies a 50-row API page."
+        page_context="The grid reads stored formula values. Timing starts when a fresh Builder session navigates to the table and ends when the first data cell is visible. A separate check verifies a 50-row API page."
         if config["scenario"] == "row-loading"
         else "",
         formula_type=escape(config["formulaType"]),
         budget=f"{container['memoryBudgetBytes'] / 1024**3:.1f}",
         confidence=confidence,
-        measurements="".join(measurements),
-        cards="".join(cards),
         deadline=int(config["deadlineSeconds"]),
         cpus=int(container["cpus"]),
         memory=f"{container['memoryLimitBytes'] / 1024**3:g}",

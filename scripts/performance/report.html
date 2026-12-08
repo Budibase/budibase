@@ -15,7 +15,7 @@
     h2 { margin: 0; font-size: 1.4rem }
     h3, caption { margin: 0; font-size: 1rem; font-weight: 650; text-align: left }
     p { margin: 6px 0 14px }
-    .stats, .fixtures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 12px }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 12px }
     article, .scroll { background: white; border: 1px solid #d4dee3; border-radius: 8px; padding: 16px; min-width: 0 }
     .stats article { display: grid; gap: 4px }
     .stats span, section > p { color: #485d6b }
@@ -42,6 +42,11 @@
     th:first-child { text-align: left }
     thead { background: #f1f5f6 }
     td, code { font-variant-numeric: tabular-nums }
+    figure { max-width: 720px; margin: 0; padding: 16px; min-width: 0; background: white; border: 1px solid #d4dee3; border-radius: 8px }
+    figure svg { display: block; width: 100%; height: auto; font: 14px system-ui, sans-serif; fill: #435666 }
+    .gridline { stroke: #dce3e8 }
+    .legend { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem }
+    .legend i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle }
     details { margin: 8px 0 }
     summary { cursor: pointer }
     pre { font-size: .8rem; overflow: auto; max-height: 24em; padding: 10px; background: #f1f5f6 }
@@ -65,13 +70,10 @@
     $selector
     <div id="matrices">$matrix</div>
   </section>
-  <details><summary>Observed growth as rows or formulas double</summary>
-    <p>Each factor is the median change per doubling across pairs of measurements at least one doubling apart, holding the other dimensions fixed. A factor near 2× is consistent with linear growth over that range. A factor near 4× is consistent with quadratic growth. Repeated samples help distinguish growth from timing noise.</p>$growth
-  </details>
-  <details><summary>Measurements and sample diagnostics</summary>
-  <section><h2>Measurements</h2><p>Passing operations only. Time ratios compare adjacent fixtures. Reads and writes are median CouchDB counts.</p>$measurements</section>
-  <section><h2>Fixtures and samples</h2><p>Open a sample for its recorded operations and diagnostics.</p><div class="fixtures">$cards</div></section>
-  </details>
+  <section><h2>Time by formula count</h2>
+    <p>Dots show the median elapsed time for completed operations. Hover over a point for its timing.</p>
+    <figure>$formula_chart</figure>
+  </section>
   <section><h2>Run configuration</h2><p>$cpus container CPUs · $memory GiB memory limit · $platform</p><details><summary>Benchmark options</summary><pre>$config</pre></details></section>
 </main>
 <script>

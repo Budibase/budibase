@@ -27,10 +27,10 @@ def options():
         "scenario": scenario,
         "series": "capacity",
         "rowCounts": sorted(
-            {int(n) for n in os.getenv("ROW_COUNTS", "1000,8000").split(",")}
+            {int(n) for n in os.getenv("ROW_COUNTS", "50000,100000,200000").split(",")}
         ),
         "formulaCounts": sorted(
-            {int(n) for n in os.getenv("FORMULA_COUNTS", "0,8").split(",")}
+            {int(n) for n in os.getenv("FORMULA_COUNTS", "0,16,32,64,128").split(",")}
         ),
         "formulaType": "static",
         "samples": int(os.getenv("SAMPLES", "1")),
@@ -190,7 +190,7 @@ def run_sample(playwright, browser, config, record, checkpoint):
                 "--fail",
                 "--retry",
                 "60",
-                "--retry-connrefused",
+                "--retry-all-errors",
                 "--max-time",
                 "5",
                 "--retry-max-time",
@@ -258,7 +258,7 @@ def summary(report):
     lines.extend(
         [
             "",
-            "Open performance-results.html for the measured ranges and sample details.",
+            "Open performance-results.html for the capacity table and timing chart.",
         ]
     )
     return "\n".join(lines) + "\n"

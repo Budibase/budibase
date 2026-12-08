@@ -1,14 +1,16 @@
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from capacity import assess, assess_operation, boundaries, capacity_range
-from report import capacity_tables
+from report import capacity_tables, timing_chart
 from run import fixtures, options, summary, sweep
 
 
 class CapacityTests(unittest.TestCase):
     def setUp(self):
-        with patch.dict("os.environ", {}, clear=True):
+        counts = {"ROW_COUNTS": "1000,8000", "FORMULA_COUNTS": "0,8"}
+        with patch.dict("os.environ", counts, clear=True):
             self.config = options()
         self.plan = fixtures(self.config)
         self.point = self.plan[0]
@@ -18,6 +20,30 @@ class CapacityTests(unittest.TestCase):
             "samples": [],
             "skipped": [],
         }
+
+    def test_default_matrix(self):
+        with patch.dict("os.environ", {}, clear=True):
+            config = options()
+        self.assertEqual(config["rowCounts"], [50000, 100000, 200000])
+        self.assertEqual(config["formulaCounts"], [0, 16, 32, 64, 128])
+
+    def test_formula_counts_are_equally_spaced_on_the_chart(self):
+        plan = [
+            {"rows": 50000, "formulas": count, "width": 32}
+            for count in (0, 16, 32, 64, 128)
+        ]
+        chart = timing_chart(
+            plan=plan,
+            measurements=[(point, "lookup grid visible", 1) for point in plan],
+            timeouts={},
+            deadline=60,
+        )
+        points = ElementTree.fromstring(f"<figure>{chart}</figure>").findall(".//circle")
+        positions = [float(point.attrib["cx"]) for point in points]
+        self.assertEqual(len(positions), 5)
+        gaps = [b - a for a, b in zip(positions, positions[1:])]
+        self.assertGreater(min(gaps), 0)
+        self.assertAlmostEqual(max(gaps), min(gaps), places=1)
 
     def sample(self, times):
         sample = {
