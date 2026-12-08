@@ -1,4 +1,5 @@
 import { Command } from "../structures/Command"
+import { tarExtraction } from "@budibase/backend-core"
 import { CommandWord } from "../constants"
 import fs from "fs"
 import { join } from "path"
@@ -72,11 +73,7 @@ async function importBackup(opts: BackupOpts) {
     fs.rmSync(TEMP_DIR, { recursive: true })
   }
   fs.mkdirSync(TEMP_DIR)
-  tar.extract({
-    sync: true,
-    cwd: join(TEMP_DIR),
-    file: filename,
-  })
+  tarExtraction.extract({ sync: true, cwd: TEMP_DIR, file: filename })
   const { Remote, Local } = getPouches(config)
   const dbList = fs.readdirSync(join(TEMP_DIR, COUCH_DIR))
   console.log("CouchDB Import")

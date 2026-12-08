@@ -76,7 +76,7 @@
     "safe-regex": "2.1.1",
     "sanitize-s3-objectkey": "0.0.1",
     "semver": "^7.5.4",
-    "tar-fs": "2.1.4",
+    "tar": "7.5.22",
     "undici": "^8.5.0",
     "uuid": "^14.0.0"
   },
@@ -91,7 +91,6 @@
     "@types/pouchdb": "6.4.2",
     "@types/redlock": "4.0.7",
     "@types/semver": "7.3.7",
-    "@types/tar-fs": "2.0.4",
     "chance": "1.1.8",
     "ioredis-mock": "8.13.1",
     "nock": "^13.5.6",
