@@ -1,5 +1,6 @@
 import { context } from "@budibase/backend-core"
 import { FieldType, type Row, type Table } from "@budibase/types"
+import { handleSearchIndexes } from "../../api/controllers/table/utils"
 import {
   generateUserMetadataID,
   generateRowID,
@@ -123,6 +124,36 @@ describe("repair legacy End users columns", () => {
       await db.put(table)
       await migration()
       expect((await db.get<Table>(tableId)).schema.email.name).toBe("email")
+    })
+  })
+
+  it("rebuilds the Users search index with canonical fields in their original order", async () => {
+    await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const db = context.getWorkspaceDB()
+      const table = await db.get<Table>(tableId)
+      const legacyName = {
+        ...table.schema.firstName,
+        name: "First name",
+        fieldName: "firstName",
+      }
+      table.schema["First name"] = legacyName
+      table.schema.Role = { name: "Role", type: FieldType.STRING }
+      table.indexes = ["First name", "Role", "firstName"]
+      await db.put(table)
+      await handleSearchIndexes(table)
+
+      await migration()
+
+      expect((await db.getIndexes()).indexes).toContainEqual(
+        expect.objectContaining({
+          name: `search:${tableId}`,
+          def: { fields: [{ firstName: "asc" }, { Role: "asc" }] },
+        })
+      )
+      expect((await db.get<Table>(tableId)).indexes).toEqual([
+        "firstName",
+        "Role",
+      ])
     })
   })
 

@@ -6,6 +6,7 @@ import {
   type Row,
   type Table,
 } from "@budibase/types"
+import { handleSearchIndexes } from "../../api/controllers/table/utils"
 import { USERS_TABLE_SCHEMA } from "../../constants"
 import { pageAllDocs } from "../../db/pageAllDocs"
 import {
@@ -133,7 +134,7 @@ const migration = async () => {
   if (!table) {
     return
   }
-  const labels: string[] = []
+  const removedAliases = new Map<string, string>()
   let repaired = false
   for (const [key, label] of Object.entries(legacyLabels)) {
     const alias = table.schema[label]
@@ -152,7 +153,7 @@ const migration = async () => {
     ) {
       continue
     }
-    labels.push(label)
+    removedAliases.set(label, key)
     repaired = true
     table.schema[key] = { ...(table.schema[key] ?? alias), name: key }
     delete table.schema[label]
@@ -164,10 +165,20 @@ const migration = async () => {
     return
   }
 
-  if (labels.length) {
-    await preserveLegacyValues({ labels, projectIds: table.projectIds })
+  if (removedAliases.size) {
+    await preserveLegacyValues({
+      labels: [...removedAliases.keys()],
+      projectIds: table.projectIds,
+    })
+    if (table.indexes) {
+      const fields = table.indexes.map(
+        field => removedAliases.get(field) ?? field
+      )
+      table.indexes = [...new Set(fields)]
+    }
   }
-  // Update the index first so a failure can retry against the original schema.
+  // Update both indexes before saving so a failure can retry the repair.
+  await handleSearchIndexes(table)
   await sdk.tables.sqs.addTable(table)
   // A normal schema save deletes removed fields from every row.
   await db.put(table)
