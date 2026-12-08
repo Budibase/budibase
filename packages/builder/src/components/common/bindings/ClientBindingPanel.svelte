@@ -9,7 +9,7 @@
   export let allowJS = false
   export let allowHelpers = true
   export let autofocusEditor = false
-  export let context = null
+  export let context = {}
   export let allowHTML = false
 
   $: enrichedBindings = enrichBindings(bindings)
