@@ -31,7 +31,7 @@ def options():
             {int(n) for n in os.getenv("ROW_COUNTS", "50000,100000,200000").split(",")}
         ),
         "formulaCounts": sorted(
-            {int(n) for n in os.getenv("FORMULA_COUNTS", "0,16,32,64,128").split(",")}
+            {int(n) for n in os.getenv("FORMULA_COUNTS", "0,16,32,64,96,128").split(",")}
         ),
         "formulaType": "static",
         "samples": int(os.getenv("SAMPLES") or default_samples),

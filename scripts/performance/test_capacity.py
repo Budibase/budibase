@@ -93,12 +93,12 @@ class CapacityTests(unittest.TestCase):
             config = options()
         self.assertEqual(config["samples"], 3)
         self.assertEqual(config["rowCounts"], [50000, 100000, 200000])
-        self.assertEqual(config["formulaCounts"], [0, 16, 32, 64, 128])
+        self.assertEqual(config["formulaCounts"], [0, 16, 32, 64, 96, 128])
 
     def test_formula_counts_are_equally_spaced_on_the_chart(self):
         plan = [
             {"rows": 50000, "formulas": count, "width": 32}
-            for count in (0, 16, 32, 64, 128)
+            for count in (0, 16, 32, 64, 96, 128)
         ]
         chart = timing_chart(
             plan=plan,
@@ -108,7 +108,7 @@ class CapacityTests(unittest.TestCase):
         )
         points = ElementTree.fromstring(f"<figure>{chart}</figure>").findall(".//circle")
         positions = [float(point.attrib["cx"]) for point in points]
-        self.assertEqual(len(positions), 5)
+        self.assertEqual(len(positions), len(plan))
         gaps = [b - a for a, b in zip(positions, positions[1:])]
         self.assertGreater(min(gaps), 0)
         self.assertAlmostEqual(max(gaps), min(gaps), places=1)

@@ -16,7 +16,7 @@ on:
       formula_counts:
         description: Static formula counts at each table size, separated by commas
         type: string
-        default: "0,16,32,64,128"
+        default: "0,16,32,64,96,128"
       samples:
         description: Independent samples per size (defaults to 3 for row loading, 1 otherwise)
         type: choice

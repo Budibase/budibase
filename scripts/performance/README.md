@@ -10,7 +10,7 @@ Run one workload on demand from **Actions → Performance benchmarks → Run wor
 
 ## Choose the fixtures
 
-The default matrix tests **50,000, 100,000 and 200,000 rows**, each with **0, 16, 32, 64 and 128 static formulas**. Every formula column uses the same JavaScript expression, `return [$("[field0]"), $("[field1]"), $("[field2]"), $("[field3]"), $("[field4]")].join("|")`. The grid reads the stored result. Row loading defaults to three independent samples per combination. Other workloads default to one. Each sample runs alone on a fresh instance with two container CPUs and 4 GiB of memory. Choose exact row and formula counts to widen a passing range or narrow a gap. The runner tests their combinations and includes intermediate sizes only when you request them.
+The default matrix tests **50,000, 100,000 and 200,000 rows**, each with **0, 16, 32, 64, 96 and 128 static formulas**. Every formula column uses the same JavaScript expression, `return [$("[field0]"), $("[field1]"), $("[field2]"), $("[field3]"), $("[field4]")].join("|")`. The grid reads the stored result. Row loading defaults to three independent samples per combination. Other workloads default to one. Each sample runs alone on a fresh instance with two container CPUs and 4 GiB of memory. Choose exact row and formula counts to widen a passing range or narrow a gap. The runner tests their combinations and includes intermediate sizes only when you request them.
 
 ```sh
 yarn test:performance --plan
