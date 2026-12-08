@@ -35,7 +35,10 @@ describe("ensureOptionIds", () => {
     expect(result[1].id).not.toBe("same")
   })
 
-  it("returns an empty list when there are no options", () => {
-    expect(ensureOptionIds(undefined)).toEqual([])
-  })
+  it.each([undefined, null])(
+    "returns an empty list when options are %s",
+    options => {
+      expect(ensureOptionIds(options)).toEqual([])
+    }
+  )
 })
