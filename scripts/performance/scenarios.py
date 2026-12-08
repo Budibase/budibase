@@ -73,11 +73,11 @@ class Benchmark:
 
     @contextmanager
     def measure(self, name):
+        self.sampler.check()
+        before = self.couch("/_node/_local/_stats/couchdb", params={"flush": "true"})
         result = {"operation": name, "status": "running"}
         self.record["operations"].append(result)
         self.checkpoint()
-        self.sampler.check()
-        before = self.couch("/_node/_local/_stats/couchdb", params={"flush": "true"})
         self.sampler.operation_peak = self.sampler.current
         started = monotonic()
         try:

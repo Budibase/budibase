@@ -28,10 +28,12 @@ def unmeasured(*, report, point):
     return "Untested", "No sample recorded"
 
 
-def assess(*, point, report):
-    config = report["options"]
-    samples = [s for s in report["samples"] if s["fixture"] == point]
-    failures = [s for s in samples if s["status"] == "failed"]
+def assess_failures(*, samples, operation=None):
+    failures = [
+        s for s in samples
+        if s["status"] == "failed"
+        and (operation is None or s.get("limitOperation") in (None, operation))
+    ]
     if failures:
         # A rerun can capture the HTTP error behind an earlier grid timeout.
         sample = next((s for s in failures if s.get("gridSearchError")), failures[0])
@@ -56,6 +58,13 @@ def assess(*, point, report):
         if len(samples) > 1:
             detail = f"{len(failures)}/{len(samples)} samples failed · {detail}"
         return status, detail
+
+
+def assess(*, point, report):
+    config = report["options"]
+    samples = [s for s in report["samples"] if s["fixture"] == point]
+    if failure := assess_failures(samples=samples):
+        return failure
     if not samples:
         return unmeasured(report=report, point=point)
     if len(samples) != config["samples"] or any(
@@ -76,11 +85,11 @@ def assess(*, point, report):
 
 def assess_operation(*, point, report, name):
     samples = [s for s in report["samples"] if s["fixture"] == point]
+    if failure := assess_failures(samples=samples, operation=name):
+        return failure
     times = []
     config = report["options"]
     for sample in samples:
-        if sample.get("limitOperation") == name:
-            return "Over budget", sample["limit"]
         if sample["status"] == "passed":
             times.extend(
                 op["elapsedMs"]

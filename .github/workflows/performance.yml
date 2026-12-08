@@ -33,7 +33,7 @@ concurrency:
 jobs:
   benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.scenario == 'row-loading' && inputs.samples != '1' && 190 || 90 }}
+    timeout-minutes: ${{ (inputs.samples == '3' || (inputs.scenario == 'row-loading' && inputs.samples != '1')) && 190 || 90 }}
     env:
       HUSKY: 0
       NX_PARALLEL: 2
@@ -73,7 +73,7 @@ jobs:
             BUDIBASE_IMAGE_VERSION="${release#v}+perf.${GITHUB_SHA:0:8}" \
             yarn build:docker:single
       - name: Run selected benchmark
-        timeout-minutes: ${{ inputs.scenario == 'row-loading' && inputs.samples != '1' && 150 || 50 }}
+        timeout-minutes: ${{ (inputs.samples == '3' || (inputs.scenario == 'row-loading' && inputs.samples != '1')) && 150 || 50 }}
         run: python scripts/performance/run.py
       - name: Generate report from interrupted benchmark
         if: always() && hashFiles('performance-results.json') != '' && hashFiles('performance-results.html') == ''

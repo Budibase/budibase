@@ -169,9 +169,10 @@ def run_sample(playwright, browser, config, record, checkpoint):
                 "/db" + path, timeout=config["deadlineSeconds"] * 1000, **kwargs
             )
             try:
-                assert response.ok, (
-                    f"CouchDB {path}: {response.status} {response.text()[:200]}"
-                )
+                if not response.ok:
+                    raise RuntimeError(
+                        f"CouchDB {path}: HTTP {response.status} {response.text()[:200]}"
+                    )
                 return response.json()
             finally:
                 response.dispose()
@@ -298,11 +299,7 @@ def run_fixture(*, playwright, browser, config, point, report, checkpoint):
                 "creating lookup formula columns",
             ):
                 sample["limit"] = f"Fixture setup · {sample['phase']} hit the deadline"
-            elif (
-                isinstance(error, BrowserTimeout)
-                and last.get("status") == "failed"
-                and last.get("elapsedMs", 0) >= config["deadlineSeconds"] * 1000
-            ):
+            elif isinstance(error, BrowserTimeout) and last.get("status") == "failed":
                 sample["limit"] = f"{last['operation']} hit the deadline"
                 sample["limitOperation"] = last["operation"]
             else:
@@ -379,6 +376,15 @@ class ConsoleProgress:
             self.last_update = update
 
 
+def physical_memory_bytes():
+    try:
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        pages = os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, OSError, ValueError):
+        return None
+    return page_size * pages if page_size > 0 and pages > 0 else None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -406,8 +412,7 @@ def main():
             "image": os.getenv("ImageOS"),
             "imageVersion": os.getenv("ImageVersion"),
             "cpus": os.cpu_count(),
-            "physicalMemoryBytes": os.sysconf("SC_PAGE_SIZE")
-            * os.sysconf("SC_PHYS_PAGES"),
+            "physicalMemoryBytes": physical_memory_bytes(),
         },
         "container": {
             "cpus": 2,

@@ -230,6 +230,8 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(matrix.count('aria-label="Not selected"'), 2)
         self.assertIn("<b>Setup limit</b>", matrix)
         self.assertIn("8,000 rows setup limit", matrix)
+        operation_matrix = capacity_tables(report=self.report, operation="lookup")
+        self.assertIn("8,000 rows setup limit", operation_matrix)
         actions = summary(self.report)
         self.assertIn("| Lookup rows | 0 formulas | 8 formulas |", actions)
         self.assertIn("| 1,000 | 0.10 s | — |", actions)

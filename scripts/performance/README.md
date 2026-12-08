@@ -1,6 +1,6 @@
 # Performance benchmarks
 
-Run one workload on demand from **Actions → Performance benchmarks → Run workflow**, or run `yarn test:performance` locally with Docker running. The local command uses the Node version in `.nvmrc`, Yarn dependencies and Python 3 with `venv`. Linux also needs Chromium’s system libraries.
+Run one workload on demand from **Actions → Performance benchmarks → Run workflow**, or run `yarn test:performance` locally with Docker running. The local command uses the Node version in `.nvmrc`, Yarn dependencies and Python 3.10 (pinned in `.python-version`) with `venv`. Linux also needs Chromium’s system libraries.
 
 | Workload | Timed operation |
 | --- | --- |

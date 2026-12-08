@@ -251,7 +251,12 @@ def render_section(*, report, anchor, label, fixture_sources):
         series=escape(config["series"]),
         commit=escape(report["commit"][:12]),
         status=run_status,
-        status_class=run_status.lower(),
+        status_class={
+            "Passed": "passed",
+            "Incomplete": "incomplete",
+            "Budget reached": "incomplete",
+            "Error": "failed",
+        }[run_status],
         matrix="".join(matrices),
         selector=selector,
         formula_type=escape(config["formulaType"]),

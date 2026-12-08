@@ -13,6 +13,11 @@ if (( $# > 0 )); then
 fi
 
 echo "Preparing the local performance benchmark…"
+if ! release=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null); then
+  echo "The benchmark image needs a release tag matching v[0-9]* reachable from HEAD. Check that the release tags and commit history have been fetched." >&2
+  exit 1
+fi
+revision=$(git rev-parse --short=8 HEAD)
 python3 scripts/performance/run.py --plan >/dev/null
 docker info >/dev/null
 
@@ -22,8 +27,6 @@ python3 -m venv "$benchmark_env"
 "$benchmark_env/bin/python" -m pip install -r scripts/performance/requirements.txt
 "$benchmark_env/bin/python" -m playwright install chromium
 
-release=$(git describe --tags --match 'v[0-9]*' --abbrev=0)
-revision=$(git rev-parse --short=8 HEAD)
 echo "Building the Budibase benchmark image…"
 BUDIBASE_IMAGE_TAG=budibase:performance \
   BUDIBASE_IMAGE_VERSION="${release#v}+perf.${revision}" \
