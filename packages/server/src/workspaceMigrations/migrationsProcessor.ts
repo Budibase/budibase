@@ -182,7 +182,9 @@ export async function processMigrations(
             }
 
             if (runForDevApp) {
-              await syncDevApp(devWorkspaceId)
+              if (!migrationFunc.skipDevSync) {
+                await syncDevApp(devWorkspaceId)
+              }
               await runMigrationForApp({
                 migrationId,
                 migrationFunc,
