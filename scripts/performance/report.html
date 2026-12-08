@@ -3,17 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>$scenario · Budibase performance report</title>
+  <title>$title</title>
   <style>
     * { box-sizing: border-box }
     body { margin: 0; background: #f6f8fa; color: #192638; font: 15px/1.5 system-ui, sans-serif }
     header { background: #142c40; color: white; padding: 32px max(5vw, calc((100vw - 1120px) / 2)) }
     h1 { font-size: clamp(2rem, 4vw, 3rem); margin: .15em 0; line-height: 1.15 }
     header p { color: #d3e3e9; margin: .5em 0 }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px }
+    nav a { color: white; text-underline-offset: 3px }
+    .run + .run { border-top: 1px solid #d4dee3; padding-top: 24px }
+    .run > h2 { font-size: 1.8rem }
     main { max-width: 1160px; margin: auto; padding: 20px }
     section { margin: 25px 0 32px }
     h2 { margin: 0; font-size: 1.4rem }
-    h3, caption { margin: 0; font-size: 1rem; font-weight: 650; text-align: left }
+    section > h3 { font-size: 1.25rem; margin: 0 }
+    caption { margin: 0; font-size: 1rem; font-weight: 650; text-align: left }
     p { margin: 6px 0 14px }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 12px }
     article, .scroll { background: white; border: 1px solid #d4dee3; border-radius: 8px; padding: 16px; min-width: 0 }
@@ -42,8 +47,16 @@
     th:first-child { text-align: left }
     thead { background: #f1f5f6 }
     td, code { font-variant-numeric: tabular-nums }
-    figure { max-width: 720px; margin: 0; padding: 16px; min-width: 0; background: white; border: 1px solid #d4dee3; border-radius: 8px }
+    figure { position: relative; max-width: 720px; margin: 0; padding: 16px; min-width: 0; background: white; border: 1px solid #d4dee3; border-radius: 8px }
     figure svg { display: block; width: 100%; height: auto; font: 14px system-ui, sans-serif; fill: #435666 }
+    .chart-point { cursor: pointer; pointer-events: bounding-box }
+    circle.chart-point { stroke: transparent; stroke-width: 5; paint-order: stroke }
+    .chart-point:focus-visible { outline: 2px solid #176c89; outline-offset: 2px }
+    .chart-tooltip { width: max-content; max-width: calc(100% - 8px); position: absolute; z-index: 1; pointer-events: none; background: #192638; color: white; padding: 7px 10px; border-radius: 5px; box-shadow: 0 2px 8px #142c4029; font-size: .82rem }
+    .chart-tooltip strong { display: block; font-size: 1rem; font-variant-numeric: tabular-nums }
+    .chart-tooltip dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; margin: 4px 0 0 }
+    .chart-tooltip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums }
+    .chart-tooltip .selected { font-weight: 700 }
     .gridline { stroke: #dce3e8 }
     .legend { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem }
     .legend i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle }
@@ -53,35 +66,68 @@
   </style>
 </head>
 <body>
-<header>
-  <p>Budibase performance report</p>
-  <h1>$scenario</h1>
-  <p>$series &nbsp;·&nbsp; Commit <code>$commit</code></p>
-</header>
-<main>
-  <div class="stats">
-    <article><span>Run status</span><strong class="$status_class">$status</strong></article>
-    <article><span>Total time target</span><strong>$target s</strong></article>
-    <article><span>Evidence per fixture</span><strong>$confidence</strong></article>
-  </div>
-  <section><h2>Capacity by rows and formula columns</h2>
-    <p>One client · $cpus container CPUs · $budget GiB working memory budget · $deadline s hard deadline. Lookup rows have 11 text fields plus a payload. Each $formula_type JavaScript formula joins five text fields. $page_context</p>
-    <p>Cells show the longest sample total. For archives, the total adds export and import. Fixture setup and verification run outside the timer. A setup limit means the workload could not be timed. A dash marks a combination outside the probe plan.</p>
-    $selector
-    <div id="matrices">$matrix</div>
-  </section>
-  <section><h2>Time by formula count</h2>
-    <p>Dots show the median elapsed time for completed operations. Hover over a point for its timing.</p>
-    <figure>$formula_chart</figure>
-  </section>
-  <section><h2>Run configuration</h2><p>$cpus container CPUs · $memory GiB memory limit · $platform</p><details><summary>Benchmark options</summary><pre>$config</pre></details></section>
-</main>
+<header><h1>$title</h1>$navigation</header>
+<main>$sections</main>
 <script>
-  document.getElementById("workload")?.addEventListener("change", event => {
-    for (const matrix of document.getElementById("matrices").children) {
-      matrix.hidden = matrix.id !== event.target.value
+  for (const select of document.querySelectorAll(".workload")) {
+    const matrices = select.closest("section").querySelector(".matrices")
+    select.addEventListener("change", () => {
+      Array.from(matrices.children).forEach((matrix, index) => {
+        matrix.hidden = index !== select.selectedIndex
+      })
+    })
+  }
+
+  function enableChart(figure) {
+    const tooltip = figure.querySelector(".chart-tooltip")
+    const points = figure.querySelectorAll(".chart-point")
+    function showTiming(point) {
+      tooltip.querySelector("strong").textContent = point.dataset.category
+      const values = tooltip.querySelector("dl")
+      values.replaceChildren()
+      for (const entry of points) {
+        if (entry.dataset.category !== point.dataset.category) continue
+        const label = document.createElement("dt")
+        const value = document.createElement("dd")
+        label.textContent = entry.dataset.series
+        value.textContent = entry.dataset.time
+        if (entry === point) {
+          label.className = "selected"
+          value.className = "selected"
+        }
+        values.append(label, value)
+      }
+      tooltip.hidden = false
+
+      const dot = point.getBoundingClientRect()
+      const frame = figure.getBoundingClientRect()
+      const center = dot.left + dot.width / 2 - frame.left
+      const left = Math.min(center - tooltip.offsetWidth / 2, frame.width - tooltip.offsetWidth - 4)
+      tooltip.style.left = Math.max(4, left) + "px"
+      const above = dot.top - frame.top - tooltip.offsetHeight - 8
+      tooltip.style.top = (above >= 0 ? above : dot.bottom - frame.top + 8) + "px"
     }
-  })
+    function hideTiming() {
+      tooltip.hidden = true
+    }
+    for (const point of points) {
+      point.addEventListener("pointerenter", () => showTiming(point))
+      point.addEventListener("focus", () => showTiming(point))
+      point.addEventListener("click", () => showTiming(point))
+      point.addEventListener("pointerleave", event => {
+        if (event.pointerType !== "touch" && document.activeElement !== point) hideTiming()
+      })
+      point.addEventListener("blur", hideTiming)
+    }
+    document.addEventListener("pointerdown", event => {
+      if (!event.target.closest(".chart-point")) hideTiming()
+    })
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") hideTiming()
+    })
+    window.addEventListener("resize", hideTiming)
+  }
+  document.querySelectorAll("figure").forEach(enableChart)
 </script>
 </body>
 </html>

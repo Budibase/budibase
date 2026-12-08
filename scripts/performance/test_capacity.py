@@ -1,15 +1,18 @@
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from xml.etree import ElementTree
 
 from capacity import assess, assess_operation, boundaries, capacity_range
-from report import capacity_tables, timing_chart
+from report import archive_previous_run, capacity_tables, full_report_inputs, matrix_sections, render_reports, timing_chart
 from run import fixtures, options, summary, sweep
 
 
 class CapacityTests(unittest.TestCase):
     def setUp(self):
-        counts = {"ROW_COUNTS": "1000,8000", "FORMULA_COUNTS": "0,8"}
+        counts = {"ROW_COUNTS": "1000,8000", "FORMULA_COUNTS": "0,8", "SAMPLES": "1"}
         with patch.dict("os.environ", counts, clear=True):
             self.config = options()
         self.plan = fixtures(self.config)
@@ -21,9 +24,74 @@ class CapacityTests(unittest.TestCase):
             "skipped": [],
         }
 
+    def test_full_report_keeps_the_grid_and_the_latest_repeat(self):
+        grid = {**self.report, "completed": True}
+        repeat = {
+            **grid,
+            "options": {**self.config, "rowCounts": [8000], "samples": 3},
+            "plan": [self.plan[-1]],
+        }
+        with TemporaryDirectory() as directory:
+            current = Path(directory) / "performance-results.json"
+            for run in (grid, repeat):
+                current.write_text(json.dumps(run))
+                archive_previous_run(current)
+            latest = {**repeat, "commit": "new-build"}
+            current.write_text(json.dumps(latest))
+            self.assertEqual(full_report_inputs(current), [grid, latest])
+
+    def test_repeat_replaces_only_the_matching_matrix_timings(self):
+        grid = {
+            **self.report, "completed": True, "commit": "original",
+            "container": {"cpus": 2, "memoryBudgetBytes": 100, "memoryLimitBytes": 120},
+            "runner": {"platform": "test"},
+        }
+        def sample(point, ms):
+            return {
+                "fixture": point, "status": "passed",
+                "operations": [{"operation": "load", "status": "passed", "elapsedMs": ms}],
+            }
+
+        grid["samples"] = [sample(point, 12000) for point in self.plan]
+        point = self.plan[-1]
+        repeat = {
+            **grid, "commit": "repeat", "plan": [point],
+            "options": {**self.config, "rowCounts": [point["rows"]],
+                        "formulaCounts": [point["formulas"]], "samples": 3},
+            "samples": [sample(point, ms) for ms in (1000, 2000, 3000)],
+        }
+        html = render_reports([repeat, grid])
+        self.assertEqual(html.count('class="run"'), 1)
+        self.assertEqual(html.count("12.00 s total"), 3)
+        self.assertIn("3.00 s total", html)
+        self.assertIn('data-time="2.00 s"', html)
+        self.assertIn("1 or 3 samples per measured combination", html)
+        self.assertIn("<b>Passed</b><small>3.00 s total</small></td>", html)
+
+    def test_three_sample_grid_supersedes_older_grid_and_targeted_repeat(self):
+        grid = {
+            **self.report, "completed": True, "runner": {}, "container": {},
+            "samples": [{"fixture": point} for point in self.plan],
+        }
+        three_sample_grid = {
+            **grid,
+            "options": {**self.config, "samples": 3},
+            "samples": [{"fixture": point} for point in self.plan for _ in range(3)],
+        }
+        targeted = {
+            **three_sample_grid,
+            "plan": [self.point],
+            "samples": [{"fixture": self.point} for _ in range(3)],
+        }
+        self.assertEqual(
+            matrix_sections([targeted, grid, three_sample_grid]),
+            [(three_sample_grid, {})],
+        )
+
     def test_default_matrix(self):
         with patch.dict("os.environ", {}, clear=True):
             config = options()
+        self.assertEqual(config["samples"], 3)
         self.assertEqual(config["rowCounts"], [50000, 100000, 200000])
         self.assertEqual(config["formulaCounts"], [0, 16, 32, 64, 128])
 

@@ -177,8 +177,8 @@ class Benchmark:
         )
         self.record["phase"] = f"loading {name} rows"
         self.checkpoint()
-        if schema_first and formulas:
-            self.seed_stored_formulas(
+        if schema_first:
+            self.seed_lookup_rows(
                 table_id=table["_id"], size=size, formulas=formulas
             )
         else:
@@ -207,7 +207,7 @@ class Benchmark:
         self.record["phase"] = "fixture setup"
         return table["_id"]
 
-    def seed_stored_formulas(self, *, table_id, size, formulas):
+    def seed_lookup_rows(self, *, table_id, size, formulas):
         # Row loading measures an existing table. Use a real saved document as
         # the template: the bulk table import does not populate static formula values.
         first = self.request(

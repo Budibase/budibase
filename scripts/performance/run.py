@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from capacity import TIMEOUT_SECONDS, boundaries
-from report import write_report
+from report import archive_previous_run, write_full_report
 from scenarios import Benchmark, BudgetExceeded
 
 OUTPUT = Path("performance-results.json")
@@ -23,6 +23,7 @@ MEMORY_BUDGET = int(MEMORY_LIMIT * 0.9)
 
 def options():
     scenario = os.getenv("SCENARIO", "row-loading")
+    default_samples = 3 if scenario == "row-loading" else 1
     return {
         "scenario": scenario,
         "series": "capacity",
@@ -33,7 +34,7 @@ def options():
             {int(n) for n in os.getenv("FORMULA_COUNTS", "0,16,32,64,128").split(",")}
         ),
         "formulaType": "static",
-        "samples": int(os.getenv("SAMPLES", "1")),
+        "samples": int(os.getenv("SAMPLES") or default_samples),
         "deadlineSeconds": TIMEOUT_SECONDS,
         "targetSeconds": TIMEOUT_SECONDS,
     }
@@ -379,6 +380,7 @@ def main():
         tmp.write_text(json.dumps(report, indent=2))
         tmp.replace(OUTPUT)
 
+    archive_previous_run(OUTPUT)
     checkpoint()
     try:
         with sync_playwright() as playwright, playwright.chromium.launch() as browser:
@@ -397,7 +399,7 @@ def main():
             report["completed"] = True
             checkpoint()
     finally:
-        write_report(results_path=OUTPUT, report=report)
+        write_full_report(OUTPUT)
         result = summary(report)
         print(result)
         if destination := os.getenv("GITHUB_STEP_SUMMARY"):

@@ -100,13 +100,14 @@ def assess_operation(*, point, report, name):
     return "Passed", reason
 
 
-def boundaries(*, report, operation=None):
+def boundaries(*, report, operation=None, fixture_sources=None):
     lanes = defaultdict(list)
     for point in report["plan"]:
+        source = (fixture_sources or {}).get(frozenset(point.items()), report)
         status, reason = (
-            assess_operation(point=point, report=report, name=operation)
+            assess_operation(point=point, report=source, name=operation)
             if operation
-            else assess(point=point, report=report)
+            else assess(point=point, report=source)
         )
         lanes[point["formulas"], point["width"]].append((point["rows"], status, reason))
     return lanes
