@@ -58,6 +58,7 @@ def assess_failures(*, samples, operation=None):
         if len(samples) > 1:
             detail = f"{len(failures)}/{len(samples)} samples failed · {detail}"
         return status, detail
+    return None
 
 
 def assess(*, point, report):
