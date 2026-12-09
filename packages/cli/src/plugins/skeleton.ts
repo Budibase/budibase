@@ -1,4 +1,5 @@
 import fetch from "node-fetch"
+import { tarExtraction } from "@budibase/backend-core"
 import fs from "fs"
 import os from "os"
 import { join } from "path"
@@ -6,7 +7,6 @@ import { processStringSync } from "@budibase/string-templates"
 import { SVELTE_VERSION } from "./svelteVersion"
 
 const download = require("download")
-const tar = require("tar")
 
 const HBS_FILES = ["package.json.hbs", "schema.json.hbs", "README.md.hbs"]
 
@@ -34,10 +34,7 @@ export async function getSkeleton(type: string, name: string) {
   fs.writeFileSync(tarballFile, await download(url))
   fs.mkdirSync(name)
   // extract it and get what we need
-  await tar.extract({
-    file: tarballFile,
-    C: name,
-  })
+  await tarExtraction.extract({ file: tarballFile, cwd: name })
   // clear up
   fs.rmSync(tarballFile)
 }

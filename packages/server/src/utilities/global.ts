@@ -2,6 +2,7 @@ import {
   cache,
   context,
   db as dbCore,
+  HTTPError,
   roles,
   tenancy,
   users,
@@ -22,11 +23,14 @@ export async function processUser(
   user: ContextUser,
   opts: { appId?: string; groups?: UserGroup[] } = {}
 ) {
-  if (!user || (!user.roles && !user.userGroups)) {
+  if (!user) {
     return user
   }
   user = cloneDeep(user)
   stripSensitiveUserFields(user)
+  if (!user.roles && !user.userGroups) {
+    return user
+  }
   const workspaceId = opts.appId || context.getWorkspaceId()
   if (!workspaceId) {
     throw new Error("Unable to process user without app ID")
@@ -95,7 +99,11 @@ export async function getCachedSelf(
 
 export async function getRawGlobalUser(userId: string): Promise<User> {
   const db = tenancy.getGlobalDB()
-  return db.get<User>(getGlobalIDFromUserMetadataID(userId))
+  const globalId = getGlobalIDFromUserMetadataID(userId)
+  if (!globalId.startsWith(`${dbCore.DocumentType.USER}${dbCore.SEPARATOR}`)) {
+    throw new HTTPError("User not found", 404)
+  }
+  return db.get<User>(globalId)
 }
 
 export async function getGlobalUser(userId: string): Promise<ContextUser> {
