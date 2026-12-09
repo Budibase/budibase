@@ -13,12 +13,11 @@ import {
   getRequestApp,
   listRequestApps,
 } from "../../mcp/requestForms"
-import { publicRoutes } from "./endpointGroups"
 
 const digest = (value: string) =>
   new Uint8Array(createHash("sha256").update(value).digest())
 
-publicRoutes.post("/api/mcp", async (ctx: Ctx) => {
+export const handleMcpRequest = async (ctx: Ctx) => {
   const workspaceId = process.env.BUDIBASE_MCP_SPIKE_WORKSPACE_ID
   const secret = process.env.BUDIBASE_MCP_SPIKE_TOKEN
   if (
@@ -113,4 +112,4 @@ publicRoutes.post("/api/mcp", async (ctx: Ctx) => {
   } finally {
     await server.close()
   }
-})
+}

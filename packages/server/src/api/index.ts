@@ -14,6 +14,7 @@ import { currentWorkspaceMiddleware as currentWorkspace } from "../middleware/cu
 import { workspaceMigrations as migrations } from "../middleware/workspaceMigrations"
 import { getState } from "../startup"
 import { assetRoutes, mainRoutes, publicRoutes, staticRoutes } from "./routes"
+import { handleMcpRequest } from "./routes/mcp"
 
 export { shutdown } from "./routes/public"
 const compress = require("koa-compress")
@@ -58,6 +59,9 @@ if (apiEnabled()) {
   // send assets before middleware
   router.use(assetRoutes.routes())
   router.use(assetRoutes.allowedMethods())
+
+  // MCP validates its own bearer token before API-key authentication.
+  router.post("/api/mcp", handleMcpRequest)
 
   router
     .use(
