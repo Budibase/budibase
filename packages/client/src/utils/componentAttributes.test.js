@@ -166,5 +166,6 @@ describe("component attributes", () => {
     expect(component.classList.contains("tour-step")).toBe(true)
     expect(component.id).toBe("welcome")
     action.destroy()
+    expect(component.id).toBe("dynamic-id")
   })
 })

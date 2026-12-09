@@ -42,8 +42,8 @@ export const componentAttributes = (host, attributes = {}) => {
   let targets = []
   let addedClasses = new Map()
   let idTarget
-  let previousId = null
-  let hadIdAttribute = false
+  let previousId
+  let appliedId
   let observer
   let classNames = []
   let id
@@ -53,15 +53,13 @@ export const componentAttributes = (host, attributes = {}) => {
       target.classList.remove(...classNames)
     })
     addedClasses = new Map()
-    if (previousId !== null && idTarget) {
-      if (hadIdAttribute) {
-        idTarget.id = previousId
-      } else {
+    if (idTarget && idTarget.id === appliedId) {
+      if (previousId === null) {
         idTarget.removeAttribute("id")
+      } else {
+        idTarget.id = previousId
       }
-      previousId = null
     }
-    hadIdAttribute = false
     idTarget = null
   }
 
@@ -83,8 +81,8 @@ export const componentAttributes = (host, attributes = {}) => {
 
     if (id) {
       idTarget = targets[0]
-      previousId = idTarget.id
-      hadIdAttribute = idTarget.hasAttribute("id")
+      previousId = idTarget.getAttribute("id")
+      appliedId = id
       idTarget.id = id
       restoreFragmentTarget(idTarget)
     }
