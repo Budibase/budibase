@@ -14,7 +14,21 @@ let userClient: Client,
   passwordResetClient: Client,
   docWritethroughClient: Client
 
+let initialization: Promise<void> | undefined
+
 export async function init() {
+  initialization ??= initialize().catch(async error => {
+    try {
+      await closeClients()
+    } finally {
+      initialization = undefined
+    }
+    throw error
+  })
+  await initialization
+}
+
+async function initialize() {
   userClient = await Client.init(utils.Databases.USER_CACHE)
   sessionClient = await Client.init(
     utils.Databases.SESSIONS,
@@ -38,6 +52,18 @@ export async function init() {
 }
 
 export async function shutdown() {
+  if (!initialization) {
+    return
+  }
+  await initialization
+  try {
+    await closeClients()
+  } finally {
+    initialization = undefined
+  }
+}
+
+async function closeClients() {
   await userClient?.finish()
   await sessionClient?.finish()
   await workspaceClient?.finish()
@@ -51,83 +77,63 @@ export async function shutdown() {
   await docWritethroughClient?.finish()
 }
 
-process.on("exit", async () => {
-  await shutdown()
-})
+if (!env.isTest()) {
+  process.on("exit", async () => {
+    await shutdown()
+  })
+}
 
 export async function getUserClient() {
-  if (!userClient) {
-    await init()
-  }
+  await init()
   return userClient
 }
 
 export async function getSessionClient() {
-  if (!sessionClient) {
-    await init()
-  }
+  await init()
   return sessionClient
 }
 
 export async function getWorkspaceClient() {
-  if (!workspaceClient) {
-    await init()
-  }
+  await init()
   return workspaceClient
 }
 
 export async function getCacheClient() {
-  if (!cacheClient) {
-    await init()
-  }
+  await init()
   return cacheClient
 }
 
 export async function getOpenapiImportSpecsClient() {
-  if (!openapiImportSpecsClient) {
-    await init()
-  }
+  await init()
   return openapiImportSpecsClient
 }
 
 export async function getWritethroughClient() {
-  if (!writethroughClient) {
-    await init()
-  }
+  await init()
   return writethroughClient
 }
 
 export async function getLockClient() {
-  if (!lockClient) {
-    await init()
-  }
+  await init()
   return lockClient
 }
 
 export async function getSocketClient() {
-  if (!socketClient) {
-    await init()
-  }
+  await init()
   return socketClient
 }
 
 export async function getInviteListClient() {
-  if (!inviteListClient) {
-    await init()
-  }
+  await init()
   return inviteListClient
 }
 
 export async function getPasswordResetClient() {
-  if (!passwordResetClient) {
-    await init()
-  }
+  await init()
   return passwordResetClient
 }
 
 export async function getDocWritethroughClient() {
-  if (!writethroughClient) {
-    await init()
-  }
+  await init()
   return writethroughClient
 }

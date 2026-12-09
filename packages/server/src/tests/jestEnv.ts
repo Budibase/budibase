@@ -6,6 +6,10 @@ import {
   fetch as undiciFetch,
 } from "undici"
 
+// Keep tmp's process exit handler shared across Jest module resets.
+const mockTmp = jest.requireActual("tmp")
+jest.mock("tmp", () => mockTmp)
+
 process.env.SELF_HOSTED = "1"
 process.env.NODE_ENV = "jest"
 process.env.MULTI_TENANCY = "1"

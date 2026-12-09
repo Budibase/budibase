@@ -14,11 +14,13 @@ async function getClient() {
   return client
 }
 
-process.on("exit", async () => {
-  if (client) {
-    await client.finish()
-  }
-})
+if (!env.isTest()) {
+  process.on("exit", async () => {
+    if (client) {
+      await client.finish()
+    }
+  })
+}
 
 function makeVariableKey(queryId: string, variable: string) {
   return `${queryId}${dbCore.SEPARATOR}${variable}`

@@ -53,7 +53,7 @@ if (!env.DISABLE_PINO_LOGGER) {
   destinations.push(
     env.isDev()
       ? {
-          stream: pinoPretty({ singleLine: true }),
+          stream: pinoPretty({ singleLine: true, sync: env.isTest() }),
           level: level as pino.Level,
         }
       : { stream: process.stdout, level: level as pino.Level }
