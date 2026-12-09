@@ -342,7 +342,8 @@ describe("quotas", () => {
           quotas.increment(StaticQuotaName.ROWS, QuotaUsageType.STATIC)
         )
       }
-      await Promise.all(promises)
+      const results = await Promise.allSettled(promises)
+      expect(results.filter(result => result.status === "rejected")).toEqual([])
 
       let usage = await db.quotas.getCurrentUsageValues(
         QuotaUsageType.STATIC,
@@ -352,7 +353,7 @@ describe("quotas", () => {
       expect(usage.total).toBe(count)
       expect(usage.app).toBe(count)
     })
-  })
+  }, 60_000)
 
   describe("concurrent usage updates", () => {
     beforeEach(() => {

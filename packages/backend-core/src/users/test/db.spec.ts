@@ -44,6 +44,21 @@ describe("UserDB", () => {
     groups.getDefaultGroup.mockResolvedValue(undefined)
   })
 
+  describe("getUser", () => {
+    it("rejects a global document that is not a user", async () => {
+      await config.doInTenant(async () => {
+        await getGlobalDB().put({
+          _id: "config_smtp",
+          password: "private-test-password",
+        })
+
+        await expect(db.getUser("config_smtp")).rejects.toMatchObject({
+          status: 404,
+        })
+      })
+    })
+  })
+
   describe("bulkUpdate", () => {
     it("invalidates cached user data for updated users", async () => {
       await config.doInTenant(async () => {

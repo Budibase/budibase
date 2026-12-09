@@ -41,6 +41,7 @@ FROM $BASEIMG AS runner
 ARG TARGETARCH
 ENV TARGETARCH=$TARGETARCH
 ENV COUCHDB_USER="" COUCHDB_PASSWORD=""
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 #TARGETBUILD can be set to single (for single docker image) or aas (for azure app service)
 # e.g. docker build --build-arg TARGETBUILD=aas ....
 ARG TARGETBUILD=single

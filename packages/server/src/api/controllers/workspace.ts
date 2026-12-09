@@ -326,7 +326,9 @@ export async function fetch(ctx: UserCtx<void, FetchWorkspacesResponse>) {
     ctx.user
   )
 
-  ctx.body = await sdk.workspaces.enrichWithDefaultWorkspaceAppUrl(apps)
+  const enrichedApps =
+    await sdk.workspaces.enrichWithDefaultWorkspaceAppUrl(apps)
+  ctx.body = enrichedApps.map(({ embedSSO: _embedSSO, ...app }) => app)
 }
 export async function fetchClientApps(
   ctx: UserCtx<void, FetchPublishedAppsResponse>

@@ -131,12 +131,19 @@ export async function authenticateEmbedUser(
     return false
   }
 
+  const workspaceId = ctx.appId
+  if (!workspaceId) {
+    console.warn("Embed SSO: no application found for the session")
+    return false
+  }
+
   const sessionId = coreUtils.newid()
   const tenantId = tenancy.getTenantId()
   await sessions.createASession(user._id, {
     sessionId,
     tenantId,
     email: user.email,
+    embedSSOWorkspaceId: workspaceId,
   })
   const authToken = jwt.sign(
     { userId: user._id, sessionId, tenantId, email: user.email },
