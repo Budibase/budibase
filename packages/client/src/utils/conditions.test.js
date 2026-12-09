@@ -4,7 +4,43 @@ import {
   enrichGridConditions,
   getEnabledConditions,
   getActiveConditions,
+  reduceConditionActions,
 } from "./conditions"
+
+describe("reduceConditionActions", () => {
+  const columns = activeFields =>
+    ["firstName", "lastName", "email"].map(field => ({
+      field,
+      label: field,
+      active: activeFields.includes(field),
+    }))
+
+  it("combines column updates from multiple conditions", () => {
+    const { settingUpdates } = reduceConditionActions([
+      {
+        action: "update",
+        setting: "columns",
+        settingValue: columns(["lastName"]),
+      },
+      {
+        action: "update",
+        setting: "columns",
+        settingValue: columns(["email"]),
+      },
+    ])
+
+    expect(settingUpdates.columns).toEqual(columns(["lastName", "email"]))
+  })
+
+  it("lets later conditions override non-column settings", () => {
+    const { settingUpdates } = reduceConditionActions([
+      { action: "update", setting: "title", settingValue: "A" },
+      { action: "update", setting: "title", settingValue: "B" },
+    ])
+
+    expect(settingUpdates.title).toEqual("B")
+  })
+})
 
 describe("enrichGridConditions", () => {
   it("enriches row and current user bindings in conditions", () => {
