@@ -19,7 +19,9 @@ import {
   PluginType,
   IntegrationBase,
   DatasourcePlus,
+  Datasource,
 } from "@budibase/types"
+import type { TransactionQuery } from "./base/query"
 import type { IntegrationFactory } from "../utilities/pluginRunner"
 import { getDatasourcePlugin } from "../utilities/fileSystem"
 import env from "../environment"
@@ -47,7 +49,10 @@ const DEFINITIONS: Record<SourceName, Integration | undefined> = {
   [SourceName.BUDIBASE]: undefined,
 }
 
-type IntegrationBaseConstructor = new (...args: any[]) => IntegrationBase
+interface IntegrationBaseConstructor {
+  new (...args: any[]): IntegrationBase
+  prototype: IntegrationBase
+}
 export function isDatasourcePlus(
   integration: IntegrationBase
 ): integration is DatasourcePlus {
@@ -75,6 +80,25 @@ const INTEGRATIONS: Record<SourceName, IntegrationBaseConstructor | undefined> =
     /* un-used */
     [SourceName.BUDIBASE]: undefined,
   }
+
+interface TransactionalIntegration extends DatasourcePlus {
+  transaction<T>(run: (query: TransactionQuery) => Promise<T>): Promise<T>
+}
+
+export function supportsTransactions(
+  integration: IntegrationBase
+): integration is TransactionalIntegration {
+  return (
+    isDatasourcePlus(integration) &&
+    "transaction" in integration &&
+    typeof integration.transaction === "function"
+  )
+}
+
+export function isTransactional(datasource: Datasource): boolean {
+  const integration = INTEGRATIONS[datasource.source]
+  return integration ? supportsTransactions(integration.prototype) : false
+}
 
 export async function getDefinition(
   source: SourceName
