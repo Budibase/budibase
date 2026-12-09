@@ -74,6 +74,7 @@ export const screenComponentErrorList = derived(
     const errors: UIComponentError[] = []
 
     function checkComponentErrors(component: Component, ancestors: string[]) {
+      errors.push(...getMissingPlugin(component, definitions))
       errors.push(...getMissingAncestors(component, definitions, ancestors))
       errors.push(
         ...getInvalidDatasources(screen, component, datasources, definitions)
@@ -90,6 +91,25 @@ export const screenComponentErrorList = derived(
     return errors
   }
 )
+
+const PluginPrefix = "plugin/"
+function getMissingPlugin(
+  component: Component,
+  definitions: Record<string, ComponentDefinition>
+): UIComponentError[] {
+  const type = component._component
+  if (!type.startsWith(PluginPrefix) || definitions[type]) {
+    return []
+  }
+  const pluginName = type.slice(PluginPrefix.length)
+  return [
+    {
+      componentId: component._id!,
+      message: `The <mark>${helpers.escapeHtml(pluginName)}</mark> plugin isn't installed`,
+      errorType: "missing-plugin",
+    },
+  ]
+}
 
 function getInvalidDatasources(
   screen: Screen,

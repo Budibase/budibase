@@ -40,6 +40,7 @@
     type RestRequestPreview,
     type UIInternalDatasource,
     type EnrichedBinding,
+    type AppContext,
   } from "@budibase/types"
   import {
     customQueryIconColor,
@@ -142,7 +143,7 @@
   let dataSourceStaticBindings: EnrichedBinding[] = []
   let restBindings: EnrichedBinding[] = []
   let mergedBindings: EnrichedBinding[] = []
-  let bindingPreviewContext: Record<string, any> = {}
+  let bindingPreviewContext: AppContext = {}
   let baseUrlOptions: { label: string; url: string }[] = []
   let lastQuerySourceKey: string | undefined
   let openConnectionMenuTimer: ReturnType<typeof setTimeout> | undefined
@@ -1110,6 +1111,9 @@
               url={customUrl}
               {baseUrlOptions}
               activeWarningMessage={protocolMissingWarningMessage}
+              bindings={mergedBindings}
+              context={bindingPreviewContext}
+              drawerZIndex={panelZIndex + 1}
               on:verbChange={e => {
                 if (editableQuery) {
                   editableQuery.queryVerb = e.detail
@@ -1257,6 +1261,7 @@
                         ...globalDynamicRequestBindings,
                       ]}
                       context={bindingPreviewContext}
+                      allowJS
                       on:change={onUpdateBindings}
                       actionButtonDisabled={isCustomMode
                         ? !datasource
@@ -1272,6 +1277,7 @@
                         headings
                         bindings={mergedBindings}
                         context={bindingPreviewContext}
+                        allowJS
                         on:change={onUpdateParams}
                         drawerZIndex={panelZIndex + 1}
                       />
@@ -1286,6 +1292,7 @@
                       headings
                       bindings={mergedBindings}
                       context={bindingPreviewContext}
+                      allowJS
                       on:change={onUpdateHeaders}
                       drawerZIndex={panelZIndex + 1}
                     />
