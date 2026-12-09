@@ -18,6 +18,12 @@ import { isApiKey, isBrowser, isPublicWebhookEndpoint } from "./utils"
 export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
   // try to get the workspaceID from the request
   let requestWorkspaceId = await utils.getWorkspaceIdFromCtx(ctx)
+  if (
+    ctx.state.embedSSOWorkspaceId &&
+    requestWorkspaceId !== ctx.state.embedSSOWorkspaceId
+  ) {
+    return ctx.throw(403, "Embed SSO session is restricted to its application")
+  }
   if (!requestWorkspaceId) {
     return next()
   }
