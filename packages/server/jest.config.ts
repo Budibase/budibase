@@ -2,6 +2,7 @@ import { Config } from "jest"
 import { join } from "path"
 
 const baseConfig: Config = {
+  testEnvironment: "./src/tests/jestEnvironment.js",
   setupFiles: ["./src/tests/jestEnv.ts"],
   moduleFileExtensions: [
     "js",
