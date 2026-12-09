@@ -63,6 +63,7 @@ const buildCtx = (secure = true) => {
   request.headers["x-forwarded-proto"] = secure ? "https" : "http"
   const response = new ServerResponse(request)
   const ctx = app.createContext(request, response) as Ctx
+  ctx.appId = "app_A"
   const cookiesSet = jest
     .spyOn(ctx.cookies, "set")
     .mockImplementation(() => ctx.cookies)
@@ -92,7 +93,10 @@ describe("embedSSO sdk", () => {
 
       expect(result).toBe(true)
       expect(getGlobalUserByEmail).toHaveBeenCalledWith("user@example.com")
-      expect(createASession).toHaveBeenCalled()
+      expect(createASession).toHaveBeenCalledWith(
+        "us_123",
+        expect.objectContaining({ embedSSOWorkspaceId: "app_A" })
+      )
       const [name, authToken, options] = cookiesSet.mock.calls[0]
       expect(name).toBe(backendCore.constants.Cookie.Auth)
       expect(jwt.decode(authToken || "")).toMatchObject({

@@ -1,4 +1,5 @@
 import {
+  tarExtraction,
   db as dbCore,
   docIds,
   encryption,
@@ -24,7 +25,6 @@ import {
 import fs from "fs"
 import fsp from "fs/promises"
 import { join } from "path"
-import * as tar from "tar"
 import { v4 as uuid } from "uuid"
 import sdk from "../.."
 import { ObjectStoreBuckets } from "../../../constants"
@@ -151,10 +151,7 @@ export async function untarFile(file: { path: string }) {
   const tmpPath = join(budibaseTempDir(), uuid())
   await fsp.mkdir(tmpPath)
   // extract the tarball
-  await tar.extract({
-    cwd: tmpPath,
-    file: file.path,
-  })
+  await tarExtraction.extract({ file: file.path, cwd: tmpPath })
   return tmpPath
 }
 

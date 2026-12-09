@@ -716,6 +716,40 @@ describe("/applications", () => {
       })
       expect(apps.length).toBeGreaterThan(0)
     })
+
+    it("does not expose Embed SSO configuration to app members", async () => {
+      mocks.licenses.useEmbedAuth()
+      await config.api.workspace.update(workspace.appId, {
+        embedSSO: {
+          enabled: true,
+          algorithm: "HS256",
+          key: "example-signing-key",
+          audience: "example.com",
+        },
+      })
+      await config.publish()
+      await config.withProdApp(async () => {
+        const publishedApp = await sdk.workspaces.metadata.get()
+        expect(publishedApp.embedSSO?.enabled).toBe(true)
+      })
+
+      const user = await config.createUser({
+        builder: { global: false },
+        admin: { global: false },
+      })
+      const appMember = await config.globalUser({
+        ...user,
+        roles: {
+          [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
+        },
+      })
+
+      await config.withUser(appMember, async () => {
+        const apps = await config.api.workspace.fetch()
+        expect(apps).toHaveLength(1)
+        expect(apps[0].embedSSO).toBeUndefined()
+      })
+    })
   })
 
   describe("fetchClientApps", () => {

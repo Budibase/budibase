@@ -9,6 +9,7 @@ import {
   streamUpload,
   streamUploadMany,
   upload,
+  uploadDirectory,
 } from "../objectStore"
 import { fetchWithBlacklist } from "../../utils/outboundFetch"
 
@@ -42,6 +43,20 @@ describe("objectStore", () => {
         "app_123/files/config.backup.json"
       )
     })
+  })
+
+  describe("uploadDirectory", () => {
+    it.each([
+      "tenant-attacker/../tenant-victim/existing-plugin",
+      "tenant-attacker\\..\\tenant-victim\\existing-plugin",
+    ])(
+      "rejects a traversal-bearing destination prefix: %s",
+      async bucketPath => {
+        await expect(
+          uploadDirectory("plugins", "/unused", bucketPath)
+        ).rejects.toThrow("Invalid object store key")
+      }
+    )
   })
 
   describe("getSafeRetrieveDirectoryPath", () => {
