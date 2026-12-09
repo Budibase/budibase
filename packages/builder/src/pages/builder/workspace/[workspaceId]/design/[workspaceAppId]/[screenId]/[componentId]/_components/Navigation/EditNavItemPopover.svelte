@@ -156,6 +156,7 @@
       onSave={async value => {
         update("_styles")({ custom: value })
       }}
+      showSelectors={false}
       on:drawerShow={() => drawerCount++}
       on:drawerHide={() => drawerCount--}
     />

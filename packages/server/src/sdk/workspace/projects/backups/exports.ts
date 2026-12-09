@@ -19,8 +19,7 @@ import {
 } from "@budibase/types"
 import fsp from "fs/promises"
 import { dirname, join } from "path"
-import * as tar from "tar"
-import { v4 as uuid } from "uuid"
+import { tarFilesToTmp } from "../../backups/tar"
 import sdk from "../../.."
 import { budibaseTempDir } from "../../../../utilities/budibaseDir"
 import { streamFile } from "../../../../utilities/fileSystem"
@@ -52,21 +51,6 @@ import {
   hasProject,
   isProjectAssignableResourceType,
 } from "../utils"
-
-async function tarFilesToTmp(tmpDir: string, files: string[]) {
-  const fileName = `${uuid()}.tar.gz`
-  const exportFile = join(budibaseTempDir(), fileName)
-  await tar.create(
-    {
-      gzip: true,
-      file: exportFile,
-      noDirRecurse: false,
-      cwd: tmpDir,
-    },
-    files
-  )
-  return exportFile
-}
 
 const sortResources = (resources: UsedResource[]) =>
   [...resources].sort(
@@ -570,7 +554,10 @@ export async function exportProject(
       await encryptDirectory(tmpPath, opts.encryptPassword)
     }
 
-    const tarPath = await tarFilesToTmp(tmpPath, await fsp.readdir(tmpPath))
+    const tarPath = await tarFilesToTmp({
+      tmpDir: tmpPath,
+      files: await fsp.readdir(tmpPath),
+    })
     if ((await fsp.stat(tarPath)).size > MAX_PROJECT_ARCHIVE_SIZE_BYTES) {
       await fsp.rm(tarPath, { force: true })
       throw new HTTPError("Project package is too large.", 400)
