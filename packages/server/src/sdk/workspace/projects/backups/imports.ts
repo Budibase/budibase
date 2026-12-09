@@ -48,7 +48,6 @@ import {
 import fs from "fs"
 import fsp from "fs/promises"
 import { basename, join, relative } from "path"
-import { pipeline } from "stream/promises"
 import * as tar from "tar"
 import { RESOURCE_BINDING_REGEX } from "../../resources/references"
 import {
@@ -121,7 +120,6 @@ const isAllowedImportType = (value: unknown): value is ResourceType =>
 
 const MAX_PACKAGE_DOCS = 1000
 const MAX_ENCRYPT_PASSWORD_LENGTH = 1024
-type PipelineDestination = Parameters<typeof pipeline>[1]
 
 const PROJECT_PACKAGE_FILE_ENTRY_TYPES = new Set([
   "File",
@@ -173,13 +171,6 @@ interface InsertedDocRef {
   _rev: string
 }
 
-interface ProjectPackageTarEntry {
-  path: string
-  type?: string
-  size?: number
-  resume?: () => void
-}
-
 const readJsonFile = async <T>(filePath: string): Promise<T> => {
   try {
     return JSON.parse(await fsp.readFile(filePath, "utf8"))
@@ -222,69 +213,55 @@ const validateProjectPackageBeforeExtraction = async (file: {
   }
 
   let totalBytes = 0
-  const stream = fs.createReadStream(file.path)
   let entries = 0
-
-  let validationError: HTTPError | undefined
-  const fail = (error: HTTPError) => {
-    validationError = error
-    stream.destroy(error)
-  }
-
-  const parser = tar.list({
-    onReadEntry: (entry: ProjectPackageTarEntry) => {
-      if (validationError) {
-        return
-      }
-      entries += 1
-      if (entries > MAX_PROJECT_PACKAGE_ENTRIES) {
-        fail(new HTTPError("Project package contains too many entries.", 400))
-        return
-      }
-      if (!isSafeArchivePath(entry.path)) {
-        fail(new HTTPError("Project package contains unsafe paths.", 400))
-        return
-      }
-      if (
-        entry.path.split(/[\\/]/).filter(Boolean).length >
-        MAX_PROJECT_PATH_SEGMENTS
-      ) {
-        fail(
-          new HTTPError(
+  try {
+    await tar.list({
+      file: file.path,
+      onEntry: entry => {
+        entries += 1
+        if (entries > MAX_PROJECT_PACKAGE_ENTRIES) {
+          throw new HTTPError("Project package contains too many entries.", 400)
+        }
+        if (!isSafeArchivePath(entry.path)) {
+          throw new HTTPError("Project package contains unsafe paths.", 400)
+        }
+        if (
+          entry.path.split(/[\\/]/).filter(Boolean).length >
+          MAX_PROJECT_PATH_SEGMENTS
+        ) {
+          throw new HTTPError(
             "Project package contains paths that are too deep.",
             400
           )
-        )
-        return
-      }
-      if (entry.type && PROJECT_PACKAGE_LINK_ENTRY_TYPES.has(entry.type)) {
-        fail(new HTTPError("Project package contains unsupported links.", 400))
-        return
-      }
-      if (!isProjectPackageTarEntryTypeSupported(entry.type)) {
-        fail(
-          new HTTPError("Project package contains unsupported entries.", 400)
-        )
-        return
-      }
-      if (!entry.type || PROJECT_PACKAGE_FILE_ENTRY_TYPES.has(entry.type)) {
-        totalBytes += entry.size || 0
-        if (totalBytes > MAX_PROJECT_EXTRACTED_SIZE_BYTES) {
-          fail(new HTTPError("Project package is too large.", 400))
-          return
         }
-      }
-      entry.resume?.()
-    },
-  })
-
-  try {
-    await pipeline(stream, parser as PipelineDestination)
+        if (PROJECT_PACKAGE_LINK_ENTRY_TYPES.has(entry.type)) {
+          throw new HTTPError(
+            "Project package contains unsupported links.",
+            400
+          )
+        }
+        if (!isProjectPackageTarEntryTypeSupported(entry.type)) {
+          throw new HTTPError(
+            "Project package contains unsupported entries.",
+            400
+          )
+        }
+        if (PROJECT_PACKAGE_FILE_ENTRY_TYPES.has(entry.type)) {
+          totalBytes += entry.size
+          if (totalBytes > MAX_PROJECT_EXTRACTED_SIZE_BYTES) {
+            throw new HTTPError("Project package is too large.", 400)
+          }
+        }
+      },
+    })
     if (entries === 0) {
       throw new HTTPError("Project package is invalid.", 400)
     }
   } catch (err) {
-    throw validationError || new HTTPError("Project package is invalid.", 400)
+    if (err instanceof HTTPError) {
+      throw err
+    }
+    throw new HTTPError("Project package is invalid.", 400)
   }
 }
 
