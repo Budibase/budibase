@@ -1,37 +1,42 @@
-import { Stats } from "fs"
-import { pipeline } from "stream/promises"
 import * as tar from "tar"
 
-const filterArchiveLinks = () => ({
-  filter: (_path: string, entry: Stats | tar.ReadEntry) =>
-    !("type" in entry) ||
-    (entry.type !== "Link" && entry.type !== "SymbolicLink"),
-})
+const filterArchiveLinks = (
+  _path: string,
+  entry: tar.ReadEntry | tar.ReadEntrySync
+) => entry.type !== "Link" && entry.type !== "SymbolicLink"
 
-type FileOptions = {
+interface FileOptions {
   file: string
   cwd: string
   sync?: boolean
 }
 
 export function extract(options: FileOptions) {
-  return tar.extract({
+  const extractOptions = {
     file: options.file,
     cwd: options.cwd,
-    sync: options.sync,
-    ...filterArchiveLinks(),
-  })
+    filter: filterArchiveLinks,
+  }
+  if (options.sync) {
+    return tar.extractSync(extractOptions)
+  }
+  return tar.extract(extractOptions)
 }
 
-export async function extractStream(
+export function extractStream(
   input: NodeJS.ReadableStream,
   options: { cwd: string }
 ) {
-  await pipeline(
-    input,
-    tar.extract({
-      cwd: options.cwd,
-      ...filterArchiveLinks(),
-    }) as NodeJS.WritableStream
-  )
+  const chunks = async function* () {
+    for await (const chunk of input) {
+      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk
+      yield new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    }
+  }
+
+  return tar.extract({
+    input: chunks(),
+    cwd: options.cwd,
+    filter: filterArchiveLinks,
+  })
 }
