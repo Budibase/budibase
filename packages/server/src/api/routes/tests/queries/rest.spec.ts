@@ -18,6 +18,7 @@ import type { MockAgent } from "undici"
 import { setEnv as setServerEnv } from "../../../../environment"
 import { installHttpMocking, resetHttpMocking } from "../../../../tests/jestEnv"
 import { Expectations } from "../../../../tests/utilities/api/base"
+import { encodeJSBinding } from "@budibase/string-templates"
 
 describe("rest", () => {
   let config: TestConfiguration
@@ -1036,6 +1037,56 @@ describe("rest", () => {
         expectations
       )
 
+    it("allows a JavaScript endpoint on the datasource origin", async () => {
+      const ds = await createRestDatasource({ url: "http://example.com" })
+      mockAgent!
+        .get("http://example.com")
+        .intercept({ path: "/data", method: "GET" })
+        .reply(200, { ok: true }, { headers: jsonHeaders })
+
+      const result = await previewPath({
+        datasourceId: ds._id!,
+        fields: { path: encodeJSBinding('return "http://example.com/data"') },
+      })
+
+      expect(result.extra.request.url).toBe("http://example.com/data")
+    })
+
+    it("rejects a JavaScript endpoint on a different origin", async () => {
+      const ds = await createRestDatasource({
+        url: "http://example.com",
+        defaultHeaders: { "X-Static-Secret": SECRET_HEADER_VALUE },
+        authConfigs: [
+          {
+            _id: generator.guid(),
+            name: "Bearer",
+            type: RestAuthType.BEARER,
+            config: { token: SECRET_TOKEN_VALUE },
+          },
+        ],
+      })
+
+      const result = await previewPath({
+        datasourceId: ds._id!,
+        fields: {
+          path: encodeJSBinding('return "http://other.example.com/data"'),
+        },
+        expectations: originError,
+      })
+
+      expectNoLeakedSecrets(result)
+    })
+
+    it("rejects a JavaScript endpoint when no trusted origin is configured", async () => {
+      const ds = await createRestDatasource({})
+
+      await previewPath({
+        datasourceId: ds._id!,
+        fields: { path: encodeJSBinding('return "http://example.com/data"') },
+        expectations: originError,
+      })
+    })
+
     it("should allow a relative path on the same origin as the datasource base URL", async () => {
       const ds = await createRestDatasource({ url: "http://budibase.com" })
       mockOkOnBudibaseCom()
@@ -1214,6 +1265,90 @@ describe("rest", () => {
         headers: { Accept: "application/json" },
         params: {},
         body: undefined,
+      })
+    })
+
+    it("evaluates JavaScript parameters and headers in the request and preview", async () => {
+      mockAgent!
+        .get("http://www.example.com")
+        .intercept({
+          path: "/things?abc=123",
+          method: "GET",
+          headers: { "x-test": "123" },
+        })
+        .reply(200, [{ id: "1" }], { headers: jsonHeaders })
+
+      const res = await config.api.query.preview({
+        datasourceId: previewDatasource._id!,
+        name: generator.guid(),
+        parameters: [],
+        queryVerb: "read",
+        transformer: "",
+        schema: {},
+        readable: true,
+        fields: {
+          path: "www.example.com/things",
+          queryString:
+            'abc={{ js "cmV0dXJuIDEyMw==" }}&empty={{ js "cmV0dXJuIG51bGw=" }}',
+          headers: { "x-test": '{{ js "cmV0dXJuIDEyMw==" }}' },
+        },
+      })
+
+      expect(res.extra.request).toMatchObject({
+        params: { abc: "123" },
+        headers: { "x-test": "123" },
+      })
+    })
+
+    it("evaluates JavaScript in saved binding defaults", async () => {
+      mockAgent!
+        .get("http://www.example.com")
+        .intercept({ path: "/things?abc=123", method: "GET" })
+        .reply(200, [{ id: "1" }], { headers: jsonHeaders })
+
+      const res = await config.api.query.preview({
+        datasourceId: previewDatasource._id!,
+        name: generator.guid(),
+        parameters: [{ name: "value", default: '{{ js "cmV0dXJuIDEyMw==" }}' }],
+        queryVerb: "read",
+        transformer: "",
+        schema: {},
+        readable: true,
+        fields: {
+          path: "www.example.com/things",
+          queryString: "abc={{ value }}",
+        },
+      })
+
+      expect(res.extra.request.params).toEqual({ abc: "123" })
+    })
+
+    it("keeps reserved characters in JavaScript and binding parameter values", async () => {
+      mockAgent!
+        .get("http://www.example.com")
+        .intercept({
+          path: "/things?js=a%26admin%3Dtrue%23%20%25&binding=a%26admin%3Dtrue%23%20%25",
+          method: "GET",
+        })
+        .reply(200, [{ id: "1" }], { headers: jsonHeaders })
+
+      const res = await config.api.query.preview({
+        datasourceId: previewDatasource._id!,
+        name: generator.guid(),
+        parameters: [{ name: "value", default: "a&admin=true# %" }],
+        queryVerb: "read",
+        transformer: "",
+        schema: {},
+        readable: true,
+        fields: {
+          path: "www.example.com/things",
+          queryString: `js=${encodeJSBinding('return "a&admin=true# %"')}&binding={{ value }}`,
+        },
+      })
+
+      expect(res.extra.request.params).toEqual({
+        js: "a&admin=true# %",
+        binding: "a&admin=true# %",
       })
     })
 
