@@ -13,7 +13,7 @@ export * from "./workspaceMigrationMetadata"
 
 export type WorkspaceMigration = {
   id: string
-  func: () => Promise<void>
+  func: (() => Promise<void>) & { skipDevSync?: boolean }
   // disabled so that by default all migrations listed are enabled
   disabled?: boolean
 }
