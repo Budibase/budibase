@@ -9136,6 +9136,13 @@
             "key": "columns",
             "resetOn": "table",
             "nested": true
+          },
+          {
+            "type": "text",
+            "label": "Visible columns",
+            "key": "visibleColumns",
+            "placeholder": "Use the column toggles",
+            "info": "Bind to a list of column names, such as a multi-select value, to show only those columns"
           }
         ]
       },
