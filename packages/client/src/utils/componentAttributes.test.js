@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { vi } from "vitest"
 import {
   componentAttributes,
   getClassNames,
@@ -123,6 +124,29 @@ describe("component attributes", () => {
     expect(replacement.classList.contains("tour-step")).toBe(true)
     expect(replacement.id).toBe("welcome")
     action.destroy()
+  })
+
+  it("revisits #welcome-message when the app renders its anchor after opening", async () => {
+    const replace = vi.fn(() => document.getElementById("welcome-message"))
+    const view = vi.spyOn(document, "defaultView", "get").mockReturnValue({
+      location: { hash: "#welcome-message", replace },
+    })
+    const host = document.createElement("div")
+    document.body.append(host)
+    const action = componentAttributes(host, { id: "welcome-message" })
+
+    try {
+      const button = document.createElement("button")
+      host.append(button)
+      await Promise.resolve()
+
+      expect(replace).toHaveBeenCalledExactlyOnceWith("#welcome-message")
+      expect(replace).toHaveReturnedWith(button)
+    } finally {
+      action.destroy()
+      host.remove()
+      view.mockRestore()
+    }
   })
 
   it("restores selectors overwritten by a component render", async () => {

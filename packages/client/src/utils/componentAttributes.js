@@ -9,6 +9,30 @@ export const getCustomId = value => {
   return id && !/\s/.test(id) ? id : undefined
 }
 
+const restoreFragmentTarget = target => {
+  const document = target.ownerDocument
+  const window = document.defaultView
+  const hash = window?.location.hash
+  if (!hash || target.matches(":target")) {
+    return
+  }
+
+  const fragment = hash.slice(1)
+  let decodedFragment = fragment
+  try {
+    decodedFragment = decodeURIComponent(fragment)
+  } catch {
+    // A literal percent sign can be part of an HTML ID.
+  }
+  if (
+    (fragment === target.id || decodedFragment === target.id) &&
+    document.getElementById(target.id) === target
+  ) {
+    // The browser may have resolved the fragment before the app rendered.
+    window.location.replace(hash)
+  }
+}
+
 /**
  * Applies creator-configured selectors to the component's rendered root.
  * The component host uses `display: contents`, so putting attributes on it
@@ -62,6 +86,7 @@ export const componentAttributes = (host, attributes = {}) => {
       previousId = idTarget.id
       hadIdAttribute = idTarget.hasAttribute("id")
       idTarget.id = id
+      restoreFragmentTarget(idTarget)
     }
     observeRoot()
   }
