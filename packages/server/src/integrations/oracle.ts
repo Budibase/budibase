@@ -41,6 +41,8 @@ import {
   TriggeringEvent,
   TriggerType,
 } from "./base/types"
+import type { TransactionQuery } from "./base/query"
+import { runTransaction } from "./base/transaction"
 import { sql, utils } from "@budibase/backend-core"
 import { isIPv6 } from "net"
 
@@ -459,14 +461,16 @@ class OracleIntegration extends Sql implements DatasourcePlus, SqlDatasource {
     return response
   }
 
-  private async internalQuery<T>(query: SqlQuery): Promise<Result<T>> {
-    let connection
+  private async internalQuery<T>(
+    query: SqlQuery,
+    transaction?: Connection
+  ): Promise<Result<T>> {
+    const connection = transaction ?? (await this.getConnection())
     try {
       this.index = 1
-      connection = await this.getConnection()
 
       const options: ExecuteOptions = {
-        autoCommit: true,
+        autoCommit: !transaction,
         fetchTypeHandler: function (metaData) {
           if (metaData.dbType === oracledb.CLOB) {
             return { type: oracledb.STRING }
@@ -492,7 +496,7 @@ class OracleIntegration extends Sql implements DatasourcePlus, SqlDatasource {
       const result = await connection.execute(query.sql, bindings, options)
       return result as Result<T>
     } finally {
-      if (connection) {
+      if (!transaction) {
         try {
           await connection.close()
         } catch (err) {
@@ -530,8 +534,20 @@ class OracleIntegration extends Sql implements DatasourcePlus, SqlDatasource {
     // here that the server is running in the same timezone as the database.
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     const connection = await oracledb.getConnection(attributes)
-    await connection.execute(`ALTER SESSION SET TIME_ZONE = '${tz}'`)
-    return connection
+    try {
+      await connection.execute(`ALTER SESSION SET TIME_ZONE = '${tz}'`)
+      return connection
+    } catch (error) {
+      try {
+        await connection.close()
+      } catch (closeError) {
+        console.error(
+          "Failed to close Oracle connection after session setup failed",
+          closeError
+        )
+      }
+      throw error
+    }
   }
 
   async create(query: SqlQuery | string): Promise<any[]> {
@@ -560,25 +576,41 @@ class OracleIntegration extends Sql implements DatasourcePlus, SqlDatasource {
       : [{ deleted: true }]
   }
 
-  async query(json: EnrichedQueryJson): Promise<DatasourcePlusQueryResponse> {
+  async transaction<T>(
+    run: (query: TransactionQuery) => Promise<T>
+  ): Promise<T> {
+    const connection = await this.getConnection()
+    return runTransaction({
+      run: () => run(json => this.query(json, connection)),
+      commit: () => connection.commit(),
+      rollback: () => connection.rollback(),
+      close: () => connection.close(),
+    })
+  }
+
+  async query(
+    json: EnrichedQueryJson,
+    transaction?: Connection
+  ): Promise<DatasourcePlusQueryResponse> {
     const operation = this._operation(json)
     const input = this._query(json, { disableReturning: true }) as SqlQuery
     if (Array.isArray(input)) {
       const responses = []
       for (let query of input) {
-        responses.push(await this.internalQuery(query))
+        responses.push(await this.internalQuery(query, transaction))
       }
       return responses
     } else {
       // read the row to be deleted up front for the return
       let deletedRows
       if (operation === Operation.DELETE) {
-        const queryFn = (query: any) => this.internalQuery(query)
+        const queryFn = (query: SqlQuery | SqlQuery[]) =>
+          this.internalQuery(query as SqlQuery, transaction)
         deletedRows = await this.getReturningRow(queryFn, json)
       }
 
       // run the query
-      const response = await this.internalQuery(input)
+      const response = await this.internalQuery(input, transaction)
 
       // get the results or return the created / updated / deleted row
       if (deletedRows?.rows?.length) {
@@ -588,9 +620,12 @@ class OracleIntegration extends Sql implements DatasourcePlus, SqlDatasource {
       } else {
         // get the last row that was updated
         if (response.lastRowid && operation !== Operation.DELETE) {
-          const lastRow = await this.internalQuery({
-            sql: `SELECT * FROM ${quoteOracleIdentifier(json.table.name)} WHERE ROWID = '${response.lastRowid}'`,
-          })
+          const lastRow = await this.internalQuery(
+            {
+              sql: `SELECT * FROM ${quoteOracleIdentifier(json.table.name)} WHERE ROWID = '${response.lastRowid}'`,
+            },
+            transaction
+          )
           return lastRow.rows as Row[]
         } else {
           return [{ [operation.toLowerCase()]: true }]

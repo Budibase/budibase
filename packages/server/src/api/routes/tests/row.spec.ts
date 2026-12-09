@@ -2731,6 +2731,24 @@ if (descriptions.length) {
             expect(Object.keys(row)).toEqual(["_id", "name", "description"])
           })
 
+        isInternal &&
+          it("excludes rows belonging to a different table", async () => {
+            const otherTable = await config.api.table.save(defaultTable())
+            const ownRow = await config.api.row.save(table._id!, {
+              name: "Own row",
+            })
+            const foreignRow = await config.api.row.save(otherTable._id!, {
+              name: "Foreign row",
+            })
+
+            const exported = await config.api.row.exportRows(table._id!, {
+              rows: [foreignRow._id!, ownRow._id!],
+            })
+            expect(JSON.parse(exported)).toEqual([
+              { _id: ownRow._id, name: "Own row" },
+            ])
+          })
+
         !isInternal &&
           it("should allow exporting all columns", async () => {
             const existing = await config.api.row.save(table._id!, {
@@ -3586,6 +3604,64 @@ if (descriptions.length) {
             })
           })
 
+          it("rolls back the main row and earlier junction inserts when a junction insert fails", async () => {
+            const target = await config.api.row.save(table2._id!, {
+              name: "rollback target",
+            })
+            const name = "rollback create"
+            const mainRows = () => client!(table1.name).where({ name })
+            const junctionRows = () =>
+              client!(joinTable.name).where({ table2_id: target.table2_id_bar })
+            await config.doInContext(config.getDevWorkspaceId(), async () => {
+              const request = await ExternalRequest.for(
+                Operation.CREATE,
+                table1
+              )
+              await expect(
+                request.run({ row: { name, relation: [target, "2147483647"] } })
+              ).rejects.toThrow()
+            })
+
+            expect(await mainRows()).toEqual([])
+            expect(await junctionRows()).toEqual([])
+          })
+
+          it("rolls back an update when a junction insert fails", async () => {
+            const target = await config.api.row.save(table2._id!, {
+              name: "existing target",
+            })
+            const original = await config.api.row.save(table1._id!, {
+              name: "original name",
+              relation: [target],
+            })
+            await config.doInContext(config.getDevWorkspaceId(), async () => {
+              const request = await ExternalRequest.for(
+                Operation.UPDATE,
+                table1
+              )
+              await expect(
+                request.run({
+                  id: [original.table1_id_foo],
+                  row: {
+                    name: "updated name",
+                    relation: [target, "2147483647"],
+                  },
+                })
+              ).rejects.toThrow()
+            })
+
+            const [parent] = await client!(table1.name).where({
+              table1_id_foo: original.table1_id_foo,
+            })
+            const links = await client!(joinTable.name).where({
+              table1_id: original.table1_id_foo,
+            })
+            expect(parent.name).toBe("original name")
+            expect(links).toEqual([
+              expect.objectContaining({ table2_id: target.table2_id_bar }),
+            ])
+          })
+
           it("does not evaluate template expressions in relationship IDs", async () => {
             const related = await config.api.row.save(table2._id!, {
               name: "target",
@@ -4425,6 +4501,32 @@ if (descriptions.length) {
       })
 
       describe("Formula JS protection", () => {
+        it("should evaluate ordinary formulas within the aggregate timeout", async () => {
+          const js = encodeJS(`return $("[text]").toUpperCase()`)
+          const table = await config.api.table.save(
+            saveTableRequest({
+              schema: {
+                text: {
+                  name: "text",
+                  type: FieldType.STRING,
+                },
+                formula: {
+                  name: "formula",
+                  type: FieldType.FORMULA,
+                  formula: js,
+                  formulaType: FormulaType.DYNAMIC,
+                },
+              },
+            })
+          )
+
+          await config.api.row.save(table._id!, { text: "ordinary" })
+          const { rows } = await config.api.row.search(table._id!)
+
+          expect(rows).toHaveLength(1)
+          expect(rows[0].formula).toBe("ORDINARY")
+        })
+
         it("should time out JS execution if a single cell takes too long", async () => {
           await withEnv({ JS_PER_INVOCATION_TIMEOUT_MS: 40 }, async () => {
             const js = encodeJS(
@@ -4463,7 +4565,7 @@ if (descriptions.length) {
           })
         })
 
-        it("should time out JS execution if a multiple cells take too long", async () => {
+        it("should apply an explicit aggregate timeout across formula cells", async () => {
           await withEnv(
             {
               JS_PER_INVOCATION_TIMEOUT_MS: 40,

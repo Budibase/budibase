@@ -150,6 +150,9 @@
   )
   $: editable = !!definition?.editable && !hasMissingRequiredSettings
   $: hasComponentErrors = componentErrors?.length > 0
+  $: hasMissingPlugin = !!componentErrors?.find(
+    e => e.errorType === "missing-plugin"
+  )
 
   // Interactive components can be selected, dragged and highlighted inside
   // the builder preview
@@ -685,7 +688,8 @@
   })
 </script>
 
-{#if constructor && initialSettings && (visible || inSelectedPath) && !builderHidden}
+<!-- A missing plugin has no constructor or settings, but still renders its error state -->
+{#if ((constructor && initialSettings) || hasMissingPlugin) && (visible || inSelectedPath) && !builderHidden}
   <!-- The ID is used as a class because getElementsByClassName is O(1) -->
   <!-- and the performance matters for the selection indicators -->
   <div
