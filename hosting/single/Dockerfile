@@ -2,10 +2,11 @@
 ARG BASEIMG=budibase/database:2.1.0
 FROM budibase/minio:final AS minio
 
-FROM node:22.23.5-slim AS build
+FROM node:26.13.1-bookworm-slim AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
+RUN npm install --global yarn@1.22.22
 
 # Copy and install dependencies
 WORKDIR /app
@@ -48,7 +49,7 @@ ENV TARGETBUILD=$TARGETBUILD
 
 # Install base dependencies
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends software-properties-common nginx uuid-runtime redis-server libaio1 gettext-base python3-pip python3-venv \
+    apt-get install -y --no-install-recommends software-properties-common nginx uuid-runtime redis-server libatomic1 libaio1 gettext-base python3-pip python3-venv \
         procps \
         iproute2 \
         curl \
@@ -92,6 +93,8 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     apt-get purge -y --auto-remove gnupg lsb-release; \
     rm -f /etc/apt/sources.list.d/postgresql.list
+
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 
 # We use pm2 in order to run multiple node processes in a single container
 RUN npm install --global pm2
