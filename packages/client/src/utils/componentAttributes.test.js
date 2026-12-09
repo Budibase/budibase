@@ -5,6 +5,7 @@ import {
   componentAttributes,
   getClassNames,
   getCustomId,
+  preserveAnchorOnRoute,
 } from "./componentAttributes"
 
 describe("component attributes", () => {
@@ -147,6 +148,43 @@ describe("component attributes", () => {
       host.remove()
       view.mockRestore()
     }
+  })
+
+  it("scrolls to the anchor after falling back to a named screen", () => {
+    const route = preserveAnchorOnRoute({
+      route: "/dashboard",
+      hash: "#welcome-message",
+    })
+    const replace = vi.fn()
+    const view = vi.spyOn(document, "defaultView", "get").mockReturnValue({
+      location: { hash: `#${route}`, replace },
+    })
+    const host = document.createElement("div")
+    const button = document.createElement("button")
+    button.scrollIntoView = vi.fn()
+    host.append(button)
+    document.body.append(host)
+    const action = componentAttributes(host, { id: "welcome-message" })
+
+    try {
+      expect(button.scrollIntoView).toHaveBeenCalledOnce()
+      expect(replace).not.toHaveBeenCalled()
+    } finally {
+      action.destroy()
+      host.remove()
+      view.mockRestore()
+    }
+  })
+
+  it("preserves the anchor if route fallback runs again", () => {
+    const route = preserveAnchorOnRoute({
+      route: "/dashboard",
+      hash: "#welcome-message",
+    })
+
+    expect(
+      preserveAnchorOnRoute({ route: "/dashboard", hash: `#${route}` })
+    ).toBe(route)
   })
 
   it("restores selectors overwritten by a component render", async () => {

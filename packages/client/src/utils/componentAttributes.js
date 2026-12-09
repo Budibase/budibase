@@ -9,6 +9,28 @@ export const getCustomId = value => {
   return id && !/\s/.test(id) ? id : undefined
 }
 
+const anchorQueryParam = "_budibaseAnchor"
+
+const getAnchorFragment = hash => {
+  if (!hash.startsWith("#/")) {
+    return hash.slice(1)
+  }
+  const queryIndex = hash.indexOf("?")
+  if (queryIndex !== -1) {
+    return new URLSearchParams(hash.slice(queryIndex + 1)).get(anchorQueryParam)
+  }
+}
+
+export const preserveAnchorOnRoute = ({ route, hash }) => {
+  const fragment = getAnchorFragment(hash)
+  if (!fragment) {
+    return route
+  }
+  const query = new URLSearchParams({ [anchorQueryParam]: fragment })
+  const separator = route.includes("?") ? "&" : "?"
+  return `${route}${separator}${query}`
+}
+
 const restoreFragmentTarget = target => {
   const document = target.ownerDocument
   const window = document.defaultView
@@ -17,7 +39,11 @@ const restoreFragmentTarget = target => {
     return
   }
 
-  const fragment = hash.slice(1)
+  const isRoute = hash.startsWith("#/")
+  const fragment = getAnchorFragment(hash)
+  if (!fragment) {
+    return
+  }
   let decodedFragment = fragment
   try {
     decodedFragment = decodeURIComponent(fragment)
@@ -28,8 +54,12 @@ const restoreFragmentTarget = target => {
     (fragment === target.id || decodedFragment === target.id) &&
     document.getElementById(target.id) === target
   ) {
-    // The browser may have resolved the fragment before the app rendered.
-    window.location.replace(hash)
+    if (isRoute) {
+      target.scrollIntoView()
+    } else {
+      // The browser may have resolved the fragment before the app rendered.
+      window.location.replace(hash)
+    }
   }
 }
 
@@ -64,6 +94,8 @@ export const componentAttributes = (host, attributes = {}) => {
   }
 
   const apply = () => {
+    const previousTarget = idTarget
+    const previousAppliedId = appliedId
     clear()
     targets = [...host.children]
     if (!targets.length) {
@@ -84,7 +116,9 @@ export const componentAttributes = (host, attributes = {}) => {
       previousId = idTarget.getAttribute("id")
       appliedId = id
       idTarget.id = id
-      restoreFragmentTarget(idTarget)
+      if (idTarget !== previousTarget || id !== previousAppliedId) {
+        restoreFragmentTarget(idTarget)
+      }
     }
     observeRoot()
   }
