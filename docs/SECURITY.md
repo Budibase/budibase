@@ -36,7 +36,7 @@ Accept a plugin-related advisory only when a demonstrated or source-supported pa
 
 Classify unauthorized remote execution of arbitrary code outside a controlled sandbox as **Critical**. This includes code that runs directly with the host or worker process's authority and code that gains that authority by escaping a sandbox.
 
-For code that runs inside a VM, check what data the code can read, which operations it can perform, and how the deployment limits resource use. For example, if unexpected code execution is confirmed but stays inside an isolated VM, the code can access only data and operations already authorized for the caller, and an enforced timeout bounds execution with no material disruption to other work, close the report and its private advisory as **below threshold**. Track any remaining fix as an engineering chore.
+For code that runs inside a VM, check what data the code can read, which operations it can perform, and how the deployment limits resource use. For example, suppose the report demonstrates execution only inside an isolated VM. The code has access only to data and operations already authorized for the caller, and an enforced timeout bounds each invocation. If the claimed sandbox escape, unauthorized access, or material service disruption remains unsupported, close the report and its private advisory as **Speculative** and record which claimed impact lacks evidence.
 
 Assess any independently supported impact under the usual standards. Access to another user's protected data can warrant a security fix even inside a VM. A timeout bounds one invocation. A denial-of-service finding requires evidence of disruption to the affected service, such as bounded invocations collectively exhausting shared capacity.
 
