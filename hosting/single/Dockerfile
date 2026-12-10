@@ -2,7 +2,7 @@
 ARG BASEIMG=budibase/database:2.1.0
 FROM budibase/minio:final AS minio
 
-FROM node:26.13.1-bookworm-slim AS build
+FROM node:26.15.0-bookworm-slim AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq

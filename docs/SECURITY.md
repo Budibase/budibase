@@ -20,6 +20,12 @@ Keep a report in vulnerability triage when it establishes material unauthorized 
 
 **Speculative** and **Invalid** are closure reasons, not priorities or engineering chores. Use **Speculative** when a necessary path or impact remains unverified after tracing the reported entry point and operation; record the missing condition and close the report and its private advisory. Use **Invalid** when the exact operation on the exact target is authorized, the claimed path is unreachable in the affected deployment, or the behavior has no security consequence; record the decisive evidence and close the report and its private advisory. Do not call a confirmed low-impact issue Speculative or a duplicate Invalid.
 
+### Client IP controls belong at the deployment edge
+
+The deployment owns client IP identification and IP-based traffic controls. The trusted client address depends on which proxies and load balancers handle the request and how they forward it. Budibase Cloud uses Cloudflare at the edge. Self-hosted operators configure these controls at their WAF, load balancer, or reverse proxy.
+
+Close a report and its private advisory as **Invalid** on both Cloud and self-hosted when its only finding is that the application lacks an IP-based restriction or that a caller can evade one by changing the apparent client IP. For example, obtaining a fresh per-IP request quota by appearing to come from a different address falls under this rule. If the report also establishes a bypass of an account-based lockout, unauthorized access to protected data, or a failure of a configured deployment-edge control, assess that impact separately under the usual standards.
+
 ### Plugins as trusted code
 
 Installing or uploading a plugin is a decision to trust its code, especially on self-hosted deployments where the operator controls which plugins run. Treat code run by an authorized plugin uploader as trusted within that installation. A developer deliberately using their own plugin to crash, exhaust resources, or execute code in their own installation does not, by itself, warrant a security advisory. Do not infer a vulnerability solely from a plugin bypassing its runtime limits.
