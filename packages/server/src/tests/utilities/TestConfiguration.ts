@@ -323,7 +323,10 @@ export default class TestConfiguration {
       _id = `us_${newid()}`,
       firstName = generator.first(),
       lastName = generator.last(),
-      builder = { global: true },
+      builder = {
+        creator: true,
+        apps: this.prodWorkspaceId ? [this.prodWorkspaceId] : [],
+      },
       admin = { global: false },
       email = generator.email({ domain: "example.com" }),
       tenantId = this.getTenantId(),
@@ -431,7 +434,9 @@ export default class TestConfiguration {
       if (roleId !== roles.BUILTIN_ROLE_IDS.PUBLIC) {
         const user = await this.globalUser({
           _id: userId,
-          builder: { global: builder },
+          builder: builder
+            ? { creator: true, apps: [dbCore.getProdWorkspaceID(appId)] }
+            : {},
           // user roles are always keyed by the prod workspace ID, even when
           // the session is against the dev workspace
           roles: {
@@ -475,7 +480,7 @@ export default class TestConfiguration {
       roles: {
         [this.getProdWorkspaceId()]: roleId,
       },
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
     await this.login({
@@ -617,7 +622,7 @@ export default class TestConfiguration {
     this.csrfToken = generator.hash()
 
     this.tenantId = structures.tenant.id()
-    this.user = await this.globalUser()
+    this.user = await this.globalUser({ admin: { global: true }, builder: {} })
     this.userMetadataId = generateUserMetadataID(this.user._id!)
 
     return this.createWorkspace(appName)

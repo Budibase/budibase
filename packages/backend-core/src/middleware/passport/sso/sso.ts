@@ -163,7 +163,11 @@ async function claimInviteAndSaveUser(
     },
     async () => {
       try {
-        await cache.invite.getCode(invite.code, invite.info.tenantId)
+        const current = await cache.invite.getCode(
+          invite.code,
+          invite.info.tenantId
+        )
+        invite = { ...current, code: invite.code }
       } catch (err: any) {
         // could be a concurrent claim by this same identity, or an
         // expired/revoked/unreadable invite - only reuse if positively
@@ -185,6 +189,10 @@ async function claimInviteAndSaveUser(
           saveUserFn,
           isNewUser: false,
         })
+      }
+
+      if (!details.emailVerified && invite.info.admin?.global) {
+        throw new Error("Email verification is required to accept this invite.")
       }
 
       // set up a blank user using the third party id, applying any access

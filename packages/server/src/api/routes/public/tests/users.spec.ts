@@ -17,6 +17,7 @@ describe("public users API", () => {
 
   beforeEach(async () => {
     globalUser = await config.globalUser()
+    config.user = globalUser
 
     nock.cleanAll()
     mockWorkerUserAPI(globalUser)
@@ -90,7 +91,7 @@ describe("public users API", () => {
         const newUser = await config.api.public.user.create({
           email: generator.email({ domain: "example.com" }),
           roles: {},
-          builder: { global: true },
+          builder: { creator: true },
         })
         expect(newUser.builder).toBeUndefined()
       })
@@ -102,11 +103,12 @@ describe("public users API", () => {
       })
 
       it("should allow 'roles' to be updated", async () => {
+        const workspaceId = config.getProdWorkspaceId()
         const newUser = await config.api.public.user.create({
           email: generator.email({ domain: "example.com" }),
-          roles: { app_a: "BASIC" },
+          roles: { [workspaceId]: "BASIC" },
         })
-        expect(newUser.roles["app_a"]).toBe("BASIC")
+        expect(newUser.roles[workspaceId]).toBe("BASIC")
       })
 
       it("requires global admin permissions to create global admins", async () => {
@@ -122,7 +124,6 @@ describe("public users API", () => {
 
       it("allows global admins to create global admins", async () => {
         const adminUser = await config.globalUser({
-          builder: { global: true },
           admin: { global: true },
         })
         nock.cleanAll()
@@ -138,35 +139,19 @@ describe("public users API", () => {
         expect(newUser.admin?.global).toBe(true)
       })
 
-      it("allows global builders to create global builders", async () => {
-        const newUser = await config.api.public.user.create({
-          email: generator.email({ domain: "example.com" }),
-          roles: {},
-          builder: { global: true },
-        })
-        expect(newUser.builder?.global).toBe(true)
-      })
-
-      it("requires global builder permissions to create global builders", async () => {
-        const appBuilderUser = await config.globalUser({
-          builder: {
-            apps: [config.getProdWorkspaceId()],
-          },
-          admin: { global: false },
-        })
-        nock.cleanAll()
-        mockWorkerUserAPI(globalUser, appBuilderUser)
-
-        await config.withUser(appBuilderUser, () =>
-          config.api.public.user.create(
-            {
-              email: generator.email({ domain: "example.com" }),
-              roles: {},
-              builder: { global: true },
-            },
-            { status: 403 }
+      it("rejects the retired global builder field on create", async () => {
+        await config
+          .request!.post("/api/public/v1/users")
+          .set(
+            config.defaultHeaders({
+              "x-budibase-api-key": await config.generateApiKey(globalUser._id),
+            })
           )
-        )
+          .send({
+            email: generator.email({ domain: "example.com" }),
+            builder: { global: true },
+          })
+          .expect(400)
       })
 
       it("allows app builders to create users with roles for their workspace", async () => {
@@ -242,7 +227,6 @@ describe("public users API", () => {
 
     it("allows global admins to update global admin permissions", async () => {
       const adminUser = await config.globalUser({
-        builder: { global: true },
         admin: { global: true },
       })
       nock.cleanAll()
@@ -262,43 +246,21 @@ describe("public users API", () => {
       expect(updatedUser.admin?.global).toBe(true)
     })
 
-    it("allows global builders to update global builder permissions", async () => {
+    it("rejects the retired global builder field on update", async () => {
       const user = await config.api.public.user.create({
         email: generator.email({ domain: "example.com" }),
         roles: {},
       })
 
-      const updatedUser = await config.api.public.user.update({
-        ...user,
-        builder: { global: true },
-      })
-
-      expect(updatedUser.builder?.global).toBe(true)
-    })
-
-    it("requires global builder permissions to update global builder permissions", async () => {
-      const appBuilderUser = await config.globalUser({
-        builder: {
-          apps: [config.getProdWorkspaceId()],
-        },
-        admin: { global: false },
-      })
-      nock.cleanAll()
-      mockWorkerUserAPI(globalUser, appBuilderUser)
-      const user = await config.api.public.user.create({
-        email: generator.email({ domain: "example.com" }),
-        roles: {},
-      })
-
-      await config.withUser(appBuilderUser, () =>
-        config.api.public.user.update(
-          {
-            ...user,
-            builder: { global: true },
-          },
-          { status: 403 }
+      await config
+        .request!.put(`/api/public/v1/users/${user._id}`)
+        .set(
+          config.defaultHeaders({
+            "x-budibase-api-key": await config.generateApiKey(globalUser._id),
+          })
         )
-      )
+        .send({ email: user.email, builder: { global: true } })
+        .expect(400)
     })
 
     it("allows app builders to update roles for their workspace", async () => {
@@ -351,14 +313,15 @@ describe("public users API", () => {
     })
 
     it("should not allow a user to update their own roles", async () => {
+      const workspaceId = config.getProdWorkspaceId()
       await config.withUser(globalUser, () =>
         config.api.public.user.update({
           ...globalUser,
-          roles: { app_1: "ADMIN" },
+          roles: { [workspaceId]: "ADMIN" },
         })
       )
       const updatedUser = await config.api.user.find(globalUser._id!)
-      expect(updatedUser.roles?.app_1).toBeUndefined()
+      expect(updatedUser.roles?.[workspaceId]).toBeUndefined()
     })
   })
 

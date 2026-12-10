@@ -395,9 +395,9 @@ describe("sso", () => {
 
       it.each([
         {
-          name: "global builder",
+          name: "creator",
           update: () => {
-            existingUser.builder = { global: true }
+            existingUser.builder = { creator: true }
           },
         },
         {

@@ -143,7 +143,7 @@ describe("/applications", () => {
   describe("permissions", () => {
     it("should only return apps a user has access to", async () => {
       let user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 
@@ -167,7 +167,7 @@ describe("/applications", () => {
 
     it("should only return apps a user has access to through a custom role", async () => {
       let user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 
@@ -200,7 +200,7 @@ describe("/applications", () => {
       mocks.licenses.useUnlimited()
 
       let user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 
@@ -734,7 +734,7 @@ describe("/applications", () => {
       })
 
       const user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
       const appMember = await config.globalUser({
@@ -1173,7 +1173,7 @@ describe("/applications", () => {
         })
         mocks.licenses.useCloudFree()
         const user = await config.createUser({
-          builder: { global: false },
+          builder: {},
           admin: { global: false },
           roles: { [config.getProdWorkspaceId()]: roleId },
         })
@@ -1247,7 +1247,7 @@ describe("/applications", () => {
       const hrGroup = await config.createGroup(hrRole._id!)
 
       const groupUser = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
         roles: {},
       })

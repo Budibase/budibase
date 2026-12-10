@@ -134,7 +134,6 @@ describe("/api/global/users", () => {
           email,
           tenantId,
           admin: { global: true },
-          builder: { global: true },
           ...(isPassword ? { password } : { ssoId: "portal-sso-user" }),
         })
       }
@@ -221,7 +220,7 @@ describe("/api/global/users", () => {
       const user = await config.createUser({
         ...structures.users.user(),
         admin: { global: false },
-        builder: { global: false, creator: true, apps: [] },
+        builder: { creator: true, apps: [] },
       })
       await config.createSession(user)
 
@@ -351,7 +350,7 @@ describe("/api/global/users", () => {
       const appId = "app_allowed_123"
       const builderUser = await config.createUser({
         ...structures.users.user(),
-        builder: { global: false, apps: [appId] },
+        builder: { apps: [appId] },
         admin: { global: false },
       })
 
@@ -402,7 +401,6 @@ describe("/api/global/users", () => {
       const builderUser = await config.createUser({
         ...structures.users.user(),
         builder: {
-          global: false,
           apps: ["app_allowed_123"],
         },
         admin: { global: false },
@@ -427,7 +425,6 @@ describe("/api/global/users", () => {
       const builderUser = await config.createUser({
         ...structures.users.user(),
         builder: {
-          global: false,
           apps: [appId], // Has access to this specific app
         },
         admin: { global: false },
@@ -450,11 +447,10 @@ describe("/api/global/users", () => {
       const appId = "app_any_123"
       const role = "BASIC"
 
-      // Create a global builder user
       const builderUser = await config.createUser({
         ...structures.users.user(),
         builder: {
-          global: true,
+          creator: true,
         },
         admin: { global: false },
       })
@@ -533,7 +529,6 @@ describe("/api/global/users", () => {
       const builderUser = await config.createUser({
         ...structures.users.user(),
         builder: {
-          global: false,
           apps: ["app_allowed_123"], // Different app than the one being tested
         },
         admin: { global: false },
@@ -564,7 +559,6 @@ describe("/api/global/users", () => {
       const builderUser = await config.createUser({
         ...structures.users.user(),
         builder: {
-          global: false,
           apps: [appId], // Has access to this specific app
         },
         admin: { global: false },
@@ -988,13 +982,10 @@ describe("/api/global/users", () => {
         admin: {
           global: false,
         },
-        builder: {
-          global: false,
-        },
+        builder: {},
       })
       const userOut = (await config.api.users.getUser(user._id!)).body
       expect(userOut.admin.global).toBe(true)
-      expect(userOut.builder.global).toBe(true)
     })
 
     it("should be able to force reset password", async () => {
@@ -1040,7 +1031,7 @@ describe("/api/global/users", () => {
       const user = await config.createUser(structures.users.adminUser())
       jest.clearAllMocks()
       user.admin!.global = false
-      user.builder!.global = false
+      user.builder = {}
 
       await config.api.users.saveUser(user)
 
@@ -1053,7 +1044,7 @@ describe("/api/global/users", () => {
     it("should be able to update an builder user to a basic user", async () => {
       const user = await config.createUser(structures.users.builderUser())
       jest.clearAllMocks()
-      user.builder!.global = false
+      user.builder = {}
 
       await config.api.users.saveUser(user)
 
@@ -1421,7 +1412,7 @@ describe("/api/global/users", () => {
         })
       )
       const builder = await config.createUser({
-        builder: { global: false, apps: ["app_builder_workspace"] },
+        builder: { apps: ["app_builder_workspace"] },
         admin: { global: false },
       })
       await config.login(builder)
@@ -1595,7 +1586,6 @@ describe("/api/global/users", () => {
       await config.createUser({
         email,
         admin: { global: true },
-        builder: { global: true },
       })
 
       const response = await config.api.users.searchUsers({
@@ -1709,7 +1699,7 @@ describe("/api/global/users", () => {
       const [user, basicUser] = await Promise.all([
         config.createUser(),
         config.createUser({
-          builder: { global: false },
+          builder: {},
           admin: { global: false },
         }),
       ])
@@ -1811,7 +1801,7 @@ describe("/api/global/users", () => {
     it("should strip users if accessing as an end user", async () => {
       const user = await config.createUser({
         admin: { global: false },
-        builder: { global: false },
+        builder: {},
       })
       const response = await config.api.users.searchUsers(
         {
@@ -1858,7 +1848,7 @@ describe("/api/global/users", () => {
       const targetUser = await config.createUser()
       const builderUser = await config.createUser({
         ...structures.users.user(),
-        builder: { global: false, apps: [workspaceId] },
+        builder: { apps: [workspaceId] },
         admin: { global: false },
       })
 

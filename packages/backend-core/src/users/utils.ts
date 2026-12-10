@@ -9,12 +9,9 @@ import { getExistingAccounts, getFirstPlatformUser } from "./lookup"
 // extract from shared-core to make easily accessible from backend-core
 export const isBuilder = sdk.users.isBuilder
 export const isAdmin = sdk.users.isAdmin
-export const isGlobalBuilder = sdk.users.isGlobalBuilder
-export const isAdminOrBuilder = sdk.users.isAdminOrBuilder
 export const hasAdminPermissions = sdk.users.hasAdminPermissions
 export const hasBuilderPermissions = sdk.users.hasBuilderPermissions
 export const hasAppBuilderPermissions = sdk.users.hasAppBuilderPermissions
-export const isAdminOrWorkspaceBuilder = sdk.users.isAdminOrWorkspaceBuilder
 
 export async function creatorsInList(
   users: (User | ContextUser)[],

@@ -62,7 +62,6 @@ async function createUpdateResponse(ctx: UserCtx, user?: User) {
   const requestedApps = ctx.request.body.builder?.apps
   validateGlobalRoleUpdate(ctx, {
     admin: !!ctx.request.body.admin?.global !== !!user?.admin?.global,
-    builder: !!ctx.request.body.builder?.global !== !!user?.builder?.global,
   })
   validateBuilderAppUpdate({
     ctx,

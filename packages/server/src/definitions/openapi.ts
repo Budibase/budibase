@@ -1243,8 +1243,10 @@ export interface components {
             forceResetPassword?: boolean;
             /** @description Describes if the user is a builder user or not. This field can only be set on a business or enterprise license. */
             builder?: {
-                /** @description If set to true the user will be able to build any app in the system. */
-                global?: boolean;
+                /** @description Grants permission to create workspaces. */
+                creator?: boolean;
+                /** @description Workspace IDs where the user has builder access. */
+                apps?: string[];
             };
             /** @description Describes if the user is an admin user or not. This field can only be set on a business or enterprise license. */
             admin?: {
@@ -1277,8 +1279,10 @@ export interface components {
                 forceResetPassword?: boolean;
                 /** @description Describes if the user is a builder user or not. This field can only be set on a business or enterprise license. */
                 builder?: {
-                    /** @description If set to true the user will be able to build any app in the system. */
-                    global?: boolean;
+                    /** @description Grants permission to create workspaces. */
+                    creator?: boolean;
+                    /** @description Workspace IDs where the user has builder access. */
+                    apps?: string[];
                 };
                 /** @description Describes if the user is an admin user or not. This field can only be set on a business or enterprise license. */
                 admin?: {
@@ -1314,8 +1318,10 @@ export interface components {
                 forceResetPassword?: boolean;
                 /** @description Describes if the user is a builder user or not. This field can only be set on a business or enterprise license. */
                 builder?: {
-                    /** @description If set to true the user will be able to build any app in the system. */
-                    global?: boolean;
+                    /** @description Grants permission to create workspaces. */
+                    creator?: boolean;
+                    /** @description Workspace IDs where the user has builder access. */
+                    apps?: string[];
                 };
                 /** @description Describes if the user is an admin user or not. This field can only be set on a business or enterprise license. */
                 admin?: {
@@ -1436,8 +1442,6 @@ export interface components {
                 /** @description The app that the users should have app builder privileges granted for. */
                 appId: string;
             };
-            /** @description Add/remove global builder permissions from the list of users. */
-            builder?: boolean;
             /** @description Add/remove global admin permissions from the list of users. */
             admin?: boolean;
             /** @description Add/remove a per-app role, such as BASIC, ADMIN etc. */
@@ -1456,8 +1460,6 @@ export interface components {
                 /** @description The app that the users should have app builder privileges granted for. */
                 appId: string;
             };
-            /** @description Add/remove global builder permissions from the list of users. */
-            builder?: boolean;
             /** @description Add/remove global admin permissions from the list of users. */
             admin?: boolean;
             /** @description Add/remove a per-app role, such as BASIC, ADMIN etc. */

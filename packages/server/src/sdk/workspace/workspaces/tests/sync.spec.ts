@@ -32,7 +32,7 @@ beforeAll(async () => {
 
 async function createUser(user?: Partial<User>) {
   const persistedUser = await config.createUser({
-    builder: { global: false },
+    builder: {},
     ...user,
   })
   await context.doInContext(config.devWorkspaceId!, async () => {
@@ -52,7 +52,7 @@ async function createGroupAndUser(email: string) {
   groupUser = await config.createUser({
     email,
     roles: {},
-    builder: { global: false },
+    builder: {},
     admin: { global: false },
   })
   group = await config.createGroup()
@@ -103,12 +103,11 @@ describe("app user/group sync", () => {
     const user = await createUser({
       email,
       roles: { [config.prodWorkspaceId!]: "BASIC" },
-      builder: { global: false },
+      builder: {},
     })
     expect(await getMetadata(email)).toEqual(
       expect.objectContaining({
         roleId: "BASIC",
-        builder: expect.objectContaining({ global: false }),
       })
     )
     await updateUser({ ...user, roles: {} })
@@ -121,7 +120,6 @@ describe("app user/group sync", () => {
     expect(await getMetadata(email)).toEqual(
       expect.objectContaining({
         roleId: "BASIC",
-        builder: expect.objectContaining({ global: false }),
       })
     )
   })
@@ -137,41 +135,46 @@ describe("app user/group sync", () => {
 
   it("should be able to handle builder users", async () => {
     const email = generator.email({})
-    const user = await createUser({ email, builder: { global: true } })
+    const user = await createUser({
+      email,
+      builder: { apps: [config.getProdWorkspaceId()] },
+    })
     expect(await getMetadata(email)).toEqual(
       expect.objectContaining({
         roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
-        builder: expect.objectContaining({ global: true }),
+        builder: { apps: [config.getProdWorkspaceId()] },
       })
     )
 
     await updateUser({
       ...user,
-      builder: { global: false },
+      builder: {},
     })
     expect(await getMetadata(email)).toBeUndefined()
   })
 
   it("should be able to remove builder users", async () => {
     const email = "test3@example.com"
-    const user = await createUser({ email, builder: { global: true } })
+    const user = await createUser({
+      email,
+      builder: { apps: [config.getProdWorkspaceId()] },
+    })
     expect(await getMetadata(email)).toEqual(
       expect.objectContaining({
         roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
-        builder: expect.objectContaining({ global: true }),
+        builder: { apps: [config.getProdWorkspaceId()] },
       })
     )
 
     await updateUser({
       ...user,
       roles: { [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC },
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
     expect(await getMetadata(email)).toEqual(
       expect.objectContaining({
         roleId: roles.BUILTIN_ROLE_IDS.BASIC,
-        builder: expect.objectContaining({ global: false }),
       })
     )
   })
@@ -234,7 +237,7 @@ describe("app user/group sync", () => {
     expect(await getMetadata(email)).toEqual(
       expect.objectContaining({
         roleId: roles.BUILTIN_ROLE_IDS.BASIC,
-        builder: { global: false },
+        builder: {},
       })
     )
   })

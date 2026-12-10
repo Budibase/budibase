@@ -7,11 +7,6 @@ import { isCreatorSync, creatorsInList } from "../utils"
 const config = new DBTestConfiguration()
 
 describe("Users", () => {
-  it("User is a creator if it is configured as a global builder", () => {
-    const user: User = structures.users.user({ builder: { global: true } })
-    expect(isCreatorSync(user, [])).toBe(true)
-  })
-
   it("User is a creator if it is configured as a global admin", () => {
     const user: User = structures.users.user({ admin: { global: true } })
     expect(isCreatorSync(user, [])).toBe(true)

@@ -58,7 +58,7 @@
   )
   $: pluginName = componentInstance?._component?.replace("plugin/", "")
   // Plugin settings and the plugin API are only open to global builders
-  $: canInstallPlugins = !!$auth.user && sdk.users.isGlobalBuilder($auth.user)
+  $: canInstallPlugins = !!$auth.user && sdk.users.isAdmin($auth.user)
 
   $: highlightedSetting = $builderStore.highlightedSetting
   $: conditionCount = componentInstance?._conditions?.length || 0

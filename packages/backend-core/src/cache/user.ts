@@ -68,6 +68,11 @@ async function populateUsersFromDB(userIds: string[]): Promise<{
   return { users, accountLookupFailedIds }
 }
 
+export async function migrateLegacyDevelopers(tenantId: string) {
+  const migration = await import("../users/legacyDeveloperMigration")
+  await migration.migrateLegacyDevelopers(tenantId)
+}
+
 /**
  * Get the requested user by id.
  * Use redis cache to first read the user.
@@ -100,6 +105,7 @@ export async function getUser({
       tenantId = await platform.users.lookupTenantId(userId)
     }
   }
+  await migrateLegacyDevelopers(tenantId)
   const client = await redis.getUserClient()
   // try cache
   let user: User | SSOUser = await client.get(userId)
@@ -120,12 +126,13 @@ export async function getUser({
     user.tenantId = tenantId
   }
   // if has groups, could have builder permissions granted by a group
-  if (user.userGroups && !sdk.users.isGlobalBuilder(user)) {
+  if (user.userGroups && !sdk.users.isAdmin(user)) {
     await context.doInTenant(tenantId, async () => {
       const appIds = await UserDB.getGroupBuilderAppIds(user)
       if (appIds.length) {
         const existing = user.builder?.apps || []
         user.builder = {
+          ...user.builder,
           apps: [...new Set(existing.concat(appIds))],
         }
       }

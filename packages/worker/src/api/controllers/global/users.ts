@@ -93,7 +93,6 @@ const projectSearchUser = (user: User): User => ({
   admin: user.admin ? { global: user.admin.global } : undefined,
   builder: user.builder
     ? {
-        global: user.builder.global,
         apps: user.builder.apps,
         creator: user.builder.creator,
       }
@@ -129,10 +128,7 @@ export const save = async (ctx: UserCtx<UnsavedUser, SaveUserResponse>) => {
     const requestUser: User = { ...ctx.request.body, tenantId }
 
     // Do not allow the account holder role to be changed
-    if (
-      requestUser.admin?.global !== true ||
-      requestUser.builder?.global !== true
-    ) {
+    if (!users.isAdmin(requestUser)) {
       const accountMetadata = await users.getExistingAccounts([
         requestUser.email,
       ])
@@ -529,7 +525,7 @@ const getGlobalPermissionUsers = async () => {
         _id: {
           $regex: `^${db.DocumentType.USER}${db.SEPARATOR}`,
         },
-        $or: [{ "admin.global": true }, { "builder.global": true }],
+        "admin.global": true,
       },
       limit: GLOBAL_PERMISSION_USER_PAGE_LIMIT,
       ...(bookmark ? { bookmark } : {}),
@@ -607,7 +603,7 @@ const searchWorkspaceUsers = async (
   }
 
   const hasWorkspaceAccess = (user: User) => {
-    if (users.isAdminOrBuilder(user, prodWorkspaceId)) {
+    if (users.isBuilder(user, prodWorkspaceId)) {
       return true
     }
     if (user.roles?.[prodWorkspaceId]) {
@@ -654,7 +650,7 @@ const searchWorkspaceUsers = async (
     )
 
     filtered = filtered.filter(user => {
-      if (users.isAdminOrBuilder(user, workspaceId)) {
+      if (users.isBuilder(user, workspaceId)) {
         return body.workspaceRoleId === roles.BUILTIN_ROLE_IDS.ADMIN
       }
       const directRole = user.roles?.[prodWorkspaceId]

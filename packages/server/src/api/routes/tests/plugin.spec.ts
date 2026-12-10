@@ -134,6 +134,16 @@ describe("/plugins", () => {
     nock.cleanAll()
   })
 
+  it("rejects plugin management for a workspace Creator", async () => {
+    const creator = await config.createUser({
+      builder: { creator: true, apps: [config.getProdWorkspaceId()] },
+    })
+
+    await config.withUser(creator, () =>
+      request.get("/api/plugin").set(config.defaultHeaders()).expect(403)
+    )
+  })
+
   const createPlugin = async (
     pluginType: "default" | "encoded" = "default",
     status?: number,

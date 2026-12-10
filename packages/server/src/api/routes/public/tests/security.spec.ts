@@ -15,7 +15,7 @@ describe("check public API security", () => {
     await config.init()
     const builderUser = await config.globalUser()
     appUser = await config.globalUser({
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },

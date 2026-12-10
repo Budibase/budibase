@@ -652,9 +652,6 @@ export class UserDB {
       password,
       createdAt: Date.now(),
       roles: {},
-      builder: {
-        global: true,
-      },
       admin: {
         global: true,
       },

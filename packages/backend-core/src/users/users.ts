@@ -163,7 +163,7 @@ export async function searchGlobalUsersByApp(
 
 /*
   Return any user who potentially has access to the application
-  Admins, developers and app users with the explicitly role.
+  Organisation admins and users with explicit workspace access.
 */
 export async function searchGlobalUsersByAppAccess(
   appId: any,
@@ -172,9 +172,6 @@ export async function searchGlobalUsersByAppAccess(
   const roleSelector = `roles.${appId}`
 
   let orQuery: any[] = [
-    {
-      "builder.global": true,
-    },
     {
       "admin.global": true,
     },

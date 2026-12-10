@@ -433,7 +433,7 @@ export async function test(
 
   let testUser = ctx.user
   if (previewRoleId !== undefined) {
-    if (!users.isAdminOrBuilder(ctx.user, appId)) {
+    if (!users.isBuilder(ctx.user, appId)) {
       throw new HTTPError(
         "Only builders or admins can select a preview role",
         403

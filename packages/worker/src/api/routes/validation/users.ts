@@ -10,11 +10,9 @@ let schema: any = {
   firstName: OPTIONAL_STRING,
   lastName: OPTIONAL_STRING,
   builder: Joi.object({
-    global: Joi.boolean().optional(),
-    apps: Joi.array().optional(),
-  })
-    .unknown(true)
-    .optional(),
+    creator: Joi.boolean().optional(),
+    apps: Joi.array().items(Joi.string()).optional(),
+  }).optional(),
   // maps appId -> roleId for the user
   roles: Joi.object().pattern(/.*/, Joi.string()).required().unknown(true),
 }
