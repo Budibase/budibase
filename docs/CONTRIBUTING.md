@@ -179,7 +179,7 @@ then `cd ` into your local copy.
 
 #### 3. Install and Build
 
-Run `npm install -g corepack@0.36.0` and `corepack enable` to use the Yarn version pinned in `package.json`. With asdf, run `asdf reshim nodejs` after enabling Corepack.
+Run `npm install -g corepack@0.37.0` and `corepack enable` to use the Yarn version pinned in `package.json`. With asdf, run `asdf reshim nodejs` after enabling Corepack.
 
 | **NOTE**: On Windows, all yarn commands must be executed on a bash shell (e.g. git bash)
 

@@ -38,7 +38,7 @@ The guidance below is based on building the Budibase single image on Debian 11 a
 Use the Node.js version pinned in [`.nvmrc`](../../.nvmrc), then enable Corepack to use the Yarn version pinned in `package.json`.
 
 ```sh
-npm install -g corepack@0.36.0
+npm install -g corepack@0.37.0
 corepack enable
 ```
 

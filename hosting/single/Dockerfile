@@ -6,7 +6,7 @@ FROM node:26.15.0-bookworm-slim AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
-RUN npm install --global corepack@0.36.0 && corepack enable
+RUN npm install --global corepack@0.37.0 && corepack enable
 
 # Copy and install dependencies
 WORKDIR /app

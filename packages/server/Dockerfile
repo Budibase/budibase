@@ -39,7 +39,7 @@ RUN apk add --no-cache \
     coreutils \
     tzdata
 
-RUN npm install --global corepack@0.36.0 pm2 && corepack enable
+RUN npm install --global corepack@0.37.0 pm2 && corepack enable
 
 WORKDIR /
 
