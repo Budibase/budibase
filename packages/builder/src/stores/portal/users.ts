@@ -13,6 +13,7 @@ import {
   type UserAdminInfo,
   type UserBuilderInfo,
   UserIdentifier,
+  type WorkspaceUserInviteRequest,
 } from "@budibase/types"
 import { licensing } from "."
 import { BudiStore } from "../BudiStore"
@@ -117,6 +118,16 @@ class UserStore extends BudiStore<UserState> {
 
   async removeWorkspaceIdFromInvite(code: string) {
     return API.removeWorkspaceIdFromInvite(code)
+  }
+
+  async inviteToWorkspace(
+    request: WorkspaceUserInviteRequest & { userId: string }
+  ) {
+    const result = await API.inviteUserToWorkspace(request)
+    if (request.promoteToAdmin) {
+      licensing.setQuotaUsage()
+    }
+    return result
   }
 
   async addUserToWorkspace(userId: string, role: string, rev: string) {

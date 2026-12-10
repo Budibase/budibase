@@ -1852,6 +1852,185 @@ describe("/api/global/users", () => {
     })
   })
 
+  describe("POST /api/global/users/:userId/workspace-invite", () => {
+    let workspaceId: string
+    const request = {
+      groupIds: [],
+      promoteToAdmin: false,
+      role: "BASIC",
+      sendEmail: true,
+    }
+
+    beforeEach(async () => {
+      workspaceId = db.generateWorkspaceID(config.getTenantId())
+      await config.saveSmtpConfig()
+      await config.doInTenant(() =>
+        db.getDB(workspaceId).put({
+          _id: DocumentType.WORKSPACE_METADATA,
+          name: "Sales & Support",
+          url: "/sales",
+        })
+      )
+    })
+
+    afterEach(async () => {
+      await db.getDB(workspaceId).destroy()
+    })
+
+    it("emails an existing user once with the inviter, workspace and published link", async () => {
+      const user = await config.createUser()
+      await config.withApp(workspaceId, async () => {
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+        })
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          role: "POWER",
+          userId: user._id!,
+        })
+      })
+
+      expect((await config.getUser(user.email)).roles[workspaceId]).toBe(
+        "POWER"
+      )
+      expect(sendMailMock).toHaveBeenCalledTimes(1)
+      expect(sendMailMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: user.email,
+          subject: "You've been added to Sales & Support",
+          html: expect.stringContaining(
+            `${config.user!.firstName} ${config.user!.lastName} has added you`
+          ),
+        })
+      )
+      const { html } = sendMailMock.mock.calls[0][0]
+      expect(html).toContain("Sales &#38; Support")
+      expect(html).toContain(`/app/sales?tenantId=${config.getTenantId()}`)
+      expect(html).not.toContain("/builder/invite")
+    })
+
+    it("emails a user whose new group grants workspace access", async () => {
+      featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
+      const user = await config.createUser()
+      const group = await config.doInTenant(() =>
+        proSdk.groups.save({
+          ...structures.groups.UserGroup(),
+          roles: { [workspaceId]: "BASIC" },
+        })
+      )
+      await config.withApp(workspaceId, async () => {
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+          role: undefined,
+          groupIds: [group.id],
+        })
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+        })
+      })
+      expect((await config.getUser(user.email)).userGroups).toContain(group.id)
+      expect(sendMailMock).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      { role: "CREATOR", expectsBuilderLink: true },
+      { role: "BASIC", expectsBuilderLink: false },
+    ])(
+      "emails a $role user added to an unpublished workspace",
+      async ({ role, expectsBuilderLink }) => {
+        const unpublishedId = db.generateWorkspaceID(config.getTenantId())
+        const devId = db.getDevWorkspaceID(unpublishedId)
+        const workspaceDb = db.getDB(devId)
+        try {
+          await workspaceDb.put({
+            _id: DocumentType.WORKSPACE_METADATA,
+            name: "Draft workspace",
+            url: "/draft",
+          })
+          const user = await config.createUser()
+          await config.withApp(devId, () =>
+            config.api.users.inviteUserToWorkspace({
+              ...request,
+              role,
+              userId: user._id!,
+            })
+          )
+          const { html, subject } = sendMailMock.mock.calls[0][0]
+          expect(subject).toBe("You've been added to Draft workspace")
+          expect(html.includes(`/builder/workspace/${devId}/home`)).toBe(
+            expectsBuilderLink
+          )
+          expect(html).not.toContain("/app/draft")
+        } finally {
+          await workspaceDb.destroy()
+        }
+      }
+    )
+
+    it.each([
+      { role: "CREATOR" },
+      { promoteToAdmin: true },
+      { groupIds: ["group_example"] },
+    ])(
+      "restricts privileged workspace assignments to admins (%j)",
+      async changes => {
+        const user = await config.createUser()
+        const builder = await config.createUser({
+          builder: { apps: [workspaceId] },
+        })
+        await config.login(builder)
+        await config.withUser(builder, () =>
+          config.withApp(workspaceId, () =>
+            config.api.users.inviteUserToWorkspace({
+              ...request,
+              ...changes,
+              userId: user._id!,
+              status: 403,
+            })
+          )
+        )
+        expect(
+          (await config.getUser(user.email)).roles[workspaceId]
+        ).toBeUndefined()
+        expect(sendMailMock).not.toHaveBeenCalled()
+      }
+    )
+
+    it("grants workspace access silently for password onboarding", async () => {
+      const user = await config.createUser()
+      await config.withApp(workspaceId, () =>
+        config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+          sendEmail: false,
+        })
+      )
+      expect((await config.getUser(user.email)).roles[workspaceId]).toBe(
+        "BASIC"
+      )
+      expect(sendMailMock).not.toHaveBeenCalled()
+    })
+
+    it("reports a delivery failure while preserving the workspace assignment", async () => {
+      const user = await config.createUser()
+      sendMailMock.mockRejectedValueOnce(new Error("SMTP unavailable"))
+      const { body } = await config.withApp(workspaceId, () =>
+        config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+        })
+      )
+      expect(body.emailDeliveryFailed).toBe(true)
+      expect((await config.getUser(user.email)).roles[workspaceId]).toBe(
+        "BASIC"
+      )
+    })
+  })
+
   describe("POST /api/global/users/:userId/permission/:role", () => {
     it("does not let a workspace builder grant creator permissions to a user", async () => {
       const workspaceId = "app_allowed_123"

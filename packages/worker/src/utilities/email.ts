@@ -22,6 +22,7 @@ const TYPE = TemplateType.EMAIL
 
 const FULL_EMAIL_PURPOSES = [
   EmailTemplatePurpose.INVITATION,
+  EmailTemplatePurpose.WORKSPACE_INVITATION,
   EmailTemplatePurpose.PASSWORD_RECOVERY,
   EmailTemplatePurpose.WELCOME,
   EmailTemplatePurpose.CUSTOM,
@@ -165,7 +166,16 @@ export async function sendEmail(
       code = await cache.invite.createCode(email, opts.info)
       break
   }
-  let context = await getSettingsTemplateContext(purpose, code)
+  const context = await getSettingsTemplateContext(purpose, code)
+  if (opts.workspaceInvite) {
+    // The template engine unwraps &amp; when inserting the body into the base template.
+    Object.assign(
+      context,
+      _.mapValues(opts.workspaceInvite, value =>
+        _.escape(value).replace(/&amp;/g, "&#38;")
+      )
+    )
+  }
 
   const subjectTemplate = opts.subjectTemplate || config?.subject
   let message: Parameters<typeof transport.sendMail>[0] = {

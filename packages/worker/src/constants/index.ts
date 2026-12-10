@@ -25,6 +25,7 @@ export enum TemplateMetadataNames {
   PASSWORD_RECOVERY = "Password recovery",
   WELCOME = "User welcome",
   INVITATION = "User invitation",
+  WORKSPACE_INVITATION = "Workspace invitation",
   CUSTOM = "Custom",
 }
 
@@ -166,6 +167,23 @@ export const TemplateMetadata = {
         {
           name: InternalTemplateBinding.CONTENTS,
           description: "Custom content body.",
+        },
+      ],
+    },
+    {
+      name: TemplateMetadataNames.WORKSPACE_INVITATION,
+      description: "Sent when an existing user is invited to a workspace.",
+      category: "user management",
+      purpose: EmailTemplatePurpose.WORKSPACE_INVITATION,
+      bindings: [
+        {
+          name: "inviter",
+          description: "The name or email of the person who invited the user.",
+        },
+        { name: "workspaceName", description: "The name of the workspace." },
+        {
+          name: "workspaceUrl",
+          description: "A link to the workspace, when available.",
         },
       ],
     },

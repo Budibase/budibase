@@ -45,13 +45,18 @@
   }
 
   const inviteUsers = async (userData: UserData) => {
-    const result = await assignExistingUsersToWorkspace(
+    const result = await assignExistingUsersToWorkspace({
       userData,
-      currentWorkspaceId
-    )
+      workspaceId: currentWorkspaceId,
+      sendEmail: true,
+    })
     const usersForInvite = result.usersToInvite
 
-    if (result.assignedCount && !usersForInvite.length) {
+    if (result.emailFailureCount) {
+      notifications.error(
+        "Workspace access was granted, but some emails could not be sent"
+      )
+    } else if (result.assignedCount && !usersForInvite.length) {
       notifications.success("Users added to workspace")
     }
     if (result.failedCount) {
@@ -78,10 +83,11 @@
   }
 
   const createUsers = async (userData: UserData) => {
-    const result = await assignExistingUsersToWorkspace(
+    const result = await assignExistingUsersToWorkspace({
       userData,
-      currentWorkspaceId
-    )
+      workspaceId: currentWorkspaceId,
+      sendEmail: false,
+    })
     const usersForCreation = { ...userData, users: result.usersToInvite }
     createdUsers = usersForCreation.users
     addedToWorkspaceEmails = result.addedToWorkspaceEmails

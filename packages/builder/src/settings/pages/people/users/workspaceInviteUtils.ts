@@ -2,8 +2,8 @@ import { users } from "@/stores/portal/users"
 import { groups as groupStore } from "@/stores/portal/groups"
 import type { UserInfo } from "@/types"
 import { Constants } from "@budibase/frontend-core"
-import type { User, UserGroup } from "@budibase/types"
-import { getRoleFlags, shouldSyncGlobalRole } from "./roleUtils"
+import type { UserGroup } from "@budibase/types"
+import { shouldSyncGlobalRole } from "./roleUtils"
 
 export interface UserData {
   users: UserInfo[]
@@ -16,6 +16,7 @@ export interface WorkspaceExistingUserResult {
   addedToWorkspaceEmails: string[]
   assignedCount: number
   failedCount: number
+  emailFailureCount: number
 }
 
 export interface WorkspaceCreatedUserResult {
@@ -166,11 +167,17 @@ export const shouldUseGroupWorkspaceRole = ({
   })
 }
 
-export const assignExistingUsersToWorkspace = async (
-  userData: UserData,
-  workspaceId: string,
-  allGroups: UserGroup[] = []
-): Promise<WorkspaceExistingUserResult> => {
+export const assignExistingUsersToWorkspace = async ({
+  userData,
+  workspaceId,
+  allGroups = [],
+  sendEmail,
+}: {
+  userData: UserData
+  workspaceId: string
+  allGroups?: UserGroup[]
+  sendEmail: boolean
+}): Promise<WorkspaceExistingUserResult> => {
   const dedupedUserData = dedupeUsersByEmail(userData)
   if (!workspaceId) {
     return {
@@ -178,6 +185,7 @@ export const assignExistingUsersToWorkspace = async (
       addedToWorkspaceEmails: [],
       assignedCount: 0,
       failedCount: 0,
+      emailFailureCount: 0,
     }
   }
 
@@ -191,13 +199,10 @@ export const assignExistingUsersToWorkspace = async (
   )
   const usersToInvite: UserInfo[] = []
   const groupManagedUsers: string[] = []
-  const usersToAssign: {
-    user: User
-    role?: string
-    selectedRole: string
+  const assignments: Promise<{
     email: string
-    groupIdsToAdd: string[]
-  }[] = []
+    emailDeliveryFailed?: boolean
+  }>[] = []
 
   for (const user of dedupedUserData.users) {
     const existingUser = existingByEmail.get(user.email.toLowerCase())
@@ -229,78 +234,38 @@ export const assignExistingUsersToWorkspace = async (
       continue
     }
     if (existingUser._id) {
-      usersToAssign.push({
-        user: existingUser,
-        role,
-        selectedRole: user.role,
-        email: user.email,
-        groupIdsToAdd,
-      })
+      assignments.push(
+        users
+          .inviteToWorkspace({
+            userId: existingUser._id,
+            role,
+            groupIds: groupIdsToAdd,
+            promoteToAdmin: shouldSyncGlobalRole(user.role, existingUser),
+            sendEmail,
+          })
+          .then(result => ({ ...result, email: user.email }))
+      )
     }
   }
 
-  const assignmentResults = await Promise.allSettled(
-    usersToAssign.map(
-      async ({ user, role, selectedRole, email, groupIdsToAdd }) => {
-        let rev = user._rev
-        let fullUser = user
-        if (
-          user._id &&
-          (groupIdsToAdd.length ||
-            !rev ||
-            shouldSyncGlobalRole(selectedRole, user))
-        ) {
-          const loaded = await users.get(user._id)
-          if (loaded) {
-            fullUser = loaded
-            rev = loaded._rev
-          }
-        }
-        if (
-          user._id &&
-          fullUser &&
-          shouldSyncGlobalRole(selectedRole, fullUser)
-        ) {
-          const roleUpdates = getRoleFlags(selectedRole, fullUser)
-          const saved = await users.save({ ...fullUser, ...roleUpdates })
-          rev = saved?._rev || rev
-        }
-        if (!user._id) {
-          throw new Error("User ID missing")
-        }
-        if (groupIdsToAdd.length) {
-          await Promise.all(
-            groupIdsToAdd.map(groupId => groupStore.addUser(groupId, user._id!))
-          )
-        }
-        if (!role) {
-          return email
-        }
-        if (groupIdsToAdd.length || !rev) {
-          const loaded = await users.get(user._id)
-          rev = loaded?._rev
-        }
-        if (!user._id || !rev) {
-          throw new Error("User ID or revision missing")
-        }
-        await users.addUserToWorkspace(user._id, role, rev)
-        return email
-      }
-    )
+  const assignmentResults = await Promise.allSettled(assignments)
+  const assignedUsers = assignmentResults.flatMap(result =>
+    result.status === "fulfilled" ? [result.value] : []
   )
-
-  const assignedUsers = assignmentResults
-    .filter(
-      (result): result is PromiseFulfilledResult<string> =>
-        result.status === "fulfilled"
-    )
-    .map(result => result.value)
-  const addedToWorkspaceEmails = [...groupManagedUsers, ...assignedUsers]
+  if (assignedUsers.length && effectiveGroupIds.length) {
+    await groupStore.init()
+  }
+  const addedToWorkspaceEmails = [
+    ...groupManagedUsers,
+    ...assignedUsers.map(user => user.email),
+  ]
 
   return {
     usersToInvite,
     addedToWorkspaceEmails,
     assignedCount: addedToWorkspaceEmails.length,
+    emailFailureCount: assignedUsers.filter(user => user.emailDeliveryFailed)
+      .length,
     failedCount: assignmentResults.filter(
       result => result.status === "rejected"
     ).length,
