@@ -1,6 +1,5 @@
-import { generator, mocks, structures } from "@budibase/backend-core/tests"
+import { generator, structures } from "@budibase/backend-core/tests"
 
-// init the licensing mock
 import {
   cache,
   constants,
@@ -14,7 +13,6 @@ import {
   utils,
 } from "@budibase/backend-core"
 import * as pro from "@budibase/pro"
-import { init as dbInit } from "../../db"
 import env from "../../environment"
 import {
   automation as automationController,
@@ -74,15 +72,9 @@ import { cleanup } from "../../utilities/fileSystem"
 import { Server } from "http"
 import jwt, { Secret } from "jsonwebtoken"
 import API from "./api"
+import "./setupWorkspaceFixtures"
 
 const newid = utils.newid
-
-mocks.licenses.init(pro)
-
-// use unlimited license by default
-mocks.licenses.useUnlimited()
-
-dbInit()
 
 declare global {
   var budibaseTestServers: Set<Server> | undefined

@@ -3,11 +3,13 @@ import nock from "nock"
 import { constants, context } from "@budibase/backend-core"
 import { mocks } from "@budibase/backend-core/tests"
 import { licensing } from "@budibase/pro"
+import type { AgentLogSessionIndexDoc } from "@budibase/types"
+import sdk from "../.."
 import { AGENT_LOG_SESSION_TABLE_ID } from "../sqs/staticTables"
 import environment from "../../../environment"
-import TestConfiguration from "../../../tests/utilities/TestConfiguration"
-import type { AgentLogSessionIndexDoc } from "@budibase/types"
-import {
+import WorkspaceFixture from "../../../tests/utilities/WorkspaceFixture"
+
+const {
   addSessionLog,
   clearOldHistory,
   exportSession,
@@ -16,7 +18,7 @@ import {
   fetchSessionDetail,
   getExpiredSessions,
   oldestLogDate,
-} from "./agentLogs"
+} = sdk.ai.agentLogs
 
 function getSessionDocId(agentId: string, sessionId: string): string {
   return `agentlogsession_${encodeURIComponent(agentId)}_${encodeURIComponent(
@@ -165,7 +167,7 @@ function mockLiteLLMSessionRows(
 }
 
 describe("agentLogs", () => {
-  const config = new TestConfiguration()
+  const workspace = new WorkspaceFixture()
 
   const withEnvironment = async <T>(
     environment: "development" | "production",
@@ -173,9 +175,9 @@ describe("agentLogs", () => {
   ): Promise<T> => {
     const workspaceId =
       environment === "development"
-        ? config.getDevWorkspaceId()
-        : config.getProdWorkspaceId()
-    return await config.doInContext(workspaceId, task)
+        ? workspace.getDevWorkspaceId()
+        : workspace.getProdWorkspaceId()
+    return await workspace.doInContext({ workspaceId, task })
   }
 
   const withWorkspace = async <T>(task: () => Promise<T>): Promise<T> => {
@@ -235,12 +237,8 @@ describe("agentLogs", () => {
     })
   }
 
-  beforeAll(async () => {
-    await config.init("agent-logs")
-  })
-
   beforeEach(async () => {
-    await config.newTenant()
+    await workspace.create()
     jest.clearAllMocks()
     nock.cleanAll()
     jest.useFakeTimers()
@@ -248,13 +246,10 @@ describe("agentLogs", () => {
     mocks.licenses.useUnlimited()
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     jest.useRealTimers()
     nock.cleanAll()
-  })
-
-  afterAll(() => {
-    config.end()
+    await workspace.destroy()
   })
 
   it("indexes request/session docs idempotently", async () => {
