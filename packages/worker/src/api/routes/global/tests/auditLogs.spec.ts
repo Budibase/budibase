@@ -1,6 +1,6 @@
-import { context, events } from "@budibase/backend-core"
+import { context, events, withEnv } from "@budibase/backend-core"
 import { mocks, structures } from "@budibase/backend-core/tests"
-import { Event, IdentityType } from "@budibase/types"
+import { AuditLogDoc, Event, IdentityType } from "@budibase/types"
 import { TestConfiguration } from "../../../../tests"
 
 mocks.licenses.useAuditLogs()
@@ -106,6 +106,69 @@ describe("/api/global/auditlogs (%s)", () => {
       for (let log of response.data) {
         expect(log.name.includes("User")).toBe(true)
       }
+    })
+  })
+
+  describe("AUDIT_LOG_OUTPUT", () => {
+    let stdout: jest.SpyInstance
+
+    beforeEach(() => {
+      stdout = jest
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true)
+    })
+
+    afterEach(() => {
+      stdout.mockRestore()
+    })
+
+    const writtenLines = (email: string) =>
+      stdout.mock.calls
+        .map(([chunk]) => chunk.toString())
+        .filter(line => line.includes(email))
+
+    it("writes new audit logs to stdout in the same format as the download", async () => {
+      const email = "stdout-output@example.com"
+
+      // the audit log is saved by a queue job, wait until it has been output
+      // (which happens after the save) before downloading
+      const response = await withEnv(
+        { AUDIT_LOG_OUTPUT: "stdout" },
+        async () => {
+          await context.doInTenant(config.tenantId, () =>
+            context.doInIdentityContext(
+              {
+                ...BASE_IDENTITY,
+                _id: config.user!._id!,
+                tenantId: config.tenantId,
+              },
+              () => events.user.created(structures.users.user({ email }))
+            )
+          )
+          for (let i = 0; i < 50 && writtenLines(email).length === 0; i++) {
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+          return await config.api.auditLogs.download({
+            events: [Event.USER_CREATED],
+          })
+        }
+      )
+      const written = writtenLines(email)
+      expect(written).toHaveLength(1)
+      expect(written[0].endsWith("\n")).toBe(true)
+      const outputLog: AuditLogDoc = JSON.parse(written[0])
+
+      const downloaded: (AuditLogDoc & { _revisions?: unknown })[] =
+        response.text
+          .split("\n")
+          .filter(Boolean)
+          .map((line: string) => JSON.parse(line))
+      // the download is built from a CouchDB replication, which adds _revisions
+      const { _revisions, ...stored } = downloaded.find(
+        log => log._id === outputLog._id
+      )!
+      expect(_revisions).toBeDefined()
+      expect(outputLog).toStrictEqual(stored)
     })
   })
 })

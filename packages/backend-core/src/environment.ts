@@ -224,6 +224,11 @@ const environment = {
     process.env.DEPLOYMENT_ENVIRONMENT || "docker-compose",
   HTTP_LOGGING: httpLogging(),
   ENABLE_AUDIT_LOG_IP_ADDR: process.env.ENABLE_AUDIT_LOG_IP_ADDR,
+  AUDIT_LOG_OUTPUT: process.env.AUDIT_LOG_OUTPUT,
+  AUDIT_LOG_SYSLOG_HOST: process.env.AUDIT_LOG_SYSLOG_HOST || "localhost",
+  AUDIT_LOG_SYSLOG_PORT: process.env.AUDIT_LOG_SYSLOG_PORT || "514",
+  AUDIT_LOG_SYSLOG_PROTOCOL: process.env.AUDIT_LOG_SYSLOG_PROTOCOL || "udp",
+  AUDIT_LOG_SYSLOG_FACILITY: process.env.AUDIT_LOG_SYSLOG_FACILITY || "local0",
   // Couch/search
   SQL_LOGGING_ENABLE: process.env.SQL_LOGGING_ENABLE,
   SQL_MAX_ROWS: process.env.SQL_MAX_ROWS,
