@@ -1,17 +1,19 @@
 import {
+  EscalationPolicySnapshot,
   EscalationRecipient,
   EscalationReviewContext,
   EscalationResponse,
   EscalationSource,
   SuspendedAutomationContext,
   SuspendedOperationContext,
+  ToolExecutionRule,
 } from "@budibase/types"
 
 interface CreateEscalationBase {
   appId: string
   tenantId: string
   message: string
-  delay: number
+  durationMs?: number
   // Allow an explicit ID to be provided (e.g. for idempotent test runs)
   escalationId?: string
   recipients?: EscalationRecipient[]
@@ -35,6 +37,8 @@ export interface CreateOperationEscalationInput extends CreateEscalationBase {
   agentId: string
   operationId: string
   requestId?: string
+  rule?: ToolExecutionRule
+  policy?: EscalationPolicySnapshot
   context: SuspendedOperationContext
 }
 
@@ -44,7 +48,6 @@ export type CreateEscalationInput =
 
 export interface CreateEscalationResult {
   escalationId: string
-  expiresAt: string
 }
 
 // Useful to have calculated values like expiresAt in the queue

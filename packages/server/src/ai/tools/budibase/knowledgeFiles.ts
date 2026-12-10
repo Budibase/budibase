@@ -322,7 +322,7 @@ export const createKnowledgeSearchTool = (
         return {
           context: result.text,
           sources: result.sources,
-          chunks: result.chunks,
+          ...(result.answer ? { answer: result.answer } : {}),
         }
       } catch (error: any) {
         if (isGeminiRetrievalUnavailable(error)) {

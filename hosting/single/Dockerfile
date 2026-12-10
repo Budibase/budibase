@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
 ARG BASEIMG=budibase/database:2.1.0
-FROM public.ecr.aws/x1w3a5n5/third-party:minio-RELEASE.2025-09-07T16-13-09Z AS minio
+FROM budibase/minio:final AS minio
 
-FROM node:22-slim AS build
+FROM node:26.13.1-bookworm-slim AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
+RUN npm install --global yarn@1.22.22
 
 # Copy and install dependencies
 WORKDIR /app
@@ -39,6 +40,8 @@ COPY packages/worker/pm2.config.js packages/worker/pm2.config.js
 FROM $BASEIMG AS runner
 ARG TARGETARCH
 ENV TARGETARCH=$TARGETARCH
+ENV COUCHDB_USER="" COUCHDB_PASSWORD=""
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 #TARGETBUILD can be set to single (for single docker image) or aas (for azure app service)
 # e.g. docker build --build-arg TARGETBUILD=aas ....
 ARG TARGETBUILD=single
@@ -46,7 +49,7 @@ ENV TARGETBUILD=$TARGETBUILD
 
 # Install base dependencies
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends software-properties-common nginx uuid-runtime redis-server libaio1 gettext-base python3-pip python3-venv \
+    apt-get install -y --no-install-recommends software-properties-common nginx uuid-runtime redis-server libatomic1 libaio1 gettext-base python3-pip python3-venv \
         procps \
         iproute2 \
         curl \
@@ -64,7 +67,7 @@ RUN apt-get update && \
 # Install litellm
 RUN python3 -m venv /opt/venv/litellm
 
-ARG LITELLM_PYPI_VERSION=1.83.10
+ARG LITELLM_PYPI_VERSION=1.109.1
 RUN /opt/venv/litellm/bin/pip install "litellm[proxy]==${LITELLM_PYPI_VERSION}"
 ENV PATH="/opt/venv/litellm/bin:${PATH}"
 RUN mkdir -p /litellm
@@ -90,6 +93,8 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     apt-get purge -y --auto-remove gnupg lsb-release; \
     rm -f /etc/apt/sources.list.d/postgresql.list
+
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 
 # We use pm2 in order to run multiple node processes in a single container
 RUN npm install --global pm2

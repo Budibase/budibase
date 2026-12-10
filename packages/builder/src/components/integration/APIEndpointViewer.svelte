@@ -27,12 +27,10 @@
     notifications,
     Banner,
     Divider,
-    Label,
     Switcher,
   } from "@budibase/bbui"
   import {
     BodyType,
-    FeatureFlag,
     type Query,
     type Datasource,
     type ImportEndpoint,
@@ -42,6 +40,7 @@
     type RestRequestPreview,
     type UIInternalDatasource,
     type EnrichedBinding,
+    type AppContext,
   } from "@budibase/types"
   import {
     customQueryIconColor,
@@ -87,14 +86,13 @@
   import ExpandablePanel from "@/components/common/ExpandablePanel.svelte"
   import ConnectionSelect from "./rest/ConnectionSelect.svelte"
   import AccessLevelSelect from "@/components/integration/AccessLevelSelect.svelte"
-  import ProjectSelect from "@/components/common/ProjectSelect.svelte"
   import { getErrorMessage } from "@/helpers/errors"
   import { confirm } from "@/helpers"
   import {
     urlParamHighlightPlugin,
     urlParamHighlightTheme,
   } from "../common/CodeEditor/urlParamHighlight"
-  import { environment, featureFlags } from "@/stores/portal"
+  import { environment } from "@/stores/portal"
   import { workspaceConnections } from "@/stores/builder/workspaceConnection"
   import { onDestroy, onMount, createEventDispatcher } from "svelte"
 
@@ -109,11 +107,9 @@
   export let connectionPopoverPortalTarget: string | undefined = undefined
   export let connectionPopoverZIndex: number | undefined = undefined
   export let openAddConnectionOnMount: boolean = false
-  export let initialProjectIds: string[] = []
 
   $beforeUrlChange
   $: goto = $gotoStore
-  $: projectsEnabled = $featureFlags[FeatureFlag.PROJECTS]
 
   type EndpointWithIcon = ImportEndpoint & {
     icon?: {
@@ -141,15 +137,13 @@
   let response: PreviewQueryResponse
   let panelMode: "response" | "request" = "response"
   let editableQuery: Query | undefined
-  let projectIds: string[] = []
-  let originalProjectIds: string[] = []
   let datasource: Datasource | UIInternalDatasource | undefined
   let enabledHeaders: Record<string, boolean> = {}
   let globalDynamicRequestBindings: EnrichedBinding[] = []
   let dataSourceStaticBindings: EnrichedBinding[] = []
   let restBindings: EnrichedBinding[] = []
   let mergedBindings: EnrichedBinding[] = []
-  let bindingPreviewContext: Record<string, any> = {}
+  let bindingPreviewContext: AppContext = {}
   let baseUrlOptions: { label: string; url: string }[] = []
   let lastQuerySourceKey: string | undefined
   let openConnectionMenuTimer: ReturnType<typeof setTimeout> | undefined
@@ -221,12 +215,6 @@
 
   $: if (querySourceKey !== lastQuerySourceKey) {
     editableQuery = structuredClone(storeQuery)
-    projectIds =
-      editableQuery?.projectIds ||
-      (!editableQuery?._id && initialProjectIds.length
-        ? [...initialProjectIds]
-        : [])
-    originalProjectIds = [...projectIds]
     lastQuerySourceKey = querySourceKey
     queryParams = undefined
     originalBuiltQuery = undefined
@@ -342,7 +330,6 @@
     buildQuery(
       {
         ...editableQuery,
-        projectIds: getQueryProjectIds(),
         datasourceId: selectedDatasourceId || editableQuery.datasourceId,
         fields: { ...editableQuery.fields, path: requestUrl },
       },
@@ -451,13 +438,6 @@
   const getDatasourceBaseUrl = (
     ds: Datasource | UIInternalDatasource | undefined
   ): string | undefined => (ds as Datasource)?.config?.url as string | undefined
-
-  const getQueryProjectIds = () => {
-    if (projectIds.length) {
-      return projectIds
-    }
-    return !isNewQuery && originalProjectIds.length ? [] : undefined
-  }
 
   const resolveStoreQuery = (
     list: Query[] | undefined,
@@ -708,8 +688,6 @@
       }
 
       editableQuery = structuredClone(updatedQuery)
-      projectIds = updatedQuery.projectIds || []
-      originalProjectIds = [...projectIds]
       originalBuiltQuery = undefined
       localDynamicVariables = undefined
 
@@ -1079,12 +1057,6 @@
             <div class="access">
               <AccessLevelSelect query={editableQuery} label="Access" />
             </div>
-            {#if projectsEnabled}
-              <div class="project">
-                <Label>Projects</Label>
-                <ProjectSelect bind:value={projectIds} label="" autoWidth />
-              </div>
-            {/if}
           {/if}
           {#if endpointDocs}
             <ActionButton
@@ -1139,6 +1111,9 @@
               url={customUrl}
               {baseUrlOptions}
               activeWarningMessage={protocolMissingWarningMessage}
+              bindings={mergedBindings}
+              context={bindingPreviewContext}
+              drawerZIndex={panelZIndex + 1}
               on:verbChange={e => {
                 if (editableQuery) {
                   editableQuery.queryVerb = e.detail
@@ -1286,6 +1261,7 @@
                         ...globalDynamicRequestBindings,
                       ]}
                       context={bindingPreviewContext}
+                      allowJS
                       on:change={onUpdateBindings}
                       actionButtonDisabled={isCustomMode
                         ? !datasource
@@ -1301,6 +1277,7 @@
                         headings
                         bindings={mergedBindings}
                         context={bindingPreviewContext}
+                        allowJS
                         on:change={onUpdateParams}
                         drawerZIndex={panelZIndex + 1}
                       />
@@ -1315,6 +1292,7 @@
                       headings
                       bindings={mergedBindings}
                       context={bindingPreviewContext}
+                      allowJS
                       on:change={onUpdateHeaders}
                       drawerZIndex={panelZIndex + 1}
                     />
@@ -1642,11 +1620,6 @@
     gap: var(--spacing-s);
   }
   .access {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-m);
-  }
-  .project {
     display: flex;
     align-items: center;
     gap: var(--spacing-m);

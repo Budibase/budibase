@@ -6,26 +6,33 @@
     Modal,
     notifications,
   } from "@budibase/bbui"
-  import { isCustomRestTemplateId } from "@budibase/shared-core"
+  import { isCustomRestTemplateId, sdk } from "@budibase/shared-core"
   import type { RestTemplate } from "@budibase/types"
   import { confirm } from "@/helpers"
   import { bb } from "@/stores/bb"
+  import { auth } from "@/stores/portal"
   import { restTemplates } from "@/stores/builder/restTemplates"
   import { workspaceConnections } from "@/stores/builder/workspaceConnection"
   import ImportRestTemplateModal from "./ImportRestTemplateModal.svelte"
 
-  export let row: RestTemplate
+  interface Props {
+    row: RestTemplate
+  }
 
-  let updateModal: Modal
-  let modalKey = 0
+  let { row }: Props = $props()
 
-  $: isInUse = $workspaceConnections.list.some(
-    connection => connection.templateId === row.id
+  let updateModal = $state<Modal>()
+  let modalKey = $state(0)
+
+  let isInUse = $derived(
+    $workspaceConnections.list.some(
+      connection => connection.templateId === row.id
+    )
   )
 
   const updateSpec = () => {
     modalKey += 1
-    updateModal.show()
+    updateModal?.show()
   }
 
   const deleteSpec = async () => {
@@ -52,7 +59,7 @@
   }
 </script>
 
-{#if !$bb.settings.locked}
+{#if !$bb.settings.locked && sdk.users.isAdmin($auth.user)}
   <ActionMenu align="right">
     <div slot="control" class="more-control">
       <Icon size="S" hoverable name="dots-three" />
@@ -68,8 +75,8 @@
   {#key modalKey}
     <ImportRestTemplateModal
       template={row}
-      onCancel={() => updateModal.hide()}
-      onUploaded={() => updateModal.hide()}
+      onCancel={() => updateModal?.hide()}
+      onUploaded={() => updateModal?.hide()}
     />
   {/key}
 </Modal>

@@ -5,6 +5,7 @@ import {
   SqlQuery,
   Table,
   DatasourcePlus,
+  type SqlDatasource,
   DatasourceFeature,
   ConnectionInfo,
   SourceName,
@@ -27,12 +28,15 @@ import {
   quotePostgresIdentifier,
 } from "./utils"
 import { PostgresColumn } from "./base/types"
+import type { TransactionQuery } from "./base/query"
+import { runTransaction } from "./base/transaction"
 import { escapeDangerousCharacters } from "../utilities"
 import { v4 as uuidv4 } from "uuid"
+import { isIP } from "net"
 
 import { Client, ClientConfig, types } from "pg"
 import { getReadableErrorMessage } from "./base/errorMapping"
-import { sql } from "@budibase/backend-core"
+import { sql, utils } from "@budibase/backend-core"
 
 // Return "date" and "timestamp" types as plain strings.
 // This lets us reference the original stored timezone.
@@ -157,8 +161,8 @@ function processBindings(bindings: SqlQueryBinding): SqlQueryBinding {
   })
 }
 
-class PostgresIntegration extends Sql implements DatasourcePlus {
-  private readonly client: Client
+class PostgresIntegration extends Sql implements DatasourcePlus, SqlDatasource {
+  private pgClient?: Client
   private readonly config: PostgresConfig
   private index = 1
   private open: boolean
@@ -301,20 +305,39 @@ class PostgresIntegration extends Sql implements DatasourcePlus {
   constructor(config: PostgresConfig) {
     super(SqlClient.POSTGRES)
     this.config = config
+    this.open = false
+  }
 
-    let newConfig: ClientConfig = {
-      ...this.config,
+  private get client(): Client {
+    if (!this.pgClient) {
+      throw new Error("Postgres client is not connected")
+    }
+    return this.pgClient
+  }
+
+  // Only known keys are passed on: the driver also accepts keys such as
+  // connectionString and stream, which would bypass the host check. The client
+  // connects to the checked IP so the driver cannot resolve the host again.
+  private async createClient(): Promise<Client> {
+    const { host } = this.config
+    const ip = await utils.requireSafeHostIp(host)
+    const clientConfig: ClientConfig = {
+      host: ip,
+      port: this.config.port,
+      database: this.config.database,
+      user: this.config.user,
+      password: this.config.password,
       ssl: this.config.ssl
         ? {
             rejectUnauthorized: this.config.rejectUnauthorized,
             ca: this.config.ca,
             key: this.config.clientKey,
             cert: this.config.clientCert,
+            ...(isIP(host) === 0 && { servername: host }),
           }
         : undefined,
     }
-    this.client = new Client(newConfig)
-    this.open = false
+    return new Client(clientConfig)
   }
 
   async testConnection() {
@@ -351,6 +374,9 @@ class PostgresIntegration extends Sql implements DatasourcePlus {
     if (this.open) {
       return
     }
+    if (!this.pgClient) {
+      this.pgClient = await this.createClient()
+    }
     try {
       await this.client.connect()
     } catch (error) {
@@ -373,8 +399,12 @@ class PostgresIntegration extends Sql implements DatasourcePlus {
 
   closeConnection() {
     const pg = this
+    const client = this.pgClient
+    if (!client) {
+      return Promise.resolve()
+    }
     return new Promise<void>((resolve, reject) => {
-      this.client.end((err: any) => {
+      client.end((err: any) => {
         pg.open = false
         if (err) {
           reject(err)
@@ -385,7 +415,7 @@ class PostgresIntegration extends Sql implements DatasourcePlus {
     })
   }
 
-  async internalQuery(query: SqlQuery, close = true) {
+  async internalQuery(query: SqlQuery, close = true, inTransaction = false) {
     if (!this.open) {
       await this.openConnection()
     }
@@ -407,7 +437,9 @@ class PostgresIntegration extends Sql implements DatasourcePlus {
       this.log(query.sql, bindings)
       return await client.query(query.sql, bindings)
     } catch (err: any) {
-      await this.closeConnection()
+      if (!inTransaction) {
+        await this.closeConnection()
+      }
       let readableMessage = getReadableErrorMessage(
         SourceName.POSTGRES,
         err.code
@@ -708,18 +740,42 @@ class PostgresIntegration extends Sql implements DatasourcePlus {
     return response.rows.length ? response.rows : [{ deleted: true }]
   }
 
-  async query(json: EnrichedQueryJson): Promise<DatasourcePlusQueryResponse> {
+  async transaction<T>(
+    run: (query: TransactionQuery) => Promise<T>
+  ): Promise<T> {
+    return runTransaction({
+      begin: async () => {
+        await this.openConnection()
+        await this.client.query("BEGIN")
+      },
+      run: () => run(json => this.query(json, true)),
+      commit: () => this.client.query("COMMIT"),
+      rollback: () => this.client.query("ROLLBACK"),
+      close: () => this.closeConnection(),
+    })
+  }
+
+  async query(
+    json: EnrichedQueryJson,
+    inTransaction = false
+  ): Promise<DatasourcePlusQueryResponse> {
     const operation = this._operation(json).toLowerCase()
     const input = this._query(json) as SqlQuery
     if (Array.isArray(input)) {
       const responses = []
       for (let query of input) {
-        responses.push(await this.internalQuery(query, false))
+        responses.push(await this.internalQuery(query, false, inTransaction))
       }
-      await this.closeConnection()
+      if (!inTransaction) {
+        await this.closeConnection()
+      }
       return responses
     } else {
-      const response = await this.internalQuery(input)
+      const response = await this.internalQuery(
+        input,
+        !inTransaction,
+        inTransaction
+      )
       return response.rows.length ? response.rows : [{ [operation]: true }]
     }
   }

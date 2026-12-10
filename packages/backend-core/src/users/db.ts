@@ -239,6 +239,11 @@ export class UserDB {
    * Gets a user by ID from the global database, based on the current tenancy.
    */
   static async getUser(userId: string) {
+    if (
+      !userId.startsWith(`${dbUtils.DocumentType.USER}${dbUtils.SEPARATOR}`)
+    ) {
+      throw new HTTPError("User not found", 404)
+    }
     const user = await usersCore.getById(userId)
     if (user) {
       delete user.password
@@ -282,10 +287,11 @@ export class UserDB {
           throw new Error("Email address cannot be changed")
         }
       } catch (e: any) {
-        if (e.status === 404) {
-          // do nothing, save this new user with the id specified - required for SSO auth
-        } else {
+        if (e.status !== 404) {
           throw e
+        }
+        if (!opts.allowSsoProviderUserId) {
+          throw new Error("User ID cannot be supplied when creating a user")
         }
       }
     }
@@ -306,7 +312,11 @@ export class UserDB {
     // For new users, resolve effective group assignment before creator quota
     // calculation so creator-by-group users are counted correctly.
     let groupIdsToAssign = [...userGroups]
-    if (isNewUser && groupIdsToAssign.length === 0) {
+    if (
+      isNewUser &&
+      groupIdsToAssign.length === 0 &&
+      opts.assignDefaultGroup !== false
+    ) {
       const defaultGroup = await UserDB.groups.getDefaultGroup?.()
       if (defaultGroup?._id) {
         groupIdsToAssign = [defaultGroup._id]
@@ -321,11 +331,15 @@ export class UserDB {
     }
 
     if (dbUser) {
+      let updatedUser = { ...dbUser, ...user }
+      if (opts.currentUserId === dbUser._id) {
+        updatedUser = usersCore.cleanseUserObject(updatedUser, dbUser) as User
+      }
       const [isDbUserCreator, isUserCreator] = await creatorsInList([
         dbUser,
-        user,
+        updatedUser,
       ])
-      creatorsChange = isDbUserCreator !== isUserCreator ? 1 : 0
+      creatorsChange = Number(isUserCreator) - Number(isDbUserCreator)
     } else if (!opts.isAccountHolder) {
       const userForCreatorCheck =
         groupIdsToAssign.length > 0
@@ -334,7 +348,7 @@ export class UserDB {
       creatorsChange = (await creatorsInList([userForCreatorCheck]))[0] ? 1 : 0
     }
 
-    return UserDB.quotas.addUsers(change, creatorsChange, async () => {
+    const saveUser = async () => {
       if (shouldValidateUniqueUser) {
         await validateUniqueUser(email, tenantId)
       }
@@ -391,12 +405,14 @@ export class UserDB {
           throw err
         }
       }
-    })
+    }
+    return UserDB.quotas.addUsers(change, creatorsChange, saveUser)
   }
 
   static async bulkCreate(
     newUsersRequested: User[],
-    groups?: string[]
+    groups?: string[],
+    opts: Pick<SaveUserOpts, "assignDefaultGroup"> = {}
   ): Promise<BulkUserCreated> {
     const tenantId = getTenantId()
 
@@ -409,7 +425,7 @@ export class UserDB {
     const unsuccessful: { email: string; reason: string }[] = []
     const hasExplicitGroups = !!groups?.length
     let groupIdsToAssign = hasExplicitGroups ? [...groups] : []
-    if (!hasExplicitGroups) {
+    if (!hasExplicitGroups && opts.assignDefaultGroup !== false) {
       const defaultGroup = await UserDB.groups.getDefaultGroup?.()
       if (defaultGroup?._id) {
         groupIdsToAssign = [defaultGroup._id]
@@ -423,6 +439,13 @@ export class UserDB {
       const userExists = existingEmails.includes(newUser.email.toLowerCase())
       if (duplicateUser || userExists) {
         unsuccessful.push({ email: newUser.email, reason: `Unavailable` })
+        continue
+      }
+      if (newUser._id) {
+        unsuccessful.push({
+          email: newUser.email,
+          reason: "User ID cannot be supplied when creating a user",
+        })
         continue
       }
       newUser.userGroups = [...groupIdsToAssign]

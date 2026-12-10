@@ -100,7 +100,7 @@ export const orgRoutes = (
     },
     {
       section: "People",
-      access: () => isGlobalBuilder,
+      access: () => isAdmin,
       path: "people",
       icon: "users",
       routes: [
@@ -282,7 +282,8 @@ export const workspaceRoutes = (
     {
       section: "APIs",
       title: "APIs",
-      access: () => isCreator,
+      access: () =>
+        isCreator || sdk.users.isBuilder(user, workspaceStore.appId),
       path: "connections",
       icon: "cube",
       routes: [

@@ -3,5 +3,5 @@ export const ApiKeyAuth = {
   in: "header",
   name: "x-budibase-api-key",
   description:
-    "Your individual API key, this will provide access based on the configured RBAC settings of your user.",
+    "Your individual API key. Requests that specify a workspace require builder or global admin access. Requests without a workspace use the endpoint's existing permissions.",
 }

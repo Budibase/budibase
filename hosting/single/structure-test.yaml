@@ -22,7 +22,7 @@ commandTests:
   - name: "node"
     command: "node"
     args: ["--version"]
-    expectedOutput: ["^v22\\."]
+    expectedOutput: ["^v26\\."]
 
   # pm2 prints a banner before the version, so match the version on its own line.
   - name: "pm2 supervises the services"
@@ -288,6 +288,10 @@ metadataTest:
       value: "--no-node-snapshot"
     - key: "TARGETBUILD"
       value: "single"
+    - key: "COUCHDB_USER"
+      value: ""
+    - key: "COUCHDB_PASSWORD"
+      value: ""
     - key: "BUDIBASE_VERSION"
       value: "^\\d+\\.\\d+\\.\\d+"
       isRegex: true

@@ -21,6 +21,7 @@ import {
   resolveWorkspaceTranslations,
   sdk as sharedCoreSDK,
 } from "@budibase/shared-core"
+import { rm } from "fs/promises"
 import Joi from "joi"
 import {
   AddWorkspaceSampleDataResponse,
@@ -325,7 +326,9 @@ export async function fetch(ctx: UserCtx<void, FetchWorkspacesResponse>) {
     ctx.user
   )
 
-  ctx.body = await sdk.workspaces.enrichWithDefaultWorkspaceAppUrl(apps)
+  const enrichedApps =
+    await sdk.workspaces.enrichWithDefaultWorkspaceAppUrl(apps)
+  ctx.body = enrichedApps.map(({ embedSSO: _embedSSO, ...app }) => app)
 }
 export async function fetchClientApps(
   ctx: UserCtx<void, FetchPublishedAppsResponse>
@@ -456,10 +459,21 @@ export async function fetchAppPackage(
     )
   }
 
-  // Only filter screens if the user is not a builder call
   const isBuilder = users.isBuilder(ctx.user, appId) && !utils.isClient(ctx)
   const isDev = isDevWorkspaceID(ctx.params.appId)
-  if (!isBuilder) {
+  if (isBuilder) {
+    const screenId =
+      typeof ctx.query.screenId === "string" ? ctx.query.screenId : undefined
+    screens = screens.map(screen =>
+      screenId === undefined || screen._id === screenId
+        ? screen
+        : {
+            ...screen,
+            _rev: undefined,
+            props: { ...screen.props, _children: [] },
+          }
+    )
+  } else {
     const userRoleId = getUserRoleId(ctx)
     const accessController = new roles.AccessController()
     screens = await accessController.checkScreensAccess(screens, userRoleId)
@@ -620,7 +634,8 @@ async function performWorkspaceCreate(
   ctx: UserCtx<
     CreateWorkspaceRequest | OnboardingWorkspaceRequest,
     CreateWorkspaceResponse
-  >
+  >,
+  serverFilePath?: string
 ) {
   const workspaces = await dbCore.getAllWorkspaces({
     dev: true,
@@ -662,9 +677,9 @@ async function performWorkspaceCreate(
       path,
       password: encryptionPassword,
     }
-  } else if (typeof body.file?.path === "string") {
+  } else if (serverFilePath) {
     instanceConfig.file = {
-      path: body.file?.path,
+      path: serverFilePath,
     }
   }
 
@@ -937,9 +952,12 @@ async function workspacePostCreate(
 }
 
 export async function create(
-  ctx: UserCtx<CreateWorkspaceRequest, CreateWorkspaceResponse>
+  ctx: UserCtx<CreateWorkspaceRequest, CreateWorkspaceResponse>,
+  serverFilePath?: string
 ) {
-  const newApplication = await quotas.addApp(() => performWorkspaceCreate(ctx))
+  const newApplication = await quotas.addApp(() =>
+    performWorkspaceCreate(ctx, serverFilePath)
+  )
   await workspacePostCreate(ctx, newApplication)
   await cache.bustCache(cache.CacheKey.CHECKLIST)
   ctx.body = newApplication
@@ -1152,12 +1170,31 @@ async function destroyWorkspace(ctx: UserCtx) {
     await cache.workspace.invalidateWorkspaceMetadata(prodWorkspaceId)
   }
 
-  const db = dbCore.getDB(devWorkspaceId)
-  // standard app deletion flow
-  const result = await db.destroy()
-  await quotas.removeApp()
-  await events.app.deleted(app)
-
+  // Actions writers only write while the dev workspace exists and hold this
+  // lock while they check, so a late write can't recreate the Actions DB
+  const result =
+    await events.platformActions.doWithActionsWorkspaceDeletionLock({
+      workspaceId: prodWorkspaceId,
+      task: async () => {
+        const db = dbCore.getDB(devWorkspaceId)
+        // standard app deletion flow
+        const result = await db.destroy()
+        try {
+          await sdk.ai.agentRequests.deleteWorkspaceRequests(prodWorkspaceId)
+          await quotas.removeApp()
+          await events.app.deleted(app)
+        } finally {
+          // Actions are shared by both environments in one dedicated database -
+          // only destroy it here, on full workspace deletion
+          const actionsDbName =
+            events.platformActions.getActionsDbName(prodWorkspaceId)
+          if (await dbCore.dbExists(actionsDbName)) {
+            await dbCore.getDB(actionsDbName, { skip_setup: true }).destroy()
+          }
+        }
+        return result
+      },
+    })
   await deleteAppFiles(prodWorkspaceId)
 
   await removeWorkspaceFromUserRoles(ctx, ctx.params.appId)
@@ -1248,14 +1285,18 @@ export async function importToWorkspace(
     path,
   }
   try {
-    await sdk.workspaces.updateWithExport(workspaceId, fileAttributes, password)
+    const result = await sdk.workspaces.updateWithExport(
+      workspaceId,
+      fileAttributes,
+      password
+    )
+    ctx.body = { message: "workspace updated", ...result }
   } catch (err: any) {
     ctx.throw(
       500,
       `Unable to perform update, please retry - ${err?.message || err}`
     )
   }
-  ctx.body = { message: "workspace updated" }
 }
 
 /**
@@ -1272,6 +1313,15 @@ export async function duplicateWorkspace(
 
   if (!workspace) {
     ctx.throw(404, "Source workspace not found")
+  }
+
+  // Builder authorization is evaluated against the context workspace, so the
+  // exported workspace must be exactly that one and belong to the user tenant
+  if (
+    !dbCore.isSameWorkspaceID(sourceAppId, context.getWorkspaceId()) ||
+    !tenancy.isUserInWorkspaceTenant(sourceAppId, ctx.user)
+  ) {
+    ctx.throw(403, "Not authorized to duplicate this workspace")
   }
 
   const workspaces = await dbCore.getAllWorkspaces({
@@ -1310,7 +1360,11 @@ export async function duplicateWorkspace(
   } as UserCtx<CreateWorkspaceRequest, Workspace>
 
   // Build the new application
-  await create(createRequest)
+  try {
+    await create(createRequest, tmpPath)
+  } finally {
+    await rm(tmpPath, { recursive: true, force: true })
+  }
   const { body: newApplication } = createRequest
 
   if (!newApplication) {

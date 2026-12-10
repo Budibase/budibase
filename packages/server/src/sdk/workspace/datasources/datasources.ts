@@ -1,6 +1,15 @@
-import { context, db as dbCore, events } from "@budibase/backend-core"
+import {
+  context,
+  db as dbCore,
+  events,
+  HTTPError,
+} from "@budibase/backend-core"
 import { helpers } from "@budibase/shared-core"
-import { findHBSBlocks, processObjectSync } from "@budibase/string-templates"
+import {
+  containsEnvVarBinding,
+  isEnvVarBinding,
+  processObjectSync,
+} from "@budibase/string-templates"
 import {
   BasicRestAuthConfig,
   BearerRestAuthConfig,
@@ -20,6 +29,7 @@ import {
   SourceName,
 } from "@budibase/types"
 import { cloneDeep } from "lodash/fp"
+import isEqual from "lodash/isEqual"
 import merge from "lodash/merge"
 import {
   BudibaseInternalDB,
@@ -38,8 +48,6 @@ import { setupCreationAuth as googleSetupCreationAuth } from "../../../integrati
 import sdk from "../../index"
 import { getEnvironmentVariables } from "../../utils"
 import { ensureValidPrimaryDisplay } from "../tables/utils"
-
-const ENV_VAR_PREFIX = "env."
 
 export function addDatasourceFlags(datasource: Datasource) {
   datasource.isSQL = helpers.isSQL(datasource)
@@ -205,22 +213,14 @@ function hasAuthConfigs(datasource: Datasource) {
   return datasource.source === SourceName.REST && datasource.config?.authConfigs
 }
 
-function useEnvVars(str: any) {
-  if (typeof str !== "string") {
-    return false
-  }
-  const blocks = findHBSBlocks(str)
-  return blocks.find(block => block.includes(ENV_VAR_PREFIX)) != null
-}
-
 function datasourceUsesEnvironmentVariables(datasource: Datasource): boolean {
   if (!datasource.config) {
     return false
   }
 
-  const checkValue = (value: any): boolean => {
+  const checkValue = (value: unknown): boolean => {
     if (typeof value === "string") {
-      return useEnvVars(value)
+      return containsEnvVarBinding(value)
     }
     if (typeof value === "object" && value !== null) {
       return Object.values(value).some(checkValue)
@@ -249,17 +249,17 @@ export async function removeSecrets(datasources: Datasource[]) {
         for (let config of configs) {
           if (config.type === RestAuthType.BASIC) {
             const basic = config.config as RestBasicAuthConfig
-            if (!useEnvVars(basic.password)) {
+            if (!isEnvVarBinding(basic.password)) {
               basic.password = PASSWORD_REPLACEMENT
             }
           } else if (config.type === RestAuthType.BEARER) {
             const bearer = config.config as RestBearerAuthConfig
-            if (!useEnvVars(bearer.token)) {
+            if (!isEnvVarBinding(bearer.token)) {
               bearer.token = PASSWORD_REPLACEMENT
             }
           } else if (config.type === RestAuthType.OAUTH2) {
             const oauth2 = config as OAuth2RestAuthConfig
-            if (!useEnvVars(oauth2.clientSecret)) {
+            if (!isEnvVarBinding(oauth2.clientSecret)) {
               oauth2.clientSecret = PASSWORD_REPLACEMENT
             }
           }
@@ -271,7 +271,7 @@ export async function removeSecrets(datasources: Datasource[]) {
         if (
           (fieldType === DatasourceFieldType.PASSWORD ||
             fieldType === DatasourceFieldType.SENSITIVE_LONGFORM) &&
-          !useEnvVars(datasource.config[key])
+          !isEnvVarBinding(datasource.config[key])
         ) {
           datasource.config[key] = PASSWORD_REPLACEMENT
         }
@@ -285,7 +285,7 @@ export async function removeSecretSingle(datasource: Datasource) {
   return (await removeSecrets([datasource]))[0]
 }
 
-export function mergeConfigs(update: Datasource, old: Datasource) {
+export async function mergeConfigs(update: Datasource, old: Datasource) {
   if (!update.config || !old.config) {
     return update
   }
@@ -311,20 +311,95 @@ export function mergeConfigs(update: Datasource, old: Datasource) {
     }
   }
 
-  if (old.config?.auth) {
-    update.config = merge(old.config, update.config)
+  const submittedConfig = update.config
+  if (
+    !old.config.auth &&
+    !Object.values(submittedConfig).some(
+      value => value === PASSWORD_REPLACEMENT || containsEnvVarBinding(value)
+    )
+  ) {
+    return update
+  }
+  const definition = await getDefinition(old.source)
+  const credentialFields = Object.entries(definition?.datasource || {})
+    .filter(
+      ([, field]) =>
+        field.type === DatasourceFieldType.PASSWORD ||
+        field.type === DatasourceFieldType.SENSITIVE_LONGFORM
+    )
+    .map(([key]) => key)
+
+  if (old.config.auth) {
+    for (const key of credentialFields) {
+      if (Object.hasOwn(old.config, key) && update.config[key] === undefined) {
+        update.config[key] = PASSWORD_REPLACEMENT
+      }
+    }
+    update.config = merge({}, old.config, update.config)
   }
 
-  // update back to actual passwords for everything else
-  for (let [key, value] of Object.entries(update.config)) {
-    if (value !== PASSWORD_REPLACEMENT) {
-      continue
+  // Environment bindings supply server-side credentials even without a mask.
+  const usesBoundCredential = credentialFields.some(key =>
+    containsEnvVarBinding(submittedConfig[key])
+  )
+  if (
+    usesBoundCredential ||
+    Object.values(update.config).includes(PASSWORD_REPLACEMENT)
+  ) {
+    const restoredConfig = { ...update.config }
+    for (const [key, value] of Object.entries(restoredConfig)) {
+      if (value !== PASSWORD_REPLACEMENT) {
+        continue
+      }
+      if (Object.hasOwn(old.config, key)) {
+        restoredConfig[key] = old.config[key]
+      } else {
+        delete restoredConfig[key]
+      }
     }
-    if (update.config && old.config && old.config?.[key]) {
-      update.config[key] = old.config?.[key]
-    } else if (update.config) {
-      delete update.config[key]
+
+    const storedSettings = { ...old.config }
+    const updatedSettings = { ...restoredConfig }
+    for (const [key, field] of Object.entries(definition?.datasource || {})) {
+      if (field.type === DatasourceFieldType.NUMBER) {
+        for (const settings of [storedSettings, updatedSettings]) {
+          if (Number.isFinite(settings[key])) {
+            settings[key] = String(settings[key])
+          }
+        }
+      }
     }
+    for (const key of credentialFields) {
+      if (
+        Object.hasOwn(update.config, key) &&
+        update.config[key] !== PASSWORD_REPLACEMENT
+      ) {
+        delete storedSettings[key]
+        delete updatedSettings[key]
+      }
+    }
+    // Only exempt query variables for built-in SQL sources, independent of plugin flags.
+    if (helpers.isSQL({ source: old.source, type: old.type })) {
+      delete storedSettings.staticVariables
+      delete storedSettings.dynamicVariables
+      delete updatedSettings.staticVariables
+      delete updatedSettings.dynamicVariables
+    }
+    if ([SourceName.POSTGRES, SourceName.SQL_SERVER].includes(old.source)) {
+      delete storedSettings.schema
+      delete updatedSettings.schema
+    }
+
+    if (
+      (update.source && update.source !== old.source) ||
+      !isEqual(updatedSettings, storedSettings)
+    ) {
+      throw new HTTPError(
+        "Datasource settings cannot change while using stored credentials.",
+        400
+      )
+    }
+    update.config = restoredConfig
   }
 
   return update
@@ -349,18 +424,19 @@ export async function getExternalDatasources({
   return fetchExternalDatasources(plus)
 }
 
-export async function save(
-  datasource: Datasource,
-  opts?: { fetchSchema?: boolean; tablesFilter?: string[] }
-): Promise<{ datasource: Datasource; errors: Record<string, string> }> {
+export async function prepareForSave({
+  datasource,
+  fetchSchema = false,
+  tablesFilter = [],
+}: {
+  datasource: Datasource
+  fetchSchema?: boolean
+  tablesFilter?: string[]
+}): Promise<{ datasource: Datasource; errors: Record<string, string> }> {
   // getIntegration throws an error if the integration is not found
   await getIntegration(datasource.source)
 
-  const db = context.getWorkspaceDB()
   const plus = datasource.plus
-
-  const fetchSchema = opts?.fetchSchema || false
-  const tablesFilter = opts?.tablesFilter || []
 
   datasource = addDatasourceFlags({
     _id: generateDatasourceID({ plus }),
@@ -383,13 +459,18 @@ export async function save(
     await preSaveAction[datasource.source](datasource)
   }
 
+  return { datasource, errors }
+}
+
+export async function save({ datasource }: { datasource: Datasource }) {
+  const db = context.getWorkspaceDB()
   const dbResp = await db.put(
     sdk.tables.populateExternalTableSchemas(datasource)
   )
   await events.datasource.created(datasource)
   datasource._rev = dbResp.rev
 
-  return { datasource, errors }
+  return datasource
 }
 
 const preSaveAction: Partial<Record<SourceName, any>> = {

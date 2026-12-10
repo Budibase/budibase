@@ -1,4 +1,4 @@
-import { tenancy } from "@budibase/backend-core"
+import { constants, tenancy } from "@budibase/backend-core"
 import { mocks } from "@budibase/backend-core/tests"
 import type { User } from "@budibase/types"
 import * as setup from "../../tests/utilities"
@@ -96,7 +96,23 @@ describe("public roles API", () => {
     expect(user.admin?.global).toBe(false)
   })
 
-  it("allows global admin grants from global admins", async () => {
+  it("allows a global admin API key to grant global admin access without a workspace header", async () => {
+    const headers = config.defaultHeaders({
+      [constants.Header.API_KEY]: adminRequest.apiKey,
+    })
+    delete headers[constants.Header.WORKSPACE_ID]
+
+    await config
+      .request!.post("/api/public/v1/roles/assign")
+      .set(headers)
+      .send({ userIds: [targetUser._id], admin: true })
+      .expect(200)
+
+    const user = await getGlobalUser(targetUser._id!)
+    expect(user.admin?.global).toBe(true)
+  })
+
+  it("allows a global admin API key to grant global admin access with a workspace header", async () => {
     await adminRequest.send(
       "post",
       "/roles/assign",
@@ -109,5 +125,52 @@ describe("public roles API", () => {
 
     const user = await getGlobalUser(targetUser._id!)
     expect(user.admin?.global).toBe(true)
+  })
+
+  it("preserves global builder privileges when assigning an app builder", async () => {
+    const privilegedUser = await config.globalUser({
+      builder: { global: true, creator: true },
+      admin: { global: false },
+    })
+
+    await appBuilderRequest.send(
+      "post",
+      "/roles/assign",
+      {
+        userIds: [privilegedUser._id],
+        appBuilder: { appId: config.getProdWorkspaceId() },
+      },
+      { status: 200 }
+    )
+
+    const user = await getGlobalUser(privilegedUser._id!)
+    expect(user.builder).toMatchObject({
+      global: true,
+      creator: true,
+      apps: [config.getProdWorkspaceId()],
+    })
+  })
+
+  it("preserves app assignments when granting global builder", async () => {
+    const appBuilder = await config.globalUser({
+      builder: {
+        creator: true,
+        apps: [config.getProdWorkspaceId()],
+      },
+    })
+
+    await globalBuilderRequest.send(
+      "post",
+      "/roles/assign",
+      { userIds: [appBuilder._id], builder: true },
+      { status: 200 }
+    )
+
+    const user = await getGlobalUser(appBuilder._id!)
+    expect(user.builder).toMatchObject({
+      global: true,
+      creator: true,
+      apps: [config.getProdWorkspaceId()],
+    })
   })
 })

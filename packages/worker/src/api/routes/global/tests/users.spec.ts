@@ -1,12 +1,24 @@
-import { InviteUsersResponse, OIDCUser, User } from "@budibase/types"
+import {
+  DocumentType,
+  InviteUsersResponse,
+  OIDCUser,
+  SSOProviderType,
+  prefixed,
+  User,
+} from "@budibase/types"
+import type { Database } from "@budibase/types"
 import { randomUUID } from "crypto"
 
 import {
   accounts as _accounts,
   cache,
+  constants,
+  context,
+  db,
   events,
   middleware,
   tenancy,
+  utils,
   withEnv,
 } from "@budibase/backend-core"
 import { mocks as featureMocks } from "@budibase/backend-core/tests"
@@ -46,6 +58,191 @@ describe("/api/global/users", () => {
     await config.login(user)
     return user
   }
+
+  describe("POST /api/global/users/init", () => {
+    let defaultTenantDB: Database
+    let restoreGlobalDBName: () => void
+
+    beforeEach(() => {
+      const name = context.getGlobalDBName(structures.tenant.id())
+      defaultTenantDB = db.getDB(name)
+      const replacement = jest.replaceProperty(
+        constants.StaticDatabases.GLOBAL,
+        "name",
+        name
+      )
+      restoreGlobalDBName = () => replacement.restore()
+    })
+
+    afterEach(async () => {
+      restoreGlobalDBName()
+      if (await defaultTenantDB.exists()) {
+        await defaultTenantDB.destroy()
+      }
+    })
+
+    it("should reject an invalid internal API key without creating a tenant database", async () => {
+      await withEnv({ MULTI_TENANCY: "" }, async () => {
+        config.selfHosted()
+        try {
+          const tenantId = structures.tenant.id()
+          await config.request
+            .post("/api/global/users/init")
+            .set(constants.Header.API_KEY, "invalid-internal-api-key")
+            .send({
+              tenantId,
+              email: structures.email(),
+              password: "password123!",
+            })
+            .expect(403)
+
+          const databaseExists = await context.doInTenant(tenantId, () =>
+            context.getGlobalDB().exists()
+          )
+          expect(databaseExists).toBe(false)
+        } finally {
+          config.cloudHosted()
+        }
+      })
+    })
+
+    it.each(["password", "sso"])(
+      "should allow tenant creation with a valid internal API key for a %s user",
+      async authType => {
+        const tenantId = structures.tenant.id()
+        const email = structures.email()
+        const password = await utils.hash("password123!")
+        const isPassword = authType === "password"
+        const query = isPassword
+          ? "hashPassword=false"
+          : "requirePassword=false"
+
+        const response = await config.request
+          .post(`/api/global/users/init?${query}`)
+          .set(config.internalAPIHeaders())
+          .send({
+            tenantId,
+            email,
+            ...(isPassword ? { password } : { ssoId: "portal-sso-user" }),
+          })
+          .expect(200)
+
+        const user = await context.doInTenant(tenantId, () =>
+          context.getGlobalDB().get<User>(response.body._id)
+        )
+        expect(user).toMatchObject({
+          email,
+          tenantId,
+          admin: { global: true },
+          builder: { global: true },
+          ...(isPassword ? { password } : { ssoId: "portal-sso-user" }),
+        })
+      }
+    )
+
+    it("should allow public single-tenant bootstrap and reject subsequent initialization", async () => {
+      await withEnv({ MULTI_TENANCY: "" }, async () => {
+        config.selfHosted()
+        try {
+          await config.request
+            .post("/api/global/users/init")
+            .send({
+              tenantId: "default",
+              email: structures.email(),
+              password: "password123!",
+            })
+            .expect(200)
+          await config.request
+            .post("/api/global/users/init")
+            .send({
+              tenantId: "default",
+              email: structures.email(),
+              password: "password123!",
+            })
+            .expect(403)
+        } finally {
+          config.cloudHosted()
+        }
+      })
+    })
+
+    it("should reject an unauthenticated init request for a different tenant on a single-tenant deployment", async () => {
+      await withEnv({ MULTI_TENANCY: "" }, async () => {
+        config.selfHosted()
+        try {
+          const tenantId = structures.tenant.id()
+          await context.doInTenant("default", () =>
+            userSdk.db.createAdminUser(structures.email(), "default", {
+              password: "password123!",
+            })
+          )
+
+          const response = await config.request
+            .post("/api/global/users/init")
+            .send({
+              email: structures.email(),
+              password: "password123!",
+              tenantId,
+            })
+
+          expect(response.status).toBe(403)
+          const databaseExists = await context.doInTenant(tenantId, () =>
+            context.getGlobalDB().exists()
+          )
+          expect(databaseExists).toBe(false)
+        } finally {
+          config.cloudHosted()
+        }
+      })
+    })
+  })
+
+  describe("GET /api/global/users/invites", () => {
+    let invite: { code: string; email: string }
+
+    beforeEach(async () => {
+      const email = structures.users.newEmail()
+      const { code } = await config.api.users.sendUserInvite(
+        sendMailMock,
+        email
+      )
+      invite = { code: code!, email }
+    })
+
+    it("allows admins to list invitations", async () => {
+      const response = await config.api.users.getUserInvites()
+
+      expect(response.body).toEqual(
+        expect.arrayContaining([expect.objectContaining(invite)])
+      )
+    })
+
+    it("rejects creators", async () => {
+      const user = await config.createUser({
+        ...structures.users.user(),
+        admin: { global: false },
+        builder: { global: false, creator: true, apps: [] },
+      })
+      await config.createSession(user)
+
+      const response = await config.withUser(user, () =>
+        config.api.users.getUserInvites({ status: 403 })
+      )
+
+      expect(response.body.message).toBe("Admin user only endpoint.")
+    })
+
+    it("rejects basic users", async () => {
+      const user = await config.createUser(structures.users.user())
+      await config.createSession(user)
+
+      const response = await config.withUser(user, () =>
+        config.api.users.getUserInvites({ status: 403 })
+      )
+
+      expect(response.body.message).toBe("Admin user only endpoint.")
+    })
+  })
 
   describe("POST /api/global/users/invite", () => {
     it("should be able to generate an invitation", async () => {
@@ -146,6 +343,29 @@ describe("/api/global/users", () => {
   })
 
   describe("POST /api/global/users/invite/:code/:role", () => {
+    it("does not let a workspace builder grant creator permissions through an invite", async () => {
+      const { code } = await config.api.users.sendUserInvite(
+        sendMailMock,
+        structures.users.newEmail()
+      )
+      const appId = "app_allowed_123"
+      const builderUser = await config.createUser({
+        ...structures.users.user(),
+        builder: { global: false, apps: [appId] },
+        admin: { global: false },
+      })
+
+      await config.login(builderUser)
+      await config.withUser(builderUser, () =>
+        config.withApp(appId, () =>
+          config.api.users.addWorkspaceIdToInvite(code, "CREATOR", 403)
+        )
+      )
+
+      const invite = await cache.invite.getCode(code, config.getTenantId())
+      expect(invite.info.apps?.[appId]).toBeUndefined()
+    })
+
     it("should be able to add workspace id to invite", async () => {
       const email = structures.users.newEmail()
       const { code } = await config.api.users.sendUserInvite(
@@ -512,6 +732,21 @@ describe("/api/global/users", () => {
   })
 
   describe("POST /api/global/users/bulk", () => {
+    it("rejects a caller-supplied ID for a new user", async () => {
+      const user = structures.users.user({ _id: db.generateGlobalUserID() })
+
+      const response = await config.api.users.bulkCreateUsers([user])
+
+      expect(response.created?.successful).toHaveLength(0)
+      expect(response.created?.unsuccessful).toEqual([
+        {
+          email: user.email,
+          reason: "User ID cannot be supplied when creating a user",
+        },
+      ])
+      expect(await config.getUser(user.email)).toBeUndefined()
+    })
+
     it("should ignore users existing in the same tenant", async () => {
       const user = await config.createUser()
       jest.clearAllMocks()
@@ -575,11 +810,23 @@ describe("/api/global/users", () => {
   })
 
   describe("POST /api/global/users", () => {
+    it("rejects a caller-supplied ID for a new user", async () => {
+      const user = structures.users.user({ _id: db.generateGlobalUserID() })
+
+      const response = await config.api.users.saveUser(user, 400)
+
+      expect(response.body.message).toBe(
+        "User ID cannot be supplied when creating a user"
+      )
+      expect(await config.getUser(user.email)).toBeUndefined()
+    })
+
     it("should be able to create a basic user", async () => {
       const user = structures.users.user()
 
-      await config.api.users.saveUser(user)
+      const response = await config.api.users.saveUser(user)
 
+      expect(response.body._id).toMatch(/^us_/)
       expect(events.user.created).toHaveBeenCalledTimes(1)
       expect(events.user.updated).not.toHaveBeenCalled()
       expect(events.user.permissionBuilderAssigned).not.toHaveBeenCalled()
@@ -701,6 +948,25 @@ describe("/api/global/users", () => {
   })
 
   describe("POST /api/global/users (update)", () => {
+    it("rejects an update if the user is deleted before persistence", async () => {
+      const user = await config.createUser()
+      const save = userSdk.db.save.bind(userSdk.db)
+      const concurrentDelete = jest
+        .spyOn(userSdk.db, "save")
+        .mockImplementationOnce(async (request, options) => {
+          await context.getGlobalDB().remove(user)
+          return save(request, options)
+        })
+      try {
+        const response = await config.api.users.saveUser(user, 400)
+        expect(response.body.message).toBe(
+          "User ID cannot be supplied when creating a user"
+        )
+      } finally {
+        concurrentDelete.mockRestore()
+      }
+    })
+
     it("should be able to update a basic user", async () => {
       const user = await config.createUser()
       jest.clearAllMocks()
@@ -1003,6 +1269,38 @@ describe("/api/global/users", () => {
       expect(response.body.data[0].email).toBe(user.email)
     })
 
+    it("should page an empty email search in email order", async () => {
+      // emails sort in the reverse of creation order, so they are unlikely to
+      // match the (random) user ID order
+      const prefix = structures.uuid().slice(0, 8)
+      for (const letter of ["e", "d", "c", "b", "a"]) {
+        await config.createUser({
+          email: `${prefix}-${letter}@example.com`,
+        })
+      }
+
+      const emails: string[] = []
+      let bookmark: string | undefined
+      do {
+        const response = await config.api.users.searchUsers({
+          query: { string: { email: "" } },
+          bookmark,
+          limit: 2,
+        })
+        emails.push(...response.body.data.map((user: User) => user.email))
+        bookmark = response.body.hasNextPage
+          ? response.body.nextPage
+          : undefined
+      } while (bookmark)
+
+      const lowerEmails = emails.map(email => email.toLowerCase())
+      expect(lowerEmails).toEqual([...lowerEmails].sort())
+      expect(new Set(lowerEmails).size).toBe(lowerEmails.length)
+      expect(emails.filter(email => email.startsWith(prefix))).toEqual(
+        ["a", "b", "c", "d", "e"].map(l => `${prefix}-${l}@example.com`)
+      )
+    })
+
     it("should support fuzzy email fragments", async () => {
       const email = structures.users.newEmail()
       await config.createUser({ email })
@@ -1051,6 +1349,7 @@ describe("/api/global/users", () => {
       const workspaceId = "app_workspace_filter_group"
       const email = structures.users.newEmail()
       featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
       const group = await config.doInTenant(() =>
         proSdk.groups.save({
           ...structures.groups.UserGroup(),
@@ -1074,6 +1373,7 @@ describe("/api/global/users", () => {
 
     it("should filter users by any selected group", async () => {
       featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
       const [firstGroup, secondGroup, otherGroup] = await Promise.all(
         Array.from({ length: 3 }).map(() =>
           config.doInTenant(() =>
@@ -1100,9 +1400,49 @@ describe("/api/global/users", () => {
       expect(response.body.data).toHaveLength(2)
     })
 
+    it("does not expose SSO tokens to an app-scoped Builder searching a tenant group", async () => {
+      featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
+      const group = await config.doInTenant(() =>
+        proSdk.groups.save(structures.groups.UserGroup())
+      )
+      const target = await config.createUser({ userGroups: [group.id] })
+      await config.doInTenant(() =>
+        context.getGlobalDB().put({
+          ...target,
+          provider: "example-oidc",
+          providerType: SSOProviderType.OIDC,
+          oauth2: {
+            accessToken: "example-access-canary",
+            refreshToken: "example-refresh-canary",
+          },
+          internalToken: "example-internal-canary",
+          scimInfo: { isSync: true, accessToken: "example-scim-canary" },
+        })
+      )
+      const builder = await config.createUser({
+        builder: { global: false, apps: ["app_builder_workspace"] },
+        admin: { global: false },
+      })
+      await config.login(builder)
+
+      const response = await config.withUser(builder, () =>
+        config.api.users.searchUsers({ groupIds: [group.id] })
+      )
+
+      expect(response.body.data).toHaveLength(1)
+      expect(response.body.data[0].email).toBe(target.email)
+      expect(response.body.data[0]).not.toHaveProperty("oauth2")
+      expect(response.body.data[0]).not.toHaveProperty("provider")
+      expect(response.body.data[0]).not.toHaveProperty("providerType")
+      expect(response.body.data[0]).not.toHaveProperty("internalToken")
+      expect(response.body.data[0].scimInfo).toEqual({ isSync: true })
+    })
+
     it("should apply the selected group filter to workspace users", async () => {
       const workspaceId = "app_workspace_group_filter"
       featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
       const [selectedGroup, otherGroup] = await Promise.all([
         config.doInTenant(() =>
           proSdk.groups.save(structures.groups.UserGroup())
@@ -1155,6 +1495,7 @@ describe("/api/global/users", () => {
       const workspaceId = "app_workspace_group_role_filter"
       const email = structures.users.newEmail()
       featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
       const group = await config.doInTenant(() =>
         proSdk.groups.save({
           ...structures.groups.UserGroup(),
@@ -1177,6 +1518,7 @@ describe("/api/global/users", () => {
     it("should combine group and workspace role filters", async () => {
       const workspaceId = "app_workspace_combined_user_filter"
       featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
       const [selectedGroup, otherGroup] = await Promise.all([
         config.doInTenant(() =>
           proSdk.groups.save(structures.groups.UserGroup())
@@ -1267,18 +1609,17 @@ describe("/api/global/users", () => {
 
     it("should include all global admins in workspace search when there are more than 25", async () => {
       const workspaceId = "app_workspace_filter_global_admin_many"
-      const globalAdminUsers = await Promise.all(
-        Array.from({ length: 30 }).map((_, index) =>
-          config.createUser({
-            email: `workspace-global-admin-${index}-${structures.users.newEmail()}`,
-            admin: { global: true },
-            builder: { global: true },
-          })
-        )
+      const globalAdminIds = Array.from({ length: 30 }, () =>
+        db.generateGlobalUserID()
       )
-      const globalAdminIds = globalAdminUsers
-        .map(user => user._id)
-        .filter(Boolean) as string[]
+      const users = globalAdminIds.map(_id =>
+        structures.users.adminUser({
+          _id,
+          tenantId: config.getTenantId(),
+          password: undefined,
+        })
+      )
+      await config.doInTenant(() => context.getGlobalDB().bulkDocs(users))
 
       const response = await config.api.users.searchUsers({
         workspaceId,
@@ -1340,6 +1681,51 @@ describe("/api/global/users", () => {
       expect(
         response.body.data.find((user: User) => user._id === user3._id)
       ).toBeUndefined()
+    })
+
+    it("should skip ids that no longer exist when searching by oneOf _id", async () => {
+      const [user, user2] = await Promise.all([
+        config.createUser(),
+        config.createUser(),
+      ])
+      const response = await config.api.users.searchUsers({
+        query: {
+          oneOf: {
+            _id: [
+              user._id,
+              `${prefixed(DocumentType.USER)}does_not_exist`,
+              user2._id,
+            ],
+          },
+        },
+      })
+      expect(response.body.data.map((user: User) => user._id)).toEqual([
+        user._id,
+        user2._id,
+      ])
+    })
+
+    it("should skip ids that no longer exist for a non-builder", async () => {
+      const [user, basicUser] = await Promise.all([
+        config.createUser(),
+        config.createUser({
+          builder: { global: false },
+          admin: { global: false },
+        }),
+      ])
+      await config.login(basicUser)
+      const response = await config.withUser(basicUser, () =>
+        config.api.users.searchUsers({
+          query: {
+            oneOf: {
+              _id: [user._id, `${prefixed(DocumentType.USER)}does_not_exist`],
+            },
+          },
+        })
+      )
+      expect(response.body.data.map((user: User) => user._id)).toEqual([
+        user._id,
+      ])
     })
 
     it("should be able to search by _id with numeric prefixing", async () => {
@@ -1467,6 +1853,32 @@ describe("/api/global/users", () => {
   })
 
   describe("POST /api/global/users/:userId/permission/:role", () => {
+    it("does not let a workspace builder grant creator permissions to a user", async () => {
+      const workspaceId = "app_allowed_123"
+      const targetUser = await config.createUser()
+      const builderUser = await config.createUser({
+        ...structures.users.user(),
+        builder: { global: false, apps: [workspaceId] },
+        admin: { global: false },
+      })
+
+      await config.login(builderUser)
+      await config.withUser(builderUser, () =>
+        config.withApp(workspaceId, () =>
+          config.api.users.addUserToWorkspace(
+            targetUser._id!,
+            targetUser._rev!,
+            "CREATOR",
+            403
+          )
+        )
+      )
+
+      const user = await config.getUser(targetUser.email)
+      expect(user.roles?.[workspaceId]).toBeUndefined()
+      expect(user.builder?.creator).toBeUndefined()
+    })
+
     it("should assign CREATOR role and set builder properties", async () => {
       const user = await config.createUser()
       const workspaceId = "app_123456789"

@@ -15,6 +15,7 @@
     snippets,
     themeStore,
   } from "@/stores/builder"
+  import { plugins } from "@/stores/portal"
   import { Body, Heading, Icon, Layout, notifications } from "@budibase/bbui"
   import { ClientAppSkeleton } from "@budibase/frontend-core"
   import ErrorSVG from "@budibase/frontend-core/assets/error.svg?raw"
@@ -79,7 +80,10 @@
 
   // Refresh the preview when required
   $: json = JSON.stringify(previewData)
-  $: refreshContent(json)
+  // The API strips _rev from screens whose component trees were truncated.
+  $: isPreviewBlocked =
+    $previewStore.isUpdatingAppPackage || !$selectedScreen?._rev
+  $: refreshContent({ message: json, isBlocked: isPreviewBlocked })
 
   // Determine if the add component menu is active
   $: isAddingComponent = $isActive(`./${selectedComponentId}/new`)
@@ -101,7 +105,10 @@
   })
 
   // Update the iframe with the builder info to render the correct preview
-  const refreshContent = message => {
+  const refreshContent = ({ message, isBlocked }) => {
+    if (isBlocked) {
+      return
+    }
     iframe?.contentWindow.postMessage(message)
   }
 
@@ -130,7 +137,7 @@
       if (!loading) {
         return
       }
-      refreshContent(json)
+      refreshContent({ message: json, isBlocked: isPreviewBlocked })
     } else if (type === MessageTypes.ERROR) {
       // Catch any app errors
       loading = false
@@ -192,7 +199,7 @@
       const { id, definition } = data
       await componentStore.handleEjectBlock(id, definition)
     } else if (type === "reload-plugin") {
-      await componentStore.refreshDefinitions()
+      await plugins.refresh()
     } else if (type === "drop-new-component") {
       const { component, parent, index, props } = data
       componentTreeSearchStore.clearSearch()

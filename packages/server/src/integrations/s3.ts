@@ -7,9 +7,15 @@ import {
   ConnectionInfo,
 } from "@budibase/types"
 
-import { S3, S3ClientConfig } from "@aws-sdk/client-s3"
+import { GetObjectCommand, S3, S3ClientConfig } from "@aws-sdk/client-s3"
+import type { Delete } from "@aws-sdk/client-s3"
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import csv from "csvtojson"
 import stream from "stream"
+import { pinnedRequestHandler } from "./utils/aws"
+
+export const DEFAULT_SIGNED_URL_EXPIRY_SECONDS = 300
+export const MAX_SIGNED_URL_EXPIRY_SECONDS = 3600
 
 interface S3Config {
   region: string
@@ -125,6 +131,33 @@ const SCHEMA: Integration = {
         },
       },
     },
+    getSignedUrl: {
+      displayName: "Get temporary URL",
+      type: QueryType.FIELDS,
+      readable: true,
+      fields: {
+        bucket: {
+          type: DatasourceFieldType.STRING,
+          required: true,
+        },
+        key: {
+          type: DatasourceFieldType.STRING,
+          required: true,
+        },
+        expiresIn: {
+          type: DatasourceFieldType.NUMBER,
+          display: "Expiry (secs)",
+        },
+        responseContentDisposition: {
+          type: DatasourceFieldType.STRING,
+          display: "Disposition",
+        },
+        responseContentType: {
+          type: DatasourceFieldType.STRING,
+          display: "Content type",
+        },
+      },
+    },
     delete: {
       type: QueryType.FIELDS,
       fields: {
@@ -158,7 +191,8 @@ const SCHEMA: Integration = {
 
 class S3Integration implements IntegrationBase {
   private readonly config: S3ClientConfig
-  private client: S3
+  private readonly endpoint?: string
+  private client?: S3
 
   constructor(config: S3Config) {
     this.config = {
@@ -178,8 +212,19 @@ class S3Integration implements IntegrationBase {
     } else {
       delete this.config.endpoint
     }
+    this.endpoint = config.endpoint
+  }
 
-    this.client = new S3(this.config)
+  private async getClient(): Promise<S3> {
+    if (!this.client) {
+      this.client = new S3({
+        ...this.config,
+        ...(this.endpoint && {
+          requestHandler: await pinnedRequestHandler(this.endpoint),
+        }),
+      })
+    }
+    return this.client
   }
 
   async testConnection() {
@@ -187,7 +232,8 @@ class S3Integration implements IntegrationBase {
       connected: false,
     }
     try {
-      await this.client.listBuckets({
+      const client = await this.getClient()
+      await client.listBuckets({
         MaxBuckets: 1,
       })
       response.connected = true
@@ -223,7 +269,8 @@ class S3Integration implements IntegrationBase {
         LocationConstraint: query.location,
       }
     }
-    return await this.client.createBucket(params)
+    const client = await this.getClient()
+    return await client.createBucket(params)
   }
 
   async read(query: {
@@ -234,7 +281,8 @@ class S3Integration implements IntegrationBase {
     maxKeys: number
     prefix: string
   }) {
-    const response = await this.client.listObjects({
+    const client = await this.getClient()
+    const response = await client.listObjects({
       Bucket: query.bucket,
       Delimiter: query.delimiter,
       Marker: query.marker,
@@ -245,7 +293,8 @@ class S3Integration implements IntegrationBase {
   }
 
   async readCsv(query: { bucket: string; key: string }) {
-    const response = await this.client.getObject({
+    const client = await this.getClient()
+    const response = await client.getObject({
       Bucket: query.bucket,
       Key: query.key,
     })
@@ -278,10 +327,55 @@ class S3Integration implements IntegrationBase {
     })
   }
 
-  async delete(query: { bucket: string; delete: string }) {
-    return await this.client.deleteObjects({
+  async getSignedUrl(query: {
+    bucket: string
+    key: string
+    expiresIn?: number | string
+    responseContentDisposition?: string
+    responseContentType?: string
+  }) {
+    if (!query.bucket?.trim()) {
+      throw new Error("Bucket is required")
+    }
+    if (!query.key?.trim()) {
+      throw new Error("Key is required")
+    }
+
+    let expiresIn = DEFAULT_SIGNED_URL_EXPIRY_SECONDS
+    if (query.expiresIn !== undefined && query.expiresIn !== "") {
+      const requested = Math.floor(Number(query.expiresIn))
+      if (!Number.isFinite(requested) || requested <= 0) {
+        throw new Error("Expiry must be a positive number of seconds")
+      }
+      expiresIn = Math.min(requested, MAX_SIGNED_URL_EXPIRY_SECONDS)
+    }
+
+    const command = new GetObjectCommand({
       Bucket: query.bucket,
-      Delete: JSON.parse(query.delete),
+      Key: query.key,
+      ResponseContentDisposition: query.responseContentDisposition || undefined,
+      ResponseContentType: query.responseContentType || undefined,
+    })
+    const signingDate = new Date()
+    const client = await this.getClient()
+    const url = await getSignedUrl(client, command, {
+      expiresIn,
+      signingDate,
+    })
+    const expiresAt = new Date(
+      signingDate.getTime() + expiresIn * 1000
+    ).toISOString()
+    return [{ url, expiresAt }]
+  }
+
+  async delete(query: { bucket: string; delete: string | Delete }) {
+    const client = await this.getClient()
+    return await client.deleteObjects({
+      Bucket: query.bucket,
+      Delete:
+        typeof query.delete === "string"
+          ? JSON.parse(query.delete)
+          : query.delete,
     })
   }
 }

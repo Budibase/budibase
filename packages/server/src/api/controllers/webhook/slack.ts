@@ -7,6 +7,7 @@ import {
   type ChatConversation,
   type ChatConversationChannel,
   type Ctx,
+  type EscalationRespondResult,
   type SlackConversationScope,
   type WebhookChatCompleteResult,
 } from "@budibase/types"
@@ -20,7 +21,13 @@ import {
 import sdk from "../../../sdk"
 import type { IncomingConversationAttachment } from "../../../sdk/workspace/ai/chatConversations"
 import { escalationProcessor } from "../../../escalation/processor"
-import { handleChatMessage, NO_ASSISTANT_RESPONSE_MESSAGE } from "./chatHandler"
+import {
+  buildLinkPrompt,
+  escalationReplyText,
+  handleChatMessage,
+  NO_ASSISTANT_RESPONSE_MESSAGE,
+  unlinkedResponsePrompt,
+} from "./chatHandler"
 import { createChatLogger } from "./chatLogger"
 import { getSlackState } from "./chatState"
 import { postLinkPromptPrivately, PrivatePostTarget } from "./linkPrompt"
@@ -34,67 +41,8 @@ import {
 const SLACK_FALLBACK_ERROR_MESSAGE =
   "Sorry, something went wrong while processing your request."
 
-const formatSlackLinkLabel = (value: string) =>
-  value.replace(/[<>|]/g, " ").replace(/\s+/g, " ").trim()
-
-const preserveSlackLiteralSegments = (
-  text: string,
-  formatter: (text: string) => string
-) => {
-  const literals: string[] = []
-  const placeholderPrefix = "\u0000SLACK_LITERAL_"
-  const placeholderSuffix = "\u0000"
-  const protectedText = text.replace(
-    /```[\s\S]*?```|`[^`\n]*`|\[[^\]\n]+\]\([^\n)]+\)/g,
-    literal => {
-      const index = literals.push(literal) - 1
-      return `${placeholderPrefix}${index}${placeholderSuffix}`
-    }
-  )
-
-  return formatter(protectedText).replace(
-    new RegExp(`${placeholderPrefix}(\\d+)${placeholderSuffix}`, "g"),
-    (_placeholder, index) => literals[Number(index)] || ""
-  )
-}
-
-const markdownStrike = /~~(?=\S)([^\n]*?\S)~~/g
-const markdownItalicAsterisk = /(^|[^*])\*(?![\s*])([^*\n]*?\S)\*(?!\*)/g
-const markdownBoldAsterisk = /\*\*(?=\S)([^\n]*?\S)\*\*/g
-const markdownBoldUnderscore = /__(?=\S)([^\n]*?\S)__/g
-
-const formatSlackInlineMrkdwn = (text: string) =>
-  text
-    .replace(markdownStrike, "~$1~")
-    .replace(markdownItalicAsterisk, "$1_$2_")
-    .replace(markdownBoldAsterisk, "*$1*")
-    .replace(markdownBoldUnderscore, "*$1*")
-
-const formatSlackLineMrkdwn = (line: string) => {
-  const heading = line.match(/^#{1,6}\s+(.+?)\s*#*\s*$/)
-  if (!heading) {
-    const bullet = line.match(/^(\s*)[-*+]\s+(.+)$/)
-    if (bullet) {
-      return `${bullet[1]}• ${formatSlackInlineMrkdwn(bullet[2])}`
-    }
-    return formatSlackInlineMrkdwn(line)
-  }
-
-  const formattedHeading = formatSlackInlineMrkdwn(heading[1].trim())
-  if (!formattedHeading) {
-    return ""
-  }
-
-  if (formattedHeading.startsWith("*") && formattedHeading.endsWith("*")) {
-    return formattedHeading
-  }
-  return `*${formattedHeading}*`
-}
-
-export const formatSlackMrkdwn = (text: string) =>
-  preserveSlackLiteralSegments(text, value =>
-    value.split("\n").map(formatSlackLineMrkdwn).join("\n")
-  )
+const escapeMarkdownLinkLabel = (value: string) =>
+  value.replace(/[\\[\]]/g, "\\$&")
 
 export const formatSlackAssistantReply = async ({
   agentId,
@@ -106,8 +54,7 @@ export const formatSlackAssistantReply = async ({
   isDirectMessage?: boolean
 }) => {
   const assistantText =
-    formatSlackMrkdwn(result.assistantText || "").trim() ||
-    NO_ASSISTANT_RESPONSE_MESSAGE
+    (result.assistantText || "").trim() || NO_ASSISTANT_RESPONSE_MESSAGE
   if (result.allowKnowledgeSourceDownload === false || !isDirectMessage) {
     return assistantText
   }
@@ -125,9 +72,10 @@ export const formatSlackAssistantReply = async ({
         source.fileId
       )
       const absoluteUrl = await toAbsoluteUrl(signedUrl)
-      const label =
-        formatSlackLinkLabel(source.filename || "") || "Knowledge source"
-      sourceLinks.push(`- <${absoluteUrl}|${label}>`)
+      const label = escapeMarkdownLinkLabel(
+        source.filename?.trim() || "Knowledge source"
+      )
+      sourceLinks.push(`- [${label}](${absoluteUrl})`)
     } catch (error) {
       console.error("Failed to generate Slack RAG source link", error)
     }
@@ -185,7 +133,7 @@ export const pickSlackConversation = ({
     nowMs,
   })
 
-type SlackReplyTarget = PrivatePostTarget
+type SlackReplyTarget = PrivatePostTarget & Pick<Thread, "post">
 
 type SlackCommand =
   | typeof ChatCommands.ASK
@@ -257,7 +205,7 @@ const createSlackInputHandler = ({
     try {
       await handleChatMessage({
         reply: async text => {
-          await target.post(text)
+          await target.post({ markdown: text })
         },
         replyLinkPrompt: async prompt => {
           const delivery = await postLinkPromptPrivately({
@@ -341,6 +289,20 @@ const createSlackMessageHandler = (
       externalUserId: message.author.userId,
       isDirectMessage: isSlackDirectMessage(raw),
       teamId: raw?.team_id || raw?.team,
+    })
+  }
+}
+
+const postEscalationReply = async (event: ActionEvent, text: string) => {
+  if (!event.thread) {
+    return
+  }
+  try {
+    await event.thread.post(text)
+  } catch (error) {
+    console.warn("Escalation action: failed to post reply", {
+      actionId: event.actionId,
+      message: error instanceof Error ? error.message : String(error),
     })
   }
 }
@@ -437,11 +399,15 @@ export async function slackWebhook(
         `/${ChatCommands.NEW}`,
         async (event: SlashCommandEvent) => {
           const raw = event.raw as Record<string, string | undefined>
-          const channelId = raw.channel_id
-          if (!channelId || !event.user.userId) {
+          if (!raw.channel_id || !event.user.userId) {
             await event.channel.post("Missing Slack command metadata.")
             return
           }
+          const channelId = event.channel.id
+          const isDirectMessage = isSlackDirectMessage({
+            type: "message",
+            channel: raw.channel_id,
+          })
           await handleSlackInput({
             target: event.channel as SlackReplyTarget,
             privateTarget: event.channel as SlackReplyTarget,
@@ -449,11 +415,9 @@ export async function slackWebhook(
             command: ChatCommands.NEW,
             content: event.text,
             channelId,
+            threadId: isDirectMessage ? `${channelId}:` : undefined,
             externalUserId: event.user.userId,
-            isDirectMessage: isSlackDirectMessage({
-              type: "message",
-              channel: raw.channel_id,
-            }),
+            isDirectMessage,
             teamId: raw.team_id,
           })
         }
@@ -486,6 +450,7 @@ export async function slackWebhook(
           channel: (event.raw as any)?.channel,
         }
 
+        let result: EscalationRespondResult
         try {
           const appId = await resolveEscalationWorkspaceId(
             workspaceId,
@@ -499,24 +464,49 @@ export async function slackWebhook(
             return
           }
 
-          const result = await context.doInContext(appId, async () => {
-            // We can respond with closed or
-            return sdk.escalations.respond(
+          result = await context.doInContext(appId, async () => {
+            const raw = event.raw as
+              | { team?: { id?: string }; user?: { team_id?: string } }
+              | undefined
+            const teamId = raw?.team?.id ?? raw?.user?.team_id
+            const link = await sdk.ai.chatIdentityLinks.getChatIdentityLink({
+              provider: AgentChannelProvider.SLACK,
+              externalUserId: event.user.userId,
+              teamId,
+            })
+            const respondResult = await sdk.escalations.respond(
               escalationId,
               notificationDocId,
-              slackResponse,
+              { ...slackResponse, userId: link?.globalUserId },
               (id, response) => escalationProcessor.resolve(id, response)
             )
+            if (respondResult.status === "unlinked" && event.thread) {
+              const prompt = await buildLinkPrompt({
+                workspaceId,
+                provider: AgentChannelProvider.SLACK,
+                user: {
+                  externalUserId: event.user.userId,
+                  displayName: event.user.userName,
+                },
+                channel: { teamId },
+                linkedAlready: false,
+                prefix: unlinkedResponsePrompt(AgentChannelProvider.SLACK),
+              })
+              const delivery = await postLinkPromptPrivately({
+                target: event.thread.channel as PrivatePostTarget,
+                user: event.user,
+                text: prompt.text,
+                linkUrl: prompt.linkUrl,
+              })
+              if (!delivery.delivered) {
+                await postEscalationReply(
+                  event,
+                  "I couldn't send you a private Budibase link. Please message me directly to link your account."
+                )
+              }
+            }
+            return respondResult
           })
-
-          // TODO: Can these responses be more dynamic/informative
-          if (event.thread) {
-            const msg =
-              result.status === "closed"
-                ? "Escalation already closed."
-                : "Response recorded."
-            await event.thread.post(msg)
-          }
         } catch (error) {
           console.error("Escalation action: failed to record response", {
             escalationId,
@@ -524,10 +514,14 @@ export async function slackWebhook(
             workspaceId,
             message: error instanceof Error ? error.message : String(error),
           })
-          if (event.thread) {
-            await event.thread.post("Failed to record response.")
-          }
+          await postEscalationReply(event, "Failed to record response.")
+          return
         }
+
+        if (result.status === "unlinked") {
+          return
+        }
+        await postEscalationReply(event, escalationReplyText(result.status))
       })
 
       chat.onNewMention(handler)

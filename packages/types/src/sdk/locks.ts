@@ -19,15 +19,21 @@ export enum LockName {
   SYNC_ACCOUNT_LICENSE = "sync_account_license",
   UPDATE_TENANTS_DOC = "update_tenants_doc",
   PERSIST_WRITETHROUGH = "persist_writethrough",
-  QUOTA_USAGE_EVENT = "quota_usage_event",
+  UPDATE_QUOTA_USAGE = "update_quota_usage",
   WORKSPACE_MIGRATION = "app_migrations",
   PUBLISH_WORKSPACE = "publish_workspace",
   PROCESS_USER_INVITE = "process_user_invite",
   SQS_SYNC_DEFINITIONS = "sys_sync_definitions",
   LITELLM_KEY = "litellm_key",
   AGENT_RAG_KNOWLEDGE_BASE = "agent_rag_knowledge_base",
+  GEMINI_INGESTION_COOLDOWN = "gemini_ingestion_cooldown",
+  PROJECT_ASSIGNMENTS = "project_assignments",
+  RESOURCE_DUPLICATION = "resource_duplication",
   CUSTOM_REST_TEMPLATES = "custom_rest_templates",
+  PLATFORM_ACTION_SESSION_INDEX = "platform_action_session_index",
+  PLATFORM_ACTIONS_WORKSPACE = "platform_actions_workspace",
   CONVERSATION_ATTACHMENT = "conversation_attachment",
+  ESCALATION = "escalation",
 }
 
 export type LockOptions = {
@@ -62,6 +68,10 @@ export type LockOptions = {
     }
   | {
       type: LockType.AUTO_EXTEND
+      /**
+       * The ttl to auto-expire the lock if it cannot be extended
+       */
+      ttl?: number
       onExtend?: () => void
     }
 )

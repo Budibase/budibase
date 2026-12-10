@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:26.13.1-alpine
 
 LABEL com.centurylinklabs.watchtower.lifecycle.pre-check="scripts/watchtower-hooks/pre-check.sh"
 LABEL com.centurylinklabs.watchtower.lifecycle.pre-update="scripts/watchtower-hooks/pre-update.sh"
@@ -39,7 +39,7 @@ RUN apk add --no-cache \
     coreutils \
     tzdata
 
-RUN yarn global add pm2
+RUN npm install --global yarn@1.22.22 pm2
 
 WORKDIR /
 

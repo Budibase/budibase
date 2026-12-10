@@ -1,16 +1,65 @@
 import {
+  Datasource,
+  DatasourcePlus,
   DatasourcePlusQueryResponse,
   EnrichedQueryJson,
   QueryJson,
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { enrichQueryJson } from "../../sdk/workspace/rows/utils"
-import { getIntegration, isDatasourcePlusConstructor } from "../index"
+import {
+  getIntegration,
+  isDatasourcePlus,
+  supportsTransactions,
+} from "../index"
 
 function isEnriched(
   json: QueryJson | EnrichedQueryJson
 ): json is EnrichedQueryJson {
   return "datasource" in json
+}
+
+export type ExternalQuery = (
+  json: QueryJson | EnrichedQueryJson
+) => Promise<DatasourcePlusQueryResponse>
+
+export type TransactionQuery = DatasourcePlus["query"]
+
+export async function withExternalTransaction<T>({
+  datasource,
+  run,
+}: {
+  datasource: Datasource
+  run: (transactionQuery: ExternalQuery) => Promise<T>
+}): Promise<T> {
+  const enriched = await sdk.datasources.enrich(datasource)
+  const integration = await createQueryIntegration(enriched)
+  if (!supportsTransactions(integration)) {
+    throw new Error("Datasource does not support transactions")
+  }
+
+  return integration.transaction(query =>
+    run(async json => {
+      const enrichedJson = isEnriched(json) ? json : await enrichQueryJson(json)
+      if (
+        !enrichedJson.datasource ||
+        enrichedJson.datasource._id !== enriched._id
+      ) {
+        throw new Error("Transaction queries must use the same datasource")
+      }
+      return query(enrichedJson)
+    })
+  )
+}
+
+async function createQueryIntegration(datasource: Datasource) {
+  const createIntegration = await getIntegration(datasource.source)
+  const integration = await createIntegration(datasource.config)
+
+  if (!isDatasourcePlus(integration)) {
+    throw "Datasource does not support query."
+  }
+  return integration
 }
 
 export async function makeExternalQuery(
@@ -27,12 +76,7 @@ export async function makeExternalQuery(
     throw new Error("No datasource provided for external query")
   }
 
-  const Integration = await getIntegration(json.datasource.source)
+  const integration = await createQueryIntegration(json.datasource)
 
-  if (!isDatasourcePlusConstructor(Integration)) {
-    throw "Datasource does not support query."
-  }
-
-  const integration = new Integration(json.datasource.config)
   return integration.query(json)
 }

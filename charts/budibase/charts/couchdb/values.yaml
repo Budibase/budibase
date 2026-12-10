@@ -1,12 +1,10 @@
 # -- the initial number of nodes in the CouchDB cluster.
 clusterSize: 3
 
-# -- If allowAdminParty is enabled the cluster will start up without any database
-# administrator account; i.e., all users will be granted administrative
-# access. Otherwise, the system will look for a Secret called
+# -- CouchDB 3 requires an administrator account. Setting allowAdminParty to
+# true is rejected during chart rendering. The chart uses a Secret called
 # <ReleaseName>-couchdb containing `adminUsername`, `adminPassword` and
 # `cookieAuthSecret` keys. See the `createAdminSecret` flag.
-# ref: https://kubernetes.io/docs/concepts/configuration/secret/
 allowAdminParty: false
 
 # Set it to true to automatically enable the cluster after installation.
@@ -90,6 +88,8 @@ persistentVolumeClaimRetentionPolicy:
 image:
   repository: couchdb
   tag: 3.3.3
+  # -- Image digest, taking precedence over tag when set.
+  digest: ""
   pullPolicy: IfNotPresent
 
 ## Experimental integration with Lucene-powered fulltext search
@@ -104,6 +104,8 @@ enableSearch: false
 initImage:
   repository: busybox
   tag: latest
+  # -- Image digest, taking precedence over tag when set.
+  digest: ""
   pullPolicy: Always
 
 ## CouchDB is happy to spin up cluster nodes in parallel, but if you encounter

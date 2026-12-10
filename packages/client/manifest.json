@@ -4145,6 +4145,53 @@
     "name": "Options Picker",
     "icon": "list-plus",
     "styles": ["size"],
+    "cssVariables": [
+      {
+        "label": "Label color",
+        "variable": "--spectrum-radio-m-text-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      },
+      {
+        "label": "Background color",
+        "variable": "--spectrum-radio-m-circle-background-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      },
+      {
+        "label": "Border color",
+        "variable": "--spectrum-radio-m-circle-border-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      },
+      {
+        "label": "Selected color",
+        "variable": "--spectrum-radio-m-emphasized-circle-border-color-selected",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      },
+      {
+        "label": "Selected hover color",
+        "variable": "--spectrum-radio-m-emphasized-circle-border-color-selected-hover",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "radio"
+        }
+      }
+    ],
     "editable": true,
     "size": {
       "width": 400,
@@ -4377,6 +4424,53 @@
     "name": "Multi-select Picker",
     "icon": "list-checks",
     "styles": ["size"],
+    "cssVariables": [
+      {
+        "label": "Label color",
+        "variable": "--spectrum-checkbox-m-text-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Background color",
+        "variable": "--spectrum-checkbox-m-box-background-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Border color",
+        "variable": "--spectrum-checkbox-m-box-border-color",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Selected color",
+        "variable": "--spectrum-checkbox-m-box-border-color-selected",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      },
+      {
+        "label": "Selected hover color",
+        "variable": "--spectrum-checkbox-m-box-border-color-selected-hover",
+        "type": "color",
+        "dependsOn": {
+          "setting": "optionsType",
+          "value": "checkbox"
+        }
+      }
+    ],
     "editable": true,
     "size": {
       "width": 400,
@@ -4650,6 +4744,34 @@
   "booleanfield": {
     "name": "Checkbox",
     "icon": "check-square",
+    "styles": ["size"],
+    "cssVariables": [
+      {
+        "label": "Label color",
+        "variable": "--spectrum-checkbox-m-text-color",
+        "type": "color"
+      },
+      {
+        "label": "Background color",
+        "variable": "--spectrum-checkbox-m-box-background-color",
+        "type": "color"
+      },
+      {
+        "label": "Border color",
+        "variable": "--spectrum-checkbox-m-box-border-color",
+        "type": "color"
+      },
+      {
+        "label": "Selected color",
+        "variable": "--spectrum-checkbox-m-emphasized-box-border-color-selected",
+        "type": "color"
+      },
+      {
+        "label": "Selected hover color",
+        "variable": "--spectrum-checkbox-m-emphasized-box-border-color-selected-hover",
+        "type": "color"
+      }
+    ],
     "editable": true,
     "size": {
       "width": 400,
@@ -6024,17 +6146,19 @@
         "type": "dataSource/s3",
         "label": "S3 datasource",
         "key": "datasourceId",
-        "info": "This component can't be used with S3 datasources that use custom endpoints"
+        "supportsConditions": false
       },
       {
         "type": "text",
         "label": "Bucket",
-        "key": "bucket"
+        "key": "bucket",
+        "supportsConditions": false
       },
       {
         "type": "text",
         "label": "File name",
         "key": "key",
+        "supportsConditions": false,
         "nested": true
       },
       {
@@ -9012,6 +9136,13 @@
             "key": "columns",
             "resetOn": "table",
             "nested": true
+          },
+          {
+            "type": "text",
+            "label": "Visible columns",
+            "key": "visibleColumns",
+            "placeholder": "Use the column toggles",
+            "info": "Bind to a list of column names, such as a multi-select value, to show only those columns"
           }
         ]
       },

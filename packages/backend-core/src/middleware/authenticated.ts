@@ -169,6 +169,13 @@ export function authenticated(
               email: session.email,
             })
           }
+          if (session.embedSSOWorkspaceId) {
+            ctx.state.embedSSOWorkspaceId = session.embedSSOWorkspaceId
+            if (user && "email" in user) {
+              const { admin: _admin, builder: _builder, ...appUser } = user
+              user = appUser
+            }
+          }
           // @ts-ignore
           user.csrfToken = session.csrfToken
           loginMethod = LoginMethod.COOKIE

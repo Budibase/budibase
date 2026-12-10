@@ -474,8 +474,11 @@
                   disabled={userSelected}
                   aria-disabled={userSelected}
                   aria-selected={highlightedUserIndex === index}
-                  on:mouseenter={() => (highlightedUserIndex = index)}
-                  on:mousedown|preventDefault={() => selectSuggestedUser(user)}
+                  onmouseenter={() => (highlightedUserIndex = index)}
+                  onmousedown={event => {
+                    event.preventDefault()
+                    selectSuggestedUser(user)
+                  }}
                 >
                   <Avatar
                     size="S"

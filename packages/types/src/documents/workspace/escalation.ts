@@ -2,7 +2,12 @@ import type { ModelMessage, UIMessage } from "ai"
 import { Document } from "../document"
 import { Automation, AutomationStepResult } from "./automation"
 import { ChatConversationChannel } from "../global"
-import type { AgentRequester } from "../global/agents"
+import type {
+  AgentRequester,
+  EscalationPolicySnapshot,
+  ToolExecutionRule,
+} from "../global/agents"
+import type { PlatformActionSessionMetadata } from "../../sdk"
 
 // This does need a degree of flexibility
 // {accepted: boolean} is a given for now, but response text
@@ -76,6 +81,8 @@ export interface SuspendedOperationContext {
   channel?: ChatConversationChannel
   userId?: string
   requester?: AgentRequester
+  // Lets a resumed run recreate its session if retention deleted it meanwhile
+  sessionMetadata?: PlatformActionSessionMetadata
   pendingToolCall: PendingToolCall
 }
 
@@ -96,7 +103,8 @@ export interface EscalationContextDoc extends Document {
   requestId?: string
   // zlib-deflated + base64 JSON of the SuspendedContext
   contextCompressed?: string
-  delay: number
+  // Absent means no resume job is scheduled.
+  durationMs?: number
   resolution: "pending" | "resolved" | "expired" | "cancelled"
   // Human-facing heading + detail shown in the notification. Populated by the
   // escalation trigger
@@ -108,6 +116,9 @@ export interface EscalationContextDoc extends Document {
   isTest?: boolean
   recipients?: EscalationRecipient[]
   resolutionStrategy?: string
+  rule?: ToolExecutionRule
+  policy?: EscalationPolicySnapshot
+  approvals?: EscalationApproval[]
   // zlib-deflated + base64 JSON of the assistant UI message produced when the
   // operation resumed
   resumeResultCompressed?: string
@@ -136,8 +147,16 @@ export interface EscalationRecipient {
   config: Record<string, any>
 }
 
+export interface EscalationApproval {
+  userId: string
+  actionId: string
+  respondedAt: string
+  notificationDocId?: string
+  note?: string
+}
+
 export interface EscalationRespondResult {
-  status: "recorded" | "already_responded" | "closed"
+  status: "recorded" | "already_responded" | "closed" | "unlinked"
   // Human-facing message the caller can surface (e.g. the inline card).
   message?: string
 }

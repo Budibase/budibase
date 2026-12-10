@@ -1,5 +1,7 @@
 import { context } from "@budibase/backend-core"
 import {
+  findHBSBlocks,
+  isJSBinding,
   processJsonStringSync,
   processStringSync,
 } from "@budibase/string-templates"
@@ -10,6 +12,12 @@ import { getEnvironmentVariables } from "../../utils"
 
 export interface EnrichContextOpts {
   escapeNewlines?: boolean
+  allowJS?: boolean
+  restFields?: boolean
+}
+
+interface EnrichJsonOptions extends Required<EnrichContextOpts> {
+  preserveNullValues: boolean
 }
 
 export interface FetchOptions {
@@ -19,27 +27,78 @@ export interface FetchOptions {
 
 const DEFAULT_ENRICH_CONTEXT_OPTS: Required<EnrichContextOpts> = {
   escapeNewlines: true,
+  allowJS: false,
+  restFields: false,
 }
 
-const JSON_TEMPLATE_FIELDS = new Set(["json", "customData", "requestBody"])
+const JSON_TEMPLATE_FIELDS = new Set([
+  "json",
+  "customData",
+  "requestBody",
+  "delete",
+  "row",
+  "rows",
+])
 type EnrichableRecord = Record<string, JSONValue | undefined>
 
 const processTemplateString = (
   value: string,
   parameters: object,
-  options: Required<EnrichContextOpts>
+  options: Required<EnrichContextOpts>,
+  encodeBindings = false
 ) => {
-  return processStringSync(value, parameters, {
+  const processOptions = {
     noEscaping: true,
-    noHelpers: true,
     escapeNewlines: options.escapeNewlines,
+  }
+  const blocks = options.allowJS ? findHBSBlocks(value) : []
+  if (blocks.some(isJSBinding) || (encodeBindings && blocks.length)) {
+    if (!encodeBindings && blocks.length === 1 && blocks[0] === value) {
+      return processStringSync(value, parameters, {
+        ...processOptions,
+        safeSearchHelpers: true,
+      })
+    }
+    let result = ""
+    let offset = 0
+    for (const block of blocks) {
+      const index = value.indexOf(block, offset)
+      const resolved = processStringSync(block, parameters, {
+        ...processOptions,
+        noHelpers: !isJSBinding(block),
+        safeSearchHelpers: isJSBinding(block),
+      })
+      const text = String(resolved ?? "")
+      result +=
+        value.slice(offset, index) +
+        (encodeBindings ? encodeURIComponent(text) : text)
+      offset = index + block.length
+    }
+    return result + value.slice(offset)
+  }
+  return processStringSync(value, parameters, {
+    ...processOptions,
+    noHelpers: true,
+  })
+}
+
+const setJsonKey = (
+  target: Record<string, JSONValue>,
+  key: string,
+  value: JSONValue
+) => {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
   })
 }
 
 const enrichJsonTemplate = (
   template: string,
   parameters: object,
-  options: Required<EnrichContextOpts>
+  options: EnrichJsonOptions
 ) =>
   enrichJsonValue(
     processJsonStringSync(template, parameters, {
@@ -54,7 +113,8 @@ const enrichJsonTemplate = (
 const enrichJsonValue = (
   value: JSONValue,
   parameters: object,
-  options: Required<EnrichContextOpts>
+  options: EnrichJsonOptions,
+  allowDirectJS = false
 ): JSONValue => {
   if (Array.isArray(value)) {
     return value.map(item => enrichJsonValue(item, parameters, options))
@@ -69,14 +129,23 @@ const enrichJsonValue = (
   const enrichedQuery: Record<string, JSONValue> = {}
   for (const key of Object.keys(value)) {
     const fieldValue = value[key]
-    if (fieldValue == null) {
+    if (
+      fieldValue === undefined ||
+      (fieldValue === null && !options.preserveNullValues)
+    ) {
       continue
     }
-    const enrichedKey = processTemplateString(key, parameters, options)
-    enrichedQuery[enrichedKey] = enrichJsonValue(
-      fieldValue,
-      parameters,
-      options
+    const enrichedKey = processTemplateString(key, parameters, {
+      ...options,
+      allowJS: false,
+    })
+    setJsonKey(
+      enrichedQuery,
+      enrichedKey,
+      enrichJsonValue(fieldValue, parameters, {
+        ...options,
+        allowJS: allowDirectJS && typeof fieldValue === "string",
+      })
     )
   }
   return enrichedQuery
@@ -93,16 +162,52 @@ const enrichContextObject = async (
     if (fieldValue == null) {
       continue
     }
-    const enrichedKey = processTemplateString(key, parameters, options)
+    const enrichedKey = processTemplateString(key, parameters, {
+      ...options,
+      allowJS: false,
+    })
+    const isJsonField = JSON_TEMPLATE_FIELDS.has(enrichedKey)
+    const fieldOptions = {
+      ...options,
+      allowJS:
+        options.allowJS &&
+        (!options.restFields || key === "path" || key === "queryString"),
+    }
+    const jsonOptions: EnrichJsonOptions = {
+      ...fieldOptions,
+      preserveNullValues: isJsonField,
+    }
     if (typeof fieldValue === "string") {
-      enrichedQuery[enrichedKey] = JSON_TEMPLATE_FIELDS.has(enrichedKey)
-        ? enrichJsonTemplate(fieldValue, parameters, options)
-        : processTemplateString(fieldValue, parameters, options)
+      setJsonKey(
+        enrichedQuery,
+        enrichedKey,
+        isJsonField
+          ? enrichJsonTemplate(fieldValue, parameters, jsonOptions)
+          : processTemplateString(
+              fieldValue,
+              parameters,
+              fieldOptions,
+              options.restFields &&
+                fieldOptions.allowJS &&
+                key === "queryString"
+            )
+      )
     } else {
-      enrichedQuery[enrichedKey] = enrichJsonValue(
-        fieldValue,
-        parameters,
-        options
+      setJsonKey(
+        enrichedQuery,
+        enrichedKey,
+        enrichJsonValue(
+          fieldValue,
+          parameters,
+          {
+            ...jsonOptions,
+            allowJS: false,
+          },
+          options.restFields &&
+            options.allowJS &&
+            key === "headers" &&
+            !Array.isArray(fieldValue)
+        )
       )
     }
   }

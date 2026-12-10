@@ -1,6 +1,6 @@
-import { db as dbCore } from "@budibase/backend-core"
+import { db as dbCore, HTTPError } from "@budibase/backend-core"
 import { dataFilters, helpers } from "@budibase/shared-core"
-import { processObjectSync } from "@budibase/string-templates"
+import { findHBSBlocks } from "@budibase/string-templates"
 import {
   Aggregation,
   AutoFieldSubType,
@@ -31,7 +31,12 @@ import dayjs from "dayjs"
 import { cloneDeep } from "lodash/fp"
 import { isRelationshipColumn } from "../../../db/utils"
 import env from "../../../environment"
-import { makeExternalQuery } from "../../../integrations/base/query"
+import { isTransactional } from "../../../integrations"
+import {
+  type ExternalQuery,
+  makeExternalQuery,
+  withExternalTransaction,
+} from "../../../integrations/base/query"
 import {
   breakExternalTableId,
   breakRowIdField,
@@ -59,8 +64,42 @@ interface ManyRelationship {
   id?: string
   isUpdate?: boolean
   key: string
-  [key: string]: any
+  relatedValues: Row
+  mainField: string
+  mainPrimary: string
   relationshipType: RelationshipType
+}
+
+const rejectRelationshipIdBindings = (id: unknown) => {
+  if (typeof id === "string" && findHBSBlocks(id).length > 0) {
+    throw new HTTPError("Relationship IDs cannot contain bindings", 400)
+  }
+}
+
+const parseRelationshipId = ({
+  relationship,
+  primaryType,
+}: {
+  relationship: string | { _id: string }
+  primaryType: FieldType | undefined
+}) => {
+  const rawId =
+    typeof relationship === "string" ? relationship : relationship._id
+  if (
+    primaryType === FieldType.STRING ||
+    primaryType === FieldType.LONGFORM ||
+    primaryType === FieldType.OPTIONS
+  ) {
+    return breakRowIdField(rawId)[0]
+  }
+
+  rejectRelationshipIdBindings(rawId)
+
+  const id = breakRowIdField(relationship)[0]
+  if (id !== rawId) {
+    rejectRelationshipIdBindings(id)
+  }
+  return id
 }
 
 export interface RunConfig {
@@ -257,26 +296,40 @@ export class ExternalRequest<T extends Operation> {
     }
   }
 
-  private async removeManyToManyRelationships(rowId: string, table: Table) {
+  private async removeManyToManyRelationships({
+    rowId,
+    table,
+    transactionQuery,
+  }: {
+    rowId: string
+    table: Table
+    transactionQuery?: ExternalQuery
+  }) {
     const filters = this.prepareFilters(rowId, {}, table)
 
     // safety check, if there are no filters on deletion bad things happen
     if (Object.keys(filters).length !== 0) {
       const endpoint = getEndpoint(table._id!, Operation.DELETE)
-      await makeExternalQuery({ endpoint, filters })
+      await (transactionQuery ?? makeExternalQuery)({ endpoint, filters })
     }
   }
 
-  private async removeOneToManyRelationships(
-    rowId: string,
-    table: Table,
+  private async removeOneToManyRelationships({
+    rowId,
+    table,
+    colName,
+    transactionQuery,
+  }: {
+    rowId: string
+    table: Table
     colName: string
-  ) {
+    transactionQuery?: ExternalQuery
+  }) {
     const tableId = table._id!
     const filters = this.prepareFilters(rowId, {}, table)
     // safety check, if there are no filters on deletion bad things happen
     if (Object.keys(filters).length !== 0) {
-      await makeExternalQuery({
+      await (transactionQuery ?? makeExternalQuery)({
         endpoint: getEndpoint(tableId, Operation.UPDATE),
         body: { [colName]: null },
         filters,
@@ -339,6 +392,7 @@ export class ExternalRequest<T extends Operation> {
         const linkTable = this.tables[linkTableName]
         // @ts-ignore
         const linkTablePrimary = linkTable.primary[0]
+        const primaryType = linkTable.schema[linkTablePrimary]?.type
         // one to many
         if (isOneSide(field)) {
           let id = row[key][0]
@@ -346,8 +400,10 @@ export class ExternalRequest<T extends Operation> {
             if (typeof row[key] === "string") {
               id = decodeURIComponent(row[key]).match(/\[(.*?)\]/)?.[1]
             }
-            newRow[field.foreignKey || linkTablePrimary] =
-              breakRowIdField(id)[0]
+            newRow[field.foreignKey || linkTablePrimary] = parseRelationshipId({
+              relationship: id,
+              primaryType,
+            })
           } else {
             // Removing from both new and row, as we don't know if it has already been processed
             row[field.foreignKey || linkTablePrimary] = null
@@ -363,9 +419,11 @@ export class ExternalRequest<T extends Operation> {
               tableId: field.through || field.tableId,
               isUpdate: false,
               key: field.fieldName,
-              [otherKey]: breakRowIdField(relationship)[0],
-              // leave the ID for enrichment later
-              [thisKey]: `{{ literal ${tablePrimary} }}`,
+              relatedValues: {
+                [otherKey]: parseRelationshipId({ relationship, primaryType }),
+              },
+              mainField: thisKey,
+              mainPrimary: tablePrimary,
               relationshipType: RelationshipType.MANY_TO_MANY,
             })
           }
@@ -374,11 +432,13 @@ export class ExternalRequest<T extends Operation> {
         else {
           for (const relationship of row[key]) {
             manyRelationships.push({
-              id: breakRowIdField(relationship)[0],
+              id: parseRelationshipId({ relationship, primaryType }),
               tableId: field.tableId,
               isUpdate: true,
               key: field.fieldName,
-              [field.fieldName]: `{{ literal ${tablePrimary} }}`,
+              relatedValues: {},
+              mainField: field.fieldName,
+              mainPrimary: tablePrimary,
               relationshipType: RelationshipType.MANY_TO_ONE,
             })
           }
@@ -414,7 +474,15 @@ export class ExternalRequest<T extends Operation> {
    * This is a cached lookup, of relationship records, this is mainly for creating/deleting junction
    * information.
    */
-  private async lookupRelations(tableId: string, row: Row) {
+  private async lookupRelations({
+    tableId,
+    row,
+    transactionQuery,
+  }: {
+    tableId: string
+    row: Row
+    transactionQuery?: ExternalQuery
+  }) {
     const related: Record<
       string,
       {
@@ -464,7 +532,7 @@ export class ExternalRequest<T extends Operation> {
       if (!relatedTable) {
         throw new Error("unable to find related table")
       }
-      const response = await makeExternalQuery({
+      const response = await (transactionQuery ?? makeExternalQuery)({
         endpoint,
         filters: {
           equal: {
@@ -498,21 +566,39 @@ export class ExternalRequest<T extends Operation> {
    * isn't supposed to exist anymore and delete those. This is better than the usual method of delete them
    * all and then re-create, as theres no chance of losing data (e.g. delete succeed, but write fail).
    */
-  async handleManyRelationships(
-    mainTableId: string,
-    row: Row,
+  private async handleManyRelationships({
+    mainTableId,
+    row,
+    relationships,
+    transactionQuery,
+  }: {
+    mainTableId: string
+    row: Row
     relationships: ManyRelationship[]
-  ) {
-    const related = await this.lookupRelations(mainTableId, row)
+    transactionQuery?: ExternalQuery
+  }) {
+    const related = await this.lookupRelations({
+      tableId: mainTableId,
+      row,
+      transactionQuery,
+    })
     for (let relationship of relationships) {
-      const { key, tableId, isUpdate, id, relationshipType, ...rest } =
-        relationship
+      const {
+        key,
+        tableId,
+        isUpdate,
+        id,
+        relationshipType,
+        relatedValues,
+        mainField,
+        mainPrimary,
+      } = relationship
 
       if (!tableId) {
         throw new Error("Table ID is unknown, cannot find table")
       }
 
-      const body: { [key: string]: any } = processObjectSync(rest, row, {})
+      const body = { ...relatedValues, [mainField]: row[mainPrimary] }
       const linkTable = this.getTable(tableId)
       const relationshipPrimary = linkTable?.primary || []
       const linkPrimary = relationshipPrimary[0]
@@ -570,25 +656,20 @@ export class ExternalRequest<T extends Operation> {
         })
       )
       const operation = isUpdate ? Operation.UPDATE : Operation.CREATE
-      const promises: Promise<unknown>[] = []
       if (!existingRelationship) {
-        promises.push(
-          makeExternalQuery({
-            endpoint: getEndpoint(tableId, operation),
-            // if we're doing many relationships then we're writing, only one response
-            body,
-            filters: this.prepareFilters(id, {}, linkTable),
-          })
-        )
+        await (transactionQuery ?? makeExternalQuery)({
+          endpoint: getEndpoint(tableId, operation),
+          body,
+          filters: this.prepareFilters(id, {}, linkTable),
+        })
       } else {
         // remove the relationship from cache so it isn't adjusted again
         rows.splice(rows.indexOf(existingRelationship), 1)
       }
-      await Promise.all(promises)
     }
 
     // finally cleanup anything that needs to be removed
-    const promises: Promise<unknown>[] = []
+    const pendingRemovals: Promise<void>[] = []
     for (const [field, { isMany, rows, tableId }] of Object.entries(related)) {
       const table: Table | undefined = this.getTable(tableId)
       // if it's not the foreign key skip it, nothing to do
@@ -600,19 +681,31 @@ export class ExternalRequest<T extends Operation> {
       }
       for (const row of rows) {
         const rowId = generateIdForRow(row, table)
-        if (isMany) {
-          promises.push(this.removeManyToManyRelationships(rowId, table))
+        const removal = isMany
+          ? this.removeManyToManyRelationships({
+              rowId,
+              table,
+              transactionQuery,
+            })
+          : this.removeOneToManyRelationships({
+              rowId,
+              table,
+              colName: field,
+              transactionQuery,
+            })
+        if (transactionQuery) {
+          await removal
         } else {
-          promises.push(this.removeOneToManyRelationships(rowId, table, field))
+          pendingRemovals.push(removal)
         }
       }
     }
-    await Promise.all(promises)
+    await Promise.all(pendingRemovals)
   }
 
   async removeRelationshipsToRow(table: Table, rowId: string) {
     const row = await this.getRow(table, rowId)
-    const related = await this.lookupRelations(table._id!, row)
+    const related = await this.lookupRelations({ tableId: table._id!, row })
     const promises: Promise<unknown>[] = []
     for (const column of Object.values(table.schema)) {
       if (!isRelationshipColumn(column) || isOneToMany(column)) {
@@ -629,10 +722,14 @@ export class ExternalRequest<T extends Operation> {
       for (const row of rows) {
         const rowId = generateIdForRow(row, table)
         if (isMany) {
-          promises.push(this.removeManyToManyRelationships(rowId, table))
+          promises.push(this.removeManyToManyRelationships({ rowId, table }))
         } else {
           promises.push(
-            this.removeOneToManyRelationships(rowId, table, column.fieldName)
+            this.removeOneToManyRelationships({
+              rowId,
+              table,
+              colName: column.fieldName,
+            })
           )
         }
       }
@@ -749,40 +846,54 @@ export class ExternalRequest<T extends Operation> {
       await this.removeRelationshipsToRow(table, generateRowIdField(id))
     }
 
-    // aliasing can be disabled fully if desired
-    const aliasing = new sdk.rows.AliasTables(Object.keys(this.tables))
-    let response: DatasourcePlusQueryResponse
-    // there's a chance after input processing nothing needs updated, so pass over the call
-    // we might still need to perform other operations like updating the foreign keys on other rows
-    if (
-      this.operation === Operation.UPDATE &&
-      Object.keys(row || {}).length === 0 &&
-      unprocessedRow
-    ) {
-      response = [unprocessedRow]
-    } else {
-      response = env.SQL_ALIASING_DISABLE
-        ? await makeExternalQuery(json)
-        : await aliasing.queryWithAliasing(
-            await enrichQueryJson(json),
-            makeExternalQuery
-          )
+    const execute = async (transactionQuery?: ExternalQuery) => {
+      const query = transactionQuery ?? makeExternalQuery
+      let response: DatasourcePlusQueryResponse
+      // Relationship-only updates have no columns to update on the main row.
+      if (
+        operation === Operation.UPDATE &&
+        Object.keys(row || {}).length === 0 &&
+        unprocessedRow
+      ) {
+        response = [unprocessedRow]
+      } else {
+        const aliasing = new sdk.rows.AliasTables(Object.keys(this.tables))
+        response = env.SQL_ALIASING_DISABLE
+          ? await query(json)
+          : await aliasing.queryWithAliasing(await enrichQueryJson(json), query)
+      }
+
+      if (operation !== Operation.READ && operation !== Operation.COUNT) {
+        const responseRows = Array.isArray(response) ? response : []
+        await this.handleManyRelationships({
+          mainTableId: table._id || "",
+          row: responseRows[0],
+          relationships: processed.manyRelationships,
+          transactionQuery,
+        })
+      }
+      return response
     }
 
-    // if it's a counting operation there will be no more processing, just return the number
-    if (this.operation === Operation.COUNT) {
+    const savesRelationships =
+      isTransactional(this.datasource) &&
+      (operation === Operation.CREATE || operation === Operation.UPDATE) &&
+      Object.values(table.schema).some(
+        field =>
+          field.type === FieldType.LINK && field.fieldName && !isOneSide(field)
+      )
+    const response = savesRelationships
+      ? await withExternalTransaction({
+          datasource: this.datasource,
+          run: execute,
+        })
+      : await execute()
+
+    if (operation === Operation.COUNT) {
       return processRowCountResponse(response) as ExternalRequestReturnType<T>
     }
 
     const responseRows = Array.isArray(response) ? response : []
-    // handle many-to-many relationships now if we know the ID (could be auto increment)
-    if (operation !== Operation.READ) {
-      await this.handleManyRelationships(
-        table._id || "",
-        responseRows[0],
-        processed.manyRelationships
-      )
-    }
     const output = await sqlOutputProcessing(
       response,
       this.source,

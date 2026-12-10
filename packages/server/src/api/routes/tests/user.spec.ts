@@ -1,4 +1,4 @@
-import { roles, utils } from "@budibase/backend-core"
+import { db, roles, utils } from "@budibase/backend-core"
 import { checkPermissionsEndpoint } from "./utilities/TestFunctions"
 import * as setup from "./utilities"
 import { SSOProviderType, UserMetadata, UserSSO } from "@budibase/types"
@@ -121,6 +121,53 @@ describe("/users", () => {
         { status: 409 }
       )
     })
+
+    it("rejects a query document ID", async () => {
+      const user = await config.createUser()
+
+      await config.api.user.update(
+        { ...user, _id: `qu_${utils.newid()}` },
+        { status: 400 }
+      )
+    })
+
+    it("accepts a user metadata row ID", async () => {
+      const user = await config.createUser()
+      const metadataId = db.generateUserMetadataID(user._id!)
+
+      const result = await config.api.user.update({
+        ...user,
+        _id: metadataId,
+        _rev: undefined,
+      })
+
+      expect(result.id).toBe(metadataId)
+    })
+
+    it("does not persist fields that turn metadata into another document type", async () => {
+      const user = await config.createUser()
+      delete user._rev
+      const metadata = {
+        ...user,
+        type: "automation",
+        definition: { trigger: { stepId: "APP" } },
+        datasourceId: "datasource_plus_test",
+        queryVerb: "read",
+        fields: { sql: "SELECT 1" },
+        tableId: "ta_attacker",
+      }
+
+      const { id } = await config.api.user.update(metadata)
+
+      const workspaceDb = db.getDB(config.getDevWorkspaceId())
+      const stored = await workspaceDb.get<UserMetadata>(id)
+      expect(stored).not.toHaveProperty("type")
+      expect(stored).not.toHaveProperty("definition")
+      expect(stored).not.toHaveProperty("datasourceId")
+      expect(stored).not.toHaveProperty("queryVerb")
+      expect(stored).not.toHaveProperty("fields")
+      expect(stored.tableId).toBe("ta_users")
+    })
   })
 
   describe("destroy", () => {
@@ -128,6 +175,12 @@ describe("/users", () => {
       const user = await config.createUser()
       const res = await config.api.user.destroy(user._id!)
       expect(res.message).toBeDefined()
+    })
+
+    it("rejects deletion of a non-user document", async () => {
+      await config.createUser()
+
+      await config.api.user.destroy(`qu_${utils.newid()}`, { status: 400 })
     })
   })
 

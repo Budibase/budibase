@@ -40,6 +40,7 @@
     getActionDependentContextKeys,
   } from "../utils/buttonActions.js"
   import { gridLayout } from "@/utils/grid"
+  import { componentAttributes } from "@/utils/componentAttributes"
 
   export let instance = {}
   export let parent = null
@@ -124,6 +125,10 @@
   // Extract component instance info
   $: children = instance._children || []
   $: id = instance._id
+  $: customAttributes = {
+    classes: instance._customClasses,
+    id: instance._customId,
+  }
   $: name = isRoot ? "Screen" : instance._instanceName
   $: icon = instance._icon || definition?.icon
 
@@ -145,6 +150,9 @@
   )
   $: editable = !!definition?.editable && !hasMissingRequiredSettings
   $: hasComponentErrors = componentErrors?.length > 0
+  $: hasMissingPlugin = !!componentErrors?.find(
+    e => e.errorType === "missing-plugin"
+  )
 
   // Interactive components can be selected, dragged and highlighted inside
   // the builder preview
@@ -680,7 +688,8 @@
   })
 </script>
 
-{#if constructor && initialSettings && (visible || inSelectedPath) && !builderHidden}
+<!-- A missing plugin has no constructor or settings, but still renders its error state -->
+{#if ((constructor && initialSettings) || hasMissingPlugin) && (visible || inSelectedPath) && !builderHidden}
   <!-- The ID is used as a class because getElementsByClassName is O(1) -->
   <!-- and the performance matters for the selection indicators -->
   <div
@@ -699,6 +708,7 @@
     data-name={name}
     data-icon={icon}
     data-parent={$component.id}
+    use:componentAttributes={customAttributes}
     use:gridLayout={gridMetadata}
   >
     {#if hasComponentErrors}

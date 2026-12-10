@@ -6,7 +6,10 @@ import {
   SourceName,
   WebSearchProvider,
   ApprovalToolResultStatus,
+  ToolExecutionPrincipal,
+  type ActionAiAgentToolExecuted,
   type AgentExecutionContext,
+  type PlatformActionResourceOrigin,
 } from "@budibase/types"
 import {
   getReadableQueryToolBinding,
@@ -25,6 +28,7 @@ import {
   createDatasourceQueryTool,
   resolveToolExecutionPrincipal,
   toToolSet,
+  getToolEventContexts,
   type AiToolDefinition,
   type EscalationGateRuntime,
   type ToolAuthorizationRuntime,
@@ -101,7 +105,8 @@ export function toToolMetadata(tool: AiToolDefinition): ToolMetadata {
 }
 
 export async function getAvailableTools(
-  aiconfigId?: string
+  aiconfigId?: string,
+  { invokingAgent }: { invokingAgent?: PlatformActionResourceOrigin } = {}
 ): Promise<AiToolDefinition[]> {
   const [queries, datasources, aiConfig, tables, automations] =
     await Promise.all([
@@ -156,7 +161,8 @@ export async function getAvailableTools(
       tables,
       datasourceNamesById,
       datasourceIconTypesById,
-      automations
+      automations,
+      invokingAgent
     ),
     ...restQueryTools,
     ...datasourceQueryTools,
@@ -195,6 +201,7 @@ export async function buildPromptAndTools(
   systemPrompt: string
   tools: ToolSet
   toolDisplayNames: Record<string, string>
+  toolEventContexts: Record<string, ActionAiAgentToolExecuted>
   toolSources: Record<string, string | undefined>
 }> {
   const {
@@ -208,7 +215,9 @@ export async function buildPromptAndTools(
   }
   const hasKnowledgeBases = operation?.knowledgeBases?.some(Boolean) ?? false
 
-  const allTools = await getAvailableTools(agent.aiconfig)
+  const allTools = await getAvailableTools(agent.aiconfig, {
+    invokingAgent: { type: "agent", id: agentId, label: agent.name },
+  })
   const toolConfigs = operation?.enabledTools || []
   const enabledToolNames = new Set(toolConfigs.map(config => config.toolName))
   const configuredTools = allTools.filter(
@@ -232,9 +241,20 @@ export async function buildPromptAndTools(
           })
           visibilityByTable.set(tool.tableId, visibility)
         }
+        const config = toolConfigs.find(config => config.toolName === tool.name)
+        const runsAsAdmin =
+          resolveToolExecutionPrincipal(tool, config) ===
+          ToolExecutionPrincipal.ADMIN
         return (await visibility)
           ? tool
-          : { ...tool, tool: tool.requesterRedactedTool }
+          : {
+              ...tool,
+              authoritativeInputSchema:
+                tool.authoritativeInputSchema ?? tool.tool.inputSchema,
+              tool: runsAsAdmin
+                ? { ...tool.tool, execute: tool.requesterRedactedTool.execute }
+                : tool.requesterRedactedTool,
+            }
       })
     )
   }
@@ -285,6 +305,7 @@ export async function buildPromptAndTools(
           readableName: tool.readableName,
           displayName: getEscalationToolDisplayName(tool),
           sourceId: tool.sourceId,
+          sourceType: tool.sourceType,
           action: tool.action,
           argsKey: resolveToolArgsKey(tool),
           rules: config.executionRules,
@@ -308,7 +329,7 @@ export async function buildPromptAndTools(
   let resolvedSystemPrompt = systemPrompt
   resolvedSystemPrompt += `\n\nA configured tool may still be unavailable to the requesting user. If a tool call fails because it is unavailable in the security context, do not substitute a different tool or resource and do not claim the action succeeded. Tell the user that they do not have permission to perform the requested action.`
   if (hasKnowledgeBases) {
-    resolvedSystemPrompt += `\n\nWhen users ask about attached files (for example size, type, upload status, processing errors, or file counts), call list_knowledge_files with a filename when possible. Do not guess file metadata. If list_knowledge_files returns ambiguous results, ask a clarification question before answering. If it returns no matches, say that you couldn't find a matching file.\n\nFor any non-trivial user question, call search_knowledge before answering. Do not say the answer is unavailable, unknown, or unsupported until after you have searched knowledge. If search_knowledge returns no relevant context, say that you couldn't find supporting knowledge.\n\nIf you used search_knowledge context in your final answer, call report_used_sources immediately before your final response and pass only sourceIds that directly support the final answer. Do not include sources that were merely searched/consulted. If your conclusion is that the answer is not found in the documents, call report_used_sources with an empty sourceIds list.`
+    resolvedSystemPrompt += `\n\nWhen users ask about attached files (for example size, type, upload status, processing errors, or file counts), call list_knowledge_files with a filename when possible. Do not guess file metadata. If list_knowledge_files returns ambiguous results, ask a clarification question before answering. If it returns no matches, say that you couldn't find a matching file.\n\nFor any non-trivial user question, call search_knowledge before answering. Do not say the answer is unavailable, unknown, or unsupported until after you have searched knowledge. If search_knowledge returns an answer, use it to answer the user. Cite a file only when the tool returns a source for it. If neither an answer nor relevant context is returned, say that you couldn't find supporting knowledge.\n\nIf you used search_knowledge context in your final answer, call report_used_sources immediately before your final response and pass only sourceIds that directly support the final answer. Do not include sources that were merely searched/consulted. If no sources directly support the answer, call report_used_sources with an empty sourceIds list.`
   }
   if (options.escalationGateContext) {
     resolvedSystemPrompt += `\n\nYou have no escalation or approval-request capability of your own. Never claim to have escalated, flagged, or referred anything for human review - approvals happen automatically when you use tools that require them. If instructions ask you to escalate a topic, tell the user you cannot escalate it and continue normally.`
@@ -316,6 +337,7 @@ export async function buildPromptAndTools(
   return {
     systemPrompt: resolvedSystemPrompt,
     tools: toToolSet(enabledTools, runtimes, gates),
+    toolEventContexts: getToolEventContexts({ tools: enabledTools, runtimes }),
     toolDisplayNames: getToolDisplayNames(enabledTools),
     toolSources: Object.fromEntries(
       enabledTools.map(tool => [tool.name, tool.sourceId])

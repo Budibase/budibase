@@ -11,6 +11,7 @@
   import { getThemeClassNames } from "@budibase/shared-core"
   import Component from "./Component.svelte"
   import SDK from "@/sdk"
+  import { preserveAnchorOnRoute } from "@/utils/componentAttributes"
   import {
     featuresStore,
     createContextStore,
@@ -94,7 +95,9 @@
           console.error("No route found but screens exist")
         } else {
           permissionError = false
-          routeStore.actions.navigate(route)
+          routeStore.actions.navigate(
+            preserveAnchorOnRoute({ route, hash: window.location.hash })
+          )
         }
       } else if ($authStore) {
         // If the user is logged in but has no screens, they don't have
@@ -386,7 +389,8 @@
     flex-direction: row;
     justify-content: flex-start;
     align-items: stretch;
-    overflow: hidden;
+    overflow: clip;
+    min-height: 0;
     position: relative;
   }
 

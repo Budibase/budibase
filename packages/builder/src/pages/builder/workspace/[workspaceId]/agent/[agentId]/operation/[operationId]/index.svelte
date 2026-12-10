@@ -8,6 +8,8 @@
     ProgressCircle,
   } from "@budibase/bbui"
   import {
+    EscalationNotificationChannel,
+    ResolutionStrategy,
     ToolExecutionPrincipal,
     type AgentOperation,
     type AgentOperationApprovalPolicy,
@@ -85,11 +87,17 @@
 
   type RailTab = "tools" | "knowledge" | "approvals"
   type RemovableTool = Pick<AgentTool, "readableBinding" | "runtimeBinding">
+  type InstructionsSaveState = "idle" | "saving" | "saved" | "failed"
+
+  const INSTRUCTIONS_AUTOSAVE_DELAY_MS = 5000
 
   let togglingLive = $state(false)
   let saving = $state(false)
   let operation = $state<AgentOperation | undefined>()
   let lastSavedInstructions = $state("")
+  let instructionsSaveState = $state<InstructionsSaveState>("idle")
+  let instructionsAutosaveTimer: ReturnType<typeof setTimeout> | undefined
+  let inFlightInstructions: string | undefined
   let syncedAgentRev: string | undefined = $state()
   let toolSearch = $state("")
   let activeTab = $state<RailTab>("tools")
@@ -283,6 +291,53 @@
   const hasUnsavedInstructions = () =>
     operation && (operation.promptInstructions || "") !== lastSavedInstructions
 
+  const hasUnsentInstructions = () =>
+    operation &&
+    (operation.promptInstructions || "") !==
+      (inFlightInstructions ?? lastSavedInstructions)
+
+  let instructionsSaveStatusLabel = $derived.by(() => {
+    if (instructionsSaveState === "saving") {
+      return "Saving…"
+    }
+    if (instructionsSaveState === "failed") {
+      return "Failed to save"
+    }
+    if (hasUnsavedInstructions()) {
+      return "Unsaved changes"
+    }
+    if (instructionsSaveState === "saved") {
+      return "Saved"
+    }
+    return ""
+  })
+
+  const cancelInstructionsAutosave = () => {
+    clearTimeout(instructionsAutosaveTimer)
+    instructionsAutosaveTimer = undefined
+  }
+
+  const scheduleInstructionsAutosave = () => {
+    cancelInstructionsAutosave()
+    instructionsAutosaveTimer = setTimeout(() => {
+      instructionsAutosaveTimer = undefined
+      saveOperation()
+    }, INSTRUCTIONS_AUTOSAVE_DELAY_MS)
+  }
+
+  const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+    if (hasUnsavedInstructions() || instructionsSaveState === "saving") {
+      event.preventDefault()
+    }
+  }
+
+  $effect(() => () => {
+    cancelInstructionsAutosave()
+    if (hasUnsentInstructions()) {
+      saveOperation()
+    }
+  })
+
   $effect(() => {
     if (!agent?._id || !operationId) {
       operation = undefined
@@ -323,12 +378,17 @@
 
     const forOperationId = operation.id
     const snapshot = { ...operation }
+    const savingInstructions = hasUnsavedInstructions()
+    if (savingInstructions) {
+      instructionsSaveState = "saving"
+    }
 
     const enabledTools = normalizeConfiguredOperationTools({
       operation: snapshot,
       availableTools,
     })
     saving = true
+    inFlightInstructions = snapshot.promptInstructions || ""
     try {
       const updated = await agentsStore.updateAgentOperation(
         agentId,
@@ -352,16 +412,26 @@
           lastSavedInstructions = snapshot.promptInstructions || ""
         }
       }
-
-      await workspaceDeploymentStore.fetch()
-      return true
+      if (savingInstructions) {
+        instructionsSaveState = "saved"
+      }
     } catch (error) {
       console.error(error)
       notifications.error("Failed to save operation")
+      if (savingInstructions) {
+        instructionsSaveState = "failed"
+      }
       return false
     } finally {
       saving = false
+      inFlightInstructions = undefined
     }
+    try {
+      await workspaceDeploymentStore.fetch()
+    } catch (error) {
+      console.error(error)
+    }
+    return true
   }
 
   const operationSaveCoordinator = createSaveCoordinator(persistOperation)
@@ -380,6 +450,7 @@
       return false
     }
 
+    cancelInstructionsAutosave()
     return operationSaveCoordinator.save()
   }
 
@@ -403,6 +474,17 @@
       return
     }
     operation.promptInstructions = instructions
+    if (instructionsSaveState === "failed") {
+      instructionsSaveState = "idle"
+    }
+    if (!hasUnsavedInstructions()) {
+      cancelInstructionsAutosave()
+      if (instructionsSaveState === "saving") {
+        saveOperation()
+      }
+      return
+    }
+    scheduleInstructionsAutosave()
   }
 
   const applyGeneratedInstructions = (instructions: string) => {
@@ -609,6 +691,43 @@
     }
   }
 
+  const APPROVAL_TYPE_LABELS: Record<ResolutionStrategy, string> = {
+    [ResolutionStrategy.FIRST_RESPONSE]: "Any approver",
+    [ResolutionStrategy.UNANIMOUS]: "Unanimous",
+    [ResolutionStrategy.MAJORITY]: "Majority",
+  }
+
+  const PROVIDER_LABELS: Record<EscalationNotificationChannel, string> = {
+    [EscalationNotificationChannel.BUDIBASE]: "Budibase",
+    [EscalationNotificationChannel.SLACK]: "Slack",
+    [EscalationNotificationChannel.MSTEAMS]: "Teams",
+  }
+
+  const policyApprovalSummary = (policy: AgentOperationApprovalPolicy) => {
+    const count = policy.approvers?.length ?? 0
+    if (!count) {
+      const recipient = policy.notifications?.recipients?.[0]
+      if (!recipient) {
+        return undefined
+      }
+      const channel = recipient.config?.channelName
+        ? `#${recipient.config.channelName}`
+        : recipient.config?.channelId
+      const chat = [
+        EscalationNotificationChannel.SLACK,
+        EscalationNotificationChannel.MSTEAMS,
+      ].includes(recipient.type)
+      const target = channel ?? (chat ? "DM" : null)
+      const provider = PROVIDER_LABELS[recipient.type] ?? recipient.type
+      return ["Anyone", provider, target].filter(Boolean).join(" · ")
+    }
+    const type =
+      APPROVAL_TYPE_LABELS[
+        policy.approvalType ?? ResolutionStrategy.FIRST_RESPONSE
+      ]
+    return `${type} · ${count} ${count === 1 ? "approver" : "approvers"}`
+  }
+
   const policyUsageCount = (policyId: string) =>
     (operation?.enabledTools || []).reduce(
       (count, configured) =>
@@ -636,41 +755,27 @@
     await saveOperation()
   }
 
-  const deletePolicy = (policy: AgentOperationApprovalPolicy) => {
+  const deletePolicy = async (policy: AgentOperationApprovalPolicy) => {
     if (!operation) {
-      return
+      return false
     }
     const usage = policyUsageCount(policy.id)
     if (usage) {
       notifications.error(
         `"${policy.name}" is used by ${usage} tool ${usage === 1 ? "rule" : "rules"} and cannot be deleted`
       )
-      return
+      return false
     }
-    operation.approvalPolicies = (operation.approvalPolicies || []).filter(
+    const forOperationId = operation.id
+    const previous = operation.approvalPolicies
+    const approvalPolicies = (previous || []).filter(
       candidate => candidate.id !== policy.id
     )
-    saveOperation()
-  }
-
-  const openPolicyMenu = (
-    event: MouseEvent,
-    policy: AgentOperationApprovalPolicy
-  ) => {
-    event.preventDefault()
-    event.stopPropagation()
-    contextMenuStore.open(
-      "agent-operation-policy",
-      [
-        {
-          icon: "trash",
-          name: "Delete policy",
-          visible: true,
-          callback: () => deletePolicy(policy),
-        },
-      ],
-      { x: event.clientX, y: event.clientY }
-    )
+    const saved = await saveOperation({ approvalPolicies })
+    if (!saved && operation?.id === forOperationId) {
+      operation = { ...operation, approvalPolicies: previous }
+    }
+    return saved
   }
 
   const toolApprovalOptions = (toolName: string) => ({
@@ -971,6 +1076,8 @@
   const retryLoadTools = () => agentsStore.fetchTools()
 </script>
 
+<svelte:window onbeforeunload={handleBeforeUnload} />
+
 {#snippet toolsLoadStatus()}
   {#if toolsLoadFailed}
     <div class="loading-state">
@@ -1044,18 +1151,27 @@
               <span
                 >Use <code>{`{{`}</code> to add tools to your instructions.</span
               >
-              <div class="tools-popover-container">
-                <ToolsDropdown
-                  bind:this={editorToolsDropdown}
-                  {filteredTools}
-                  {toolSections}
-                  bind:toolSearch
-                  webSearchEnabled={webSearchConfigured}
-                  onToolClick={selectEditorTool}
-                  onClose={cancelAutocompleteToolAddition}
-                  onAddApiConnection={() => bb.settings("/connections/apis")}
-                  onConfigureWebSearch={() => webSearchConfigModal?.show()}
-                />
+              <div class="editor-footer-actions">
+                {#if instructionsSaveStatusLabel}
+                  <span
+                    class="instructions-save-status"
+                    class:failed={instructionsSaveState === "failed"}
+                    aria-live="polite">{instructionsSaveStatusLabel}</span
+                  >
+                {/if}
+                <div class="tools-popover-container">
+                  <ToolsDropdown
+                    bind:this={editorToolsDropdown}
+                    {filteredTools}
+                    {toolSections}
+                    bind:toolSearch
+                    webSearchEnabled={webSearchConfigured}
+                    onToolClick={selectEditorTool}
+                    onClose={cancelAutocompleteToolAddition}
+                    onAddApiConnection={() => bb.settings("/connections/apis")}
+                    onConfigureWebSearch={() => webSearchConfigModal?.show()}
+                  />
+                </div>
               </div>
             </div>
           {/if}
@@ -1208,17 +1324,17 @@
                       onclick={() => approvalPolicyModal?.show(policy)}
                     >
                       <span class="policy-name">{policy.name}</span>
-                      <span class="policy-usage">
-                        {policyUsageCount(policy.id)}
-                        {policyUsageCount(policy.id) === 1 ? "rule" : "rules"}
-                      </span>
-                    </button>
-                    <button
-                      class="tool-actions"
-                      aria-label={`Actions for ${policy.name}`}
-                      onclick={event => openPolicyMenu(event, policy)}
-                    >
-                      <Icon name="dots-three" size="XS" />
+                      <div class="policy-row-summary">
+                        {#if policyApprovalSummary(policy)}
+                          <span class="policy-usage">
+                            {policyApprovalSummary(policy)}
+                          </span>
+                        {/if}
+                        <span class="policy-usage policy-rules">
+                          {policyUsageCount(policy.id)}
+                          {policyUsageCount(policy.id) === 1 ? "rule" : "rules"}
+                        </span>
+                      </div>
                     </button>
                   </div>
                 {:else}
@@ -1273,6 +1389,7 @@
     {agentId}
     providers={escalationProviders}
     onSave={handlePolicySave}
+    onRemove={deletePolicy}
     onClose={handlePolicyModalClose}
   />
   <OperationApprovalRuleModal
@@ -1403,6 +1520,21 @@
     padding: 8px 12px;
     border-top: 1px solid var(--spectrum-global-color-gray-200);
     font-size: 12px;
+  }
+
+  .editor-footer-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-m);
+  }
+
+  .instructions-save-status {
+    color: var(--spectrum-global-color-gray-700);
+    white-space: nowrap;
+  }
+
+  .instructions-save-status.failed {
+    color: var(--spectrum-global-color-red-600);
   }
 
   .editor-footer code {
@@ -1585,11 +1717,11 @@
   .policy-row {
     display: flex;
     box-sizing: border-box;
-    min-height: 34px;
+    min-height: 50px;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 0 12px;
+    padding: 8px 12px;
     border-radius: 4px;
     background: var(--background-alt);
     width: 100%;
@@ -1599,9 +1731,9 @@
     display: flex;
     min-width: 0;
     flex: 1 1 auto;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
     border: 0;
     padding: 0;
     background: transparent;
@@ -1612,6 +1744,7 @@
   }
 
   .policy-name {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1619,10 +1752,22 @@
     line-height: 17px;
   }
 
+  .policy-row-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-s);
+    width: 100%;
+  }
+
   .policy-usage {
     flex: 0 0 auto;
     color: var(--spectrum-global-color-gray-700);
     font-size: 11px;
+    line-height: 15px;
+  }
+
+  .policy-rules {
+    margin-left: auto;
   }
 
   @media (max-width: 900px) {

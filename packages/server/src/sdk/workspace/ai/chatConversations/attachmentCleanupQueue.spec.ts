@@ -88,6 +88,7 @@ describe("conversation attachment cleanup", () => {
           attachmentIds: ["attachment_1"],
           status: ConversationAttachmentTurnStatus.QUEUED,
           requester: { userId: "user_1", linked: true },
+          triggeredBy: { type: "user", id: "user_1" },
           createdAt: now,
           updatedAt: now,
         },
@@ -114,7 +115,7 @@ describe("conversation attachment cleanup", () => {
       appId: "workspace_1",
       tenantId: "tenant_1",
       conversationId: "chat_1",
-      delay: 1000,
+      durationMs: 1000,
       resolution,
       resumeResultCompressed,
     }
