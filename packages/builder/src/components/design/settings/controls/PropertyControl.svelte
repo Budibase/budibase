@@ -1,4 +1,4 @@
-<script lang="ts">
+<script>
   import { Label } from "@budibase/bbui"
   import {
     readableToRuntimeBinding,
