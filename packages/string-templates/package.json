@@ -16,11 +16,11 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsc --emitDeclarationOnly && rollup -c",
+    "build": "yarn run -T tsc --emitDeclarationOnly && rollup -c",
     "dev": "rollup -cw",
-    "check:types": "tsc -p tsconfig.json --noEmit --incremental --paths null",
-    "test": "jest",
-    "manifest": "ts-node ./scripts/gen-collection-info.ts"
+    "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null",
+    "test": "yarn run -T jest",
+    "manifest": "node ./scripts/gen-collection-info.ts"
   },
   "dependencies": {
     "@budibase/handlebars-helpers": "^0.13.2",
@@ -33,12 +33,12 @@
     "@rollup/plugin-inject": "^5.0.5",
     "@rollup/plugin-json": "^4.1.0",
     "@rollup/plugin-node-resolve": "^15.2.3",
+    "@rollup/plugin-terser": "^1.0.0",
     "@rollup/plugin-typescript": "12.3.1",
     "@types/doctrine": "^0.0.9",
     "doctrine": "^3.0.0",
     "marked": "^4.0.10",
     "rollup": "4.59.0",
-    "rollup-plugin-polyfill-node": "^0.13.0",
-    "@rollup/plugin-terser": "^1.0.0"
+    "rollup-plugin-polyfill-node": "^0.13.0"
   }
 }

@@ -9,45 +9,42 @@ if (!version) {
   process.exit(1)
 }
 
-// Get the list of workspaces with mismatched dependencies
-const output = execSync("yarn --silent workspaces info --json", {
+const output = execSync("yarn workspaces list --verbose --json", {
   encoding: "utf-8",
 })
-const data = JSON.parse(output)
+const workspaces = output
+  .trim()
+  .split("\n")
+  .map(line => JSON.parse(line))
 
-const workspaces = Object.keys(data).filter(key => {
-  return data[key].mismatchedWorkspaceDependencies?.length
-})
+workspaces
+  .filter(workspace => workspace.mismatchedWorkspaceDependencies.length)
+  .forEach(({ location, mismatchedWorkspaceDependencies }) => {
+    const packageJsonPath = path.join(location, "package.json")
+    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"))
+    let hasChanges = false
 
-// Loop through each workspace and update the dependencies
-workspaces.forEach(workspace => {
-  const dependencies = data[workspace].mismatchedWorkspaceDependencies
+    mismatchedWorkspaceDependencies.forEach(descriptor => {
+      const dependency = descriptor.slice(0, descriptor.indexOf("@", 1))
+      if (packageJson.dependencies?.[dependency]) {
+        packageJson.dependencies[dependency] = version
+        hasChanges = true
+      }
+      if (packageJson.devDependencies?.[dependency]) {
+        packageJson.devDependencies[dependency] = version
+        hasChanges = true
+      }
+      if (packageJson.peerDependencies?.[dependency]) {
+        packageJson.peerDependencies[dependency] = version
+        hasChanges = true
+      }
+    })
 
-  // Loop through each dependency and update its version in package.json
-  const packageJsonPath = path.join(data[workspace].location, "package.json")
-  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"))
-  let hasChanges = false
-
-  dependencies.forEach(dependency => {
-    if (packageJson.dependencies?.[dependency]) {
-      packageJson.dependencies[dependency] = version
-      hasChanges = true
-    }
-    if (packageJson.devDependencies?.[dependency]) {
-      packageJson.devDependencies[dependency] = version
-      hasChanges = true
-    }
-    if (packageJson.peerDependencies?.[dependency]) {
-      packageJson.peerDependencies[dependency] = version
-      hasChanges = true
+    // Write changes to package.json if there are any
+    if (hasChanges) {
+      fs.writeFileSync(
+        packageJsonPath,
+        JSON.stringify(packageJson, null, 2) + "\n"
+      )
     }
   })
-
-  // Write changes to package.json if there are any
-  if (hasChanges) {
-    fs.writeFileSync(
-      packageJsonPath,
-      JSON.stringify(packageJson, null, 2) + "\n"
-    )
-  }
-})

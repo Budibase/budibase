@@ -85,27 +85,31 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - uses: ./.github/actions/setup-yarn
+
       - name: Restore hoisted node_modules cache
         id: hoisted-modules-cache-restore
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
 
       - name: Install dependencies
         if: steps.hoisted-modules-cache-restore.outputs.cache-hit != 'true'
-        run: yarn --frozen-lockfile
+        run: yarn install --immutable
 
       - name: Save hoisted node_modules cache
         if: steps.hoisted-modules-cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
 
   lint:
     runs-on: ubuntu-24.04
@@ -121,13 +125,16 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
       - name: Restore hoisted node_modules cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
       - run: yarn lint
 
@@ -146,7 +153,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Verify LiteLLM versions are synchronized
-        run: yarn check:litellm-version
+        run: node scripts/syncLiteLLMVersion.js --check
 
   build:
     runs-on: ubuntu-24.04
@@ -171,13 +178,16 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
       - name: Restore hoisted node_modules cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       # Run build all the projects
@@ -207,13 +217,16 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - uses: ./.github/actions/setup-yarn
+
       - name: Restore hoisted node_modules cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Check missing deps
@@ -257,6 +270,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
       - name: Pull testcontainers images
         run: |
           ./scripts/pull-images.sh \
@@ -269,19 +284,20 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Test
         run: |
           if ${{ env.ONLY_AFFECTED_TASKS }}; then
-            yarn test -- --ignore=@budibase/worker --ignore=@budibase/server --ignore=@budibase/builder --ignore=@budibase/client --ignore=@budibase/frontend-core --ignore=@budibase/bbui --no-prefix --since=${{ env.NX_BASE_BRANCH }} -- --reporters=default --reporters=github-actions
-            yarn test -- --scope=@budibase/builder --scope=@budibase/client --scope=@budibase/frontend-core --since=${{ env.NX_BASE_BRANCH }}
+            yarn test --ignore=@budibase/worker --ignore=@budibase/server --ignore=@budibase/builder --ignore=@budibase/client --ignore=@budibase/frontend-core --ignore=@budibase/bbui --no-prefix --since=${{ env.NX_BASE_BRANCH }} -- --reporters=default --reporters=github-actions
+            yarn test --scope=@budibase/builder --scope=@budibase/client --scope=@budibase/frontend-core --since=${{ env.NX_BASE_BRANCH }}
           else
-            yarn test -- --ignore=@budibase/worker --ignore=@budibase/server --ignore=@budibase/builder --ignore=@budibase/client --ignore=@budibase/frontend-core --ignore=@budibase/bbui --no-prefix -- --reporters=default --reporters=github-actions
-            yarn test -- --scope=@budibase/builder --scope=@budibase/client --scope=@budibase/frontend-core --no-prefix
+            yarn test --ignore=@budibase/worker --ignore=@budibase/server --ignore=@budibase/builder --ignore=@budibase/client --ignore=@budibase/frontend-core --ignore=@budibase/bbui --no-prefix -- --reporters=default --reporters=github-actions
+            yarn test --scope=@budibase/builder --scope=@budibase/client --scope=@budibase/frontend-core --no-prefix
           fi
 
   compute-affected-jobs:
@@ -310,13 +326,16 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
       - name: Restore hoisted node_modules cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Check affected tests
@@ -331,22 +350,22 @@ jobs:
           RUN_SERVER_TESTS="true"
 
           if ${{ env.ONLY_AFFECTED_TASKS }}; then
-            AFFECTED_BUILD=$(yarn --silent nx show projects --affected -t build --base=${{ env.NX_BASE_BRANCH }})
+            AFFECTED_BUILD=$(yarn nx show projects --json=false --affected -t build --base=${{ env.NX_BASE_BRANCH }})
             if [ -z "$AFFECTED_BUILD" ]; then
               RUN_BUILD="false"
             fi
 
-            AFFECTED_LIBRARY_TESTS=$(yarn --silent nx show projects --affected -t test --base=${{ env.NX_BASE_BRANCH }} --exclude='@budibase/server,@budibase/worker')
+            AFFECTED_LIBRARY_TESTS=$(yarn nx show projects --json=false --affected -t test --base=${{ env.NX_BASE_BRANCH }} --exclude='@budibase/server,@budibase/worker')
             if [ -z "$AFFECTED_LIBRARY_TESTS" ]; then
               RUN_TEST_LIBRARIES="false"
             fi
 
-            AFFECTED_WORKER=$(yarn --silent nx show projects --affected -t test --base=${{ env.NX_BASE_BRANCH }} -p @budibase/worker)
+            AFFECTED_WORKER=$(yarn nx show projects --json=false --affected -t test --base=${{ env.NX_BASE_BRANCH }} -p @budibase/worker)
             if [ -z "$AFFECTED_WORKER" ]; then
               RUN_WORKER_TESTS="false"
             fi
 
-            AFFECTED_SERVER=$(yarn --silent nx show projects --affected -t test --base=${{ env.NX_BASE_BRANCH }} -p @budibase/server)
+            AFFECTED_SERVER=$(yarn nx show projects --json=false --affected -t test --base=${{ env.NX_BASE_BRANCH }} -p @budibase/server)
             if [ -z "$AFFECTED_SERVER" ]; then
               RUN_SERVER_TESTS="false"
             fi
@@ -383,14 +402,19 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
+        if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
+
       - name: Restore hoisted node_modules cache
         if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
       - name: Test worker
         if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
@@ -481,14 +505,18 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - uses: ./.github/actions/setup-yarn
+        if: needs.compute-affected-jobs.outputs.run_server_tests == 'true'
+
       - name: Restore hoisted node_modules cache
         if: needs.compute-affected-jobs.outputs.run_server_tests == 'true'
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Load dotenv
@@ -588,23 +616,18 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
       - name: Restore hoisted node_modules cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
-      - run: yarn install
-      - name: Check for yarn.lock changes
-        run: |
-          if [[ $(git status --porcelain) == *"yarn.lock"* ]]; then
-            echo "yarn.lock file needs to be modified. Please update it locally and commit the changes."
-            exit 1
-          else
-            echo "yarn.lock file is unchanged."
-          fi
+      - run: yarn install --immutable
 
   check-openapi-specs:
     runs-on: ubuntu-24.04
@@ -620,13 +643,16 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
       - name: Restore hoisted node_modules cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Generate OpenAPI specs
@@ -679,13 +705,16 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-yarn
       - name: Restore hoisted node_modules cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
       - name: Build client library

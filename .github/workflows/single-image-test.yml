@@ -65,6 +65,8 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - uses: ./.github/actions/setup-yarn
+
       - name: Free disk space for the single image build
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
@@ -75,13 +77,14 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
 
       - name: Install dependencies
         if: steps.hoisted-modules-cache-restore.outputs.cache-hit != 'true'
-        run: yarn --frozen-lockfile
+        run: yarn install --immutable
 
       - name: Build and test the single image
         run: yarn test:docker:single
