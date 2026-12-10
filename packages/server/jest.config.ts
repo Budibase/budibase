@@ -3,6 +3,8 @@ import { join } from "path"
 
 const baseConfig: Config = {
   testEnvironment: "./src/tests/jestEnvironment.js",
+  // Under load a worker can take longer than Jest's 500ms default to exit.
+  workerGracefulExitTimeout: 2_000,
   setupFiles: ["./src/tests/jestEnv.ts"],
   moduleFileExtensions: [
     "js",
