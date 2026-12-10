@@ -10,20 +10,18 @@ import {
   ResolutionStrategy,
   SEPARATOR,
 } from "@budibase/types"
-import TestConfiguration from "../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../tests/utilities/WorkspaceFixture"
 import { resolveRecipientLabel, respond } from "./escalations"
 import { resolutionStrategyBinding } from "../../escalation/resolutionStrategies"
 
 describe("resolveRecipientLabel", () => {
-  const config = new TestConfiguration()
+  const config = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await config.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(config.destroy)
 
   const channelRecipient = (
     config: Record<string, any>
@@ -50,8 +48,8 @@ describe("resolveRecipientLabel", () => {
   })
 
   it("resolves a recipient's full name from their Budibase profile", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
-      const user = await config.createUser({
+    await config.doInProd(async () => {
+      const user = await config.seedUser({
         firstName: "Manolo",
         lastName: "Garcia",
       })
@@ -64,8 +62,8 @@ describe("resolveRecipientLabel", () => {
   })
 
   it("falls back to the recipient's email when no name is set", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
-      const user = await config.createUser({ firstName: "", lastName: "" })
+    await config.doInProd(async () => {
+      const user = await config.seedUser({ firstName: "", lastName: "" })
       const recipient = channelRecipient({ globalUserId: user._id })
 
       await expect(resolveRecipientLabel(recipient)).resolves.toEqual(
@@ -75,7 +73,7 @@ describe("resolveRecipientLabel", () => {
   })
 
   it("falls back to the raw globalUserId when the user can't be resolved", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const recipient = channelRecipient({ globalUserId: "us_nonexistent" })
 
       await expect(resolveRecipientLabel(recipient)).resolves.toEqual(
@@ -91,8 +89,8 @@ describe("resolveRecipientLabel", () => {
   })
 
   it("prefers the channel name over a globalUserId on the same recipient", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
-      const user = await config.createUser({
+    await config.doInProd(async () => {
+      const user = await config.seedUser({
         firstName: "Manolo",
         lastName: "Garcia",
       })
@@ -109,15 +107,13 @@ describe("resolveRecipientLabel", () => {
 })
 
 describe("respond", () => {
-  const config = new TestConfiguration()
+  const config = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await config.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(config.destroy)
 
   const seedPendingEscalation = async (escalationId: string) => {
     const db = context.getWorkspaceDB()
@@ -145,7 +141,7 @@ describe("respond", () => {
   }
 
   it("does not resolve when the action id is an inherited object property", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const escalationId = "esc-proto"
       const notificationDocId = await seedPendingEscalation(escalationId)
       const resolve = jest.fn()
@@ -163,7 +159,7 @@ describe("respond", () => {
   })
 
   it("resolves as approved for the canonical approve action", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const escalationId = "esc-approve"
       const notificationDocId = await seedPendingEscalation(escalationId)
       const resolve = jest.fn()
@@ -183,7 +179,7 @@ describe("respond", () => {
   })
 
   it("rejects a notification that belongs to a different escalation", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const db = context.getWorkspaceDB()
       const escalationId = "esc-target"
       await db.put({
@@ -219,15 +215,13 @@ describe("respond", () => {
 })
 
 describe("respond with approvers", () => {
-  const config = new TestConfiguration()
+  const config = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await config.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(config.destroy)
 
   const A = EscalationAction.APPROVE
   const R = EscalationAction.REJECT
@@ -344,7 +338,7 @@ describe("respond with approvers", () => {
   }
 
   it("any: the first approver resolves and later presses are closed", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-any",
         approvers: users.slice(0, 2),
@@ -364,7 +358,7 @@ describe("respond with approvers", () => {
   })
 
   it("unanimous: waits for every approver", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-unanimous",
         approvers: users.slice(0, 2),
@@ -385,7 +379,7 @@ describe("respond with approvers", () => {
   })
 
   it("unanimous: a single reject resolves immediately", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-unanimous-reject",
         approvers: users.slice(0, 3),
@@ -407,7 +401,7 @@ describe("respond with approvers", () => {
   })
 
   it("unanimous: a reject on the last vote resolves as rejected", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses } = await runPresses({
         escalationId: "esc-unanimous-last",
         approvers: users.slice(0, 3),
@@ -428,7 +422,7 @@ describe("respond with approvers", () => {
   })
 
   it("dedupes repeat presses and keeps the first answer", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-repeat",
         approvers: users.slice(0, 2),
@@ -463,7 +457,7 @@ describe("respond with approvers", () => {
     ["5 late", 5, [A, R, A, R, A], true, 5],
     ["4 even split", 4, [A, R, A, R], false, 4],
   ])("majority %s", async (label, total, actions, accepted, resolvingPress) => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const escalationId = `esc-majority-${label.replace(/\s/g, "-")}`
       const { resolve, statuses } = await runPresses({
         escalationId,
@@ -485,7 +479,7 @@ describe("respond with approvers", () => {
   })
 
   it("ignores a linked user who is not an approver", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-bystander",
         approvers: users.slice(0, 2),
@@ -503,7 +497,7 @@ describe("respond with approvers", () => {
   })
 
   it("ignores a press with no resolved user", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-unlinked",
         approvers: users.slice(0, 2),
@@ -517,7 +511,7 @@ describe("respond with approvers", () => {
   })
 
   it("ignores an unknown action id from an approver", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-bad-action",
         approvers: users.slice(0, 2),
@@ -534,7 +528,7 @@ describe("respond with approvers", () => {
   })
 
   it("counts an approver who links after pressing", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const escalationId = "esc-link-later"
       const notificationDocId = await seed({
         escalationId,
@@ -572,7 +566,7 @@ describe("respond with approvers", () => {
   })
 
   it("returns closed for a press after resolution", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-closed",
         approvers: users.slice(0, 2),
@@ -592,7 +586,7 @@ describe("respond with approvers", () => {
   })
 
   it("falls back to first response when the policy has no approvers", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const { resolve, statuses, approvals } = await runPresses({
         escalationId: "esc-zero",
         approvers: [],
@@ -608,7 +602,7 @@ describe("respond with approvers", () => {
   })
 
   it("concurrent unanimous presses all land", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const escalationId = "esc-concurrent-unanimous"
       const notificationDocId = await seed({
         escalationId,
@@ -628,7 +622,7 @@ describe("respond with approvers", () => {
   })
 
   it("concurrent majority presses stop at the quorum", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const escalationId = "esc-concurrent-majority"
       const notificationDocId = await seed({
         escalationId,

@@ -1,7 +1,7 @@
 import { context } from "@budibase/backend-core"
 import { AGENT_REQUEST_TYPE } from "@budibase/types"
 import type { AgentRequest } from "@budibase/types"
-import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../../tests/utilities/WorkspaceFixture"
 import { STATUS_RANK } from "./requestsStore"
 import { buildRequestStatusPrompt } from "./status"
 import { queryRequestsByAgentAndUser } from "./views"
@@ -27,18 +27,16 @@ const toRequest = (request: SeedRequest): AgentRequest => ({
 })
 
 describe("request status lookup", () => {
-  const config = new TestConfiguration()
+  const config = new WorkspaceFixture()
 
   beforeAll(async () => {
-    await config.init("request-status-lookup")
+    await config.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterAll(config.destroy)
 
   it("bounds oversized facts and refuses to infer a status from incomplete history", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const request = toRequest({
         _id: "req_large_history",
         agentId: "large_history_agent",
@@ -71,7 +69,7 @@ describe("request status lookup", () => {
   })
 
   it("pages only the user's requests and includes requests beyond the first page when they fit", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const requests = Array.from({ length: 27 }, (_, index) =>
         toRequest({
           _id: `req_paged_${String(index).padStart(2, "0")}`,
@@ -118,7 +116,7 @@ describe("request status lookup", () => {
   })
 
   it("reads saved statuses across conversations and preserves completed and failed requests without changing them", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await config.doInProd(async () => {
       const db = context.getRequestsDB()
       const requests: SeedRequest[] = [
         {

@@ -1,7 +1,7 @@
 import { context, db as dbCore } from "@budibase/backend-core"
 import { DocumentType, SEPARATOR, SortOrder } from "@budibase/types"
 import type { AgentRequest } from "@budibase/types"
-import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../../tests/utilities/WorkspaceFixture"
 import migration from "../../../../workspaceMigrations/migrations/20261015162044_move_agent_requests_to_tenant_db"
 import {
   createDesignDoc,
@@ -11,19 +11,13 @@ import {
 } from "./requestsStore"
 
 describe("requestsStore", () => {
-  const config = new TestConfiguration()
-
-  beforeAll(async () => {
-    await config.init()
-  })
+  const config = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await config.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(config.destroy)
 
   const seedLegacyRequest = async (id: string) => {
     const now = new Date().toISOString()
@@ -48,7 +42,7 @@ describe("requestsStore", () => {
 
   describe("createDesignDoc", () => {
     it("treats a conflict from a concurrent first write as success", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedLegacyRequest("first")
         await migration()
         const put = jest
@@ -73,7 +67,7 @@ describe("requestsStore", () => {
 
   describe("getRequest", () => {
     it("returns a request stored in the tenant DB", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedLegacyRequest("stored")
         await migration()
 
@@ -84,7 +78,7 @@ describe("requestsStore", () => {
     })
 
     it("copies a legacy request from the workspace DB when asked for by its old id", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedLegacyRequest("pending")
 
         const request = await getRequest("agentrequest_pending")
@@ -106,7 +100,7 @@ describe("requestsStore", () => {
     })
 
     it("lets the migration skip a request the fallback already copied", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedLegacyRequest("early")
         const copied = await getRequest("agentrequest_early")
 
@@ -120,13 +114,13 @@ describe("requestsStore", () => {
     })
 
     it("returns undefined for an old id with no legacy doc behind it", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         expect(await getRequest("agentrequest_missing")).toBeUndefined()
       })
     })
 
     it("returns undefined for a new id that does not exist", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         expect(await getRequest("req_missing")).toBeUndefined()
       })
     })

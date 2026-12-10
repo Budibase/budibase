@@ -3,7 +3,7 @@ import { structures } from "@budibase/backend-core/tests"
 import { sdk as proSdk } from "@budibase/pro"
 import tk from "timekeeper"
 
-import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../tests/utilities/WorkspaceFixture"
 import {
   getGlobalUser,
   getRawGlobalUser,
@@ -12,21 +12,22 @@ import {
 import { fetchMetadata, rawUserMetadata, syncGlobalUsers } from "../utils"
 
 describe("syncGlobalUsers", () => {
-  const config = new TestConfiguration()
-
-  beforeAll(async () => {
-    await config.init()
-  })
+  const config = new WorkspaceFixture()
+  let builderId: string
 
   beforeEach(async () => {
-    await config.newTenant()
+    await config.create()
     tk.reset()
+    builderId = (await config.seedUser())._id
   })
 
-  afterAll(config.end)
+  afterEach(async () => {
+    tk.reset()
+    await config.destroy()
+  })
 
   it("rejects a non-user global document through metadata lookup", async () => {
-    await config.doInContext(config.prodWorkspaceId, async () => {
+    await config.doInProd(async () => {
       await context.getGlobalDB().put({
         _id: "config_vuln_367_test",
         password: "private-test-password",
@@ -54,26 +55,26 @@ describe("syncGlobalUsers", () => {
   })
 
   it("the default user is synced", async () => {
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       await syncGlobalUsers()
 
       const metadata = await rawUserMetadata()
       expect(metadata).toHaveLength(1)
       expect(metadata).toEqual([
         expect.objectContaining({
-          _id: db.generateUserMetadataID(config.getUser()._id!),
+          _id: db.generateUserMetadataID(builderId),
         }),
       ])
     })
   })
 
   it("admin and builders users are synced", async () => {
-    const user1 = await config.createUser({ admin: { global: true } })
-    const user2 = await config.createUser({
+    const user1 = await config.seedUser({ admin: { global: true } })
+    const user2 = await config.seedUser({
       admin: { global: false },
       builder: { global: true },
     })
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       let metadata = await rawUserMetadata()
       expect(metadata).not.toContainEqual(
         expect.objectContaining({
@@ -104,18 +105,18 @@ describe("syncGlobalUsers", () => {
   it("workspace users are synced", async () => {
     const initalDate = new Date()
     tk.freeze(initalDate)
-    const user1 = await config.createUser({
+    const user1 = await config.seedUser({
       admin: { global: false },
       builder: { global: false },
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
     })
-    const user2 = await config.createUser({
+    const user2 = await config.seedUser({
       admin: { global: false },
       builder: { global: false },
     })
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       let metadata = await rawUserMetadata()
       expect(metadata).not.toContainEqual(
         expect.objectContaining({
@@ -157,7 +158,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("does not compute fullName when first and last names are empty", async () => {
-    const user = await config.createUser({
+    const user = await config.seedUser({
       firstName: "",
       lastName: "",
       admin: { global: false },
@@ -167,7 +168,7 @@ describe("syncGlobalUsers", () => {
       },
     })
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       await syncGlobalUsers()
 
       const metadata = await fetchMetadata()
@@ -181,7 +182,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("uses single-name computed fullName fallback when only one name part exists", async () => {
-    const user = await config.createUser({
+    const user = await config.seedUser({
       firstName: "Only",
       lastName: "",
       admin: { global: false },
@@ -191,7 +192,7 @@ describe("syncGlobalUsers", () => {
       },
     })
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       await syncGlobalUsers()
 
       const metadata = await fetchMetadata()
@@ -205,7 +206,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("uses single-name computed fullName fallback when only last name exists", async () => {
-    const user = await config.createUser({
+    const user = await config.seedUser({
       firstName: "",
       lastName: "SurnameOnly",
       admin: { global: false },
@@ -215,7 +216,7 @@ describe("syncGlobalUsers", () => {
       },
     })
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       await syncGlobalUsers()
 
       const metadata = await fetchMetadata()
@@ -229,7 +230,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("strips SSO tokens from fetched user metadata", async () => {
-    const user = await config.createUser(
+    const user = await config.seedUser(
       structures.users.ssoUser({
         user: {
           _id: "us_sso_tokens_fetch",
@@ -242,7 +243,7 @@ describe("syncGlobalUsers", () => {
       })
     )
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       await syncGlobalUsers()
 
       const metadata = await fetchMetadata()
@@ -271,7 +272,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("strips SSO tokens from single global user metadata", async () => {
-    const user = await config.createUser(
+    const user = await config.seedUser(
       structures.users.ssoUser({
         user: {
           _id: "us_sso_tokens_single",
@@ -284,7 +285,7 @@ describe("syncGlobalUsers", () => {
       })
     )
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       const found = await getGlobalUser(db.generateUserMetadataID(user._id!))
 
       expect(found).toEqual(
@@ -309,21 +310,21 @@ describe("syncGlobalUsers", () => {
 
   it("workspace users audit data is updated", async () => {
     tk.freeze(new Date())
-    const user1 = await config.createUser({
+    const user1 = await config.seedUser({
       admin: { global: false },
       builder: { global: false },
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
     })
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       tk.freeze(new Date(Date.now() + 1000))
       const updatedTime = new Date()
 
       await syncGlobalUsers()
 
       tk.freeze(new Date(Date.now() + 1000))
-      await config.createUser({
+      await config.seedUser({
         ...user1,
         firstName: "updatedName",
       })
@@ -343,7 +344,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("computes fullName in fetchMetadata when missing from persisted metadata", async () => {
-    const user = await config.createUser({
+    const user = await config.seedUser({
       firstName: "Jane",
       lastName: "Doe",
       admin: { global: false },
@@ -353,7 +354,7 @@ describe("syncGlobalUsers", () => {
       },
     })
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       const workspaceDb = context.getWorkspaceDB()
       const userMetadataId = db.generateUserMetadataID(user._id!)
       await workspaceDb.put({
@@ -372,7 +373,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("strips SSO tokens from persisted metadata in fetchMetadata", async () => {
-    const user = await config.createUser({
+    const user = await config.seedUser({
       firstName: "Persisted",
       lastName: "Token",
       admin: { global: false },
@@ -382,7 +383,7 @@ describe("syncGlobalUsers", () => {
       },
     })
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       const workspaceDb = context.getWorkspaceDB()
       const userMetadataId = db.generateUserMetadataID(user._id!)
       await workspaceDb.put({
@@ -419,7 +420,7 @@ describe("syncGlobalUsers", () => {
   })
 
   it("removes stale SSO tokens from persisted metadata during sync", async () => {
-    const user = await config.createUser({
+    const user = await config.seedUser({
       admin: { global: false },
       builder: { global: false },
       roles: {
@@ -427,7 +428,7 @@ describe("syncGlobalUsers", () => {
       },
     })
 
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       const workspaceDb = context.getWorkspaceDB()
       const userMetadataId = db.generateUserMetadataID(user._id!)
       await workspaceDb.put({
@@ -462,11 +463,11 @@ describe("syncGlobalUsers", () => {
   })
 
   it("workspace users are not synced if not specified", async () => {
-    const user = await config.createUser({
+    const user = await config.seedUser({
       admin: { global: false },
       builder: { global: false },
     })
-    await config.doInContext(config.devWorkspaceId, async () => {
+    await config.doInDev(async () => {
       await syncGlobalUsers()
 
       const metadata = await rawUserMetadata()
@@ -479,26 +480,26 @@ describe("syncGlobalUsers", () => {
   })
 
   it("workspace users are added when group is assigned to workspace", async () => {
-    await config.doInTenant(async () => {
+    await context.doInTenant(config.getTenantId(), async () => {
       const group = await proSdk.groups.save(structures.userGroups.userGroup())
-      const user1 = await config.createUser({
+      const user1 = await config.seedUser({
         admin: { global: false },
         builder: { global: false },
       })
-      const user2 = await config.createUser({
+      const user2 = await config.seedUser({
         admin: { global: false },
         builder: { global: false },
       })
       await proSdk.groups.addUsers(group.id, [user1._id!, user2._id!])
 
-      await config.doInContext(config.devWorkspaceId, async () => {
+      await config.doInDev(async () => {
         await syncGlobalUsers()
         expect(await rawUserMetadata()).toHaveLength(1)
 
         await proSdk.groups.updateGroupApps(group.id, {
           appsToAdd: [
             {
-              appId: config.prodWorkspaceId!,
+              appId: config.getProdWorkspaceId(),
               roleId: roles.BUILTIN_ROLE_IDS.BASIC,
             },
           ],
@@ -523,32 +524,32 @@ describe("syncGlobalUsers", () => {
   })
 
   it("workspace users are removed when workspace is removed from user group", async () => {
-    await config.doInTenant(async () => {
+    await context.doInTenant(config.getTenantId(), async () => {
       const group = await proSdk.groups.save(structures.userGroups.userGroup())
-      const user1 = await config.createUser({
+      const user1 = await config.seedUser({
         admin: { global: false },
         builder: { global: false },
       })
-      const user2 = await config.createUser({
+      const user2 = await config.seedUser({
         admin: { global: false },
         builder: { global: false },
       })
       await proSdk.groups.updateGroupApps(group.id, {
         appsToAdd: [
           {
-            appId: config.prodWorkspaceId!,
+            appId: config.getProdWorkspaceId(),
             roleId: roles.BUILTIN_ROLE_IDS.BASIC,
           },
         ],
       })
       await proSdk.groups.addUsers(group.id, [user1._id!, user2._id!])
 
-      await config.doInContext(config.devWorkspaceId, async () => {
+      await config.doInDev(async () => {
         await syncGlobalUsers()
         expect(await rawUserMetadata()).toHaveLength(3)
 
         await proSdk.groups.updateGroupApps(group.id, {
-          appsToRemove: [{ appId: config.prodWorkspaceId! }],
+          appsToRemove: [{ appId: config.getProdWorkspaceId() }],
         })
         await syncGlobalUsers()
 

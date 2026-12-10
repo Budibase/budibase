@@ -3,30 +3,19 @@ import tk from "timekeeper"
 import { mocks } from "@budibase/backend-core/tests"
 import { licensing } from "@budibase/pro"
 import type { PlatformActionSessionStatus } from "@budibase/types"
-import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import "../../../tests/utilities/setupWorkspaceFixtures"
 import { getRetentionCutoff, isExpiredSession } from "./retention"
 
 const NOW = "2026-03-09T12:00:00.000Z"
 
 describe("platformActions retention", () => {
-  const config = new TestConfiguration()
-
-  beforeAll(async () => {
-    await config.init()
-  })
-
-  beforeEach(async () => {
-    await config.newTenant()
+  beforeEach(() => {
     mocks.licenses.useUnlimited()
     tk.freeze(new Date(NOW))
   })
 
   afterEach(() => {
     tk.reset()
-  })
-
-  afterAll(() => {
-    config.end()
   })
 
   describe("getRetentionCutoff", () => {

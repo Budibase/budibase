@@ -1,7 +1,10 @@
 import { context, db as dbCore } from "@budibase/backend-core"
 import { DocumentType, SEPARATOR } from "@budibase/types"
 import type { AgentRequest, EscalationContextDoc } from "@budibase/types"
-import sdk from "../../sdk"
+import {
+  migrateLegacyRequest,
+  toRequestId,
+} from "../../sdk/workspace/ai/agentRequests/requestsStore"
 
 const OLD_PREFIX = `${DocumentType.AGENT_REQUEST}${SEPARATOR}`
 
@@ -22,7 +25,7 @@ const relinkEscalations = async () => {
     .filter(doc => doc.requestId?.startsWith(OLD_PREFIX))
     .map(doc => ({
       ...doc,
-      requestId: sdk.ai.agentRequests.toRequestId(doc.requestId!),
+      requestId: toRequestId(doc.requestId!),
     }))
   if (!relinked.length) {
     return
@@ -44,7 +47,7 @@ const migration = async () => {
   }
   const requests = await allOfType<AgentRequest>(DocumentType.AGENT_REQUEST)
   for (const request of requests) {
-    await sdk.ai.agentRequests.migrateLegacyRequest(request)
+    await migrateLegacyRequest(request)
   }
   await relinkEscalations()
 }

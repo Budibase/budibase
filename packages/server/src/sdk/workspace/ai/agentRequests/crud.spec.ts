@@ -7,7 +7,7 @@ import {
   SEPARATOR,
 } from "@budibase/types"
 import type { AgentRequest } from "@budibase/types"
-import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../../tests/utilities/WorkspaceFixture"
 import { builderSocket } from "../../../../websockets"
 import backfillOperationIds from "../../../../workspaceMigrations/migrations/20261006164506_backfill_agent_request_operation_ids"
 import moveRequestsToTenantDb from "../../../../workspaceMigrations/migrations/20261015162044_move_agent_requests_to_tenant_db"
@@ -54,7 +54,7 @@ jest.mock("../../../../websockets", () => ({
 }))
 
 describe("agentRequests crud", () => {
-  const config = new TestConfiguration()
+  const config = new WorkspaceFixture()
 
   const analyzeAgentRequestLinkMock = analyzeAgentRequestLink as jest.Mock
   const generateAgentRequestTitleMock = generateAgentRequestTitle as jest.Mock
@@ -75,16 +75,14 @@ describe("agentRequests crud", () => {
     generateToolCallSummaryMock.mockResolvedValue("Did something useful")
     generateRequestOutcomeMock.mockReset()
     emitAgentRequestChangeMock.mockReset()
-    await config.newTenant()
+    await config.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(config.destroy)
 
   describe("initActiveRequest", () => {
     it("creates a request with active status and generated title", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const result = await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -108,7 +106,7 @@ describe("agentRequests crud", () => {
     })
 
     it("emits AgentRequestChange with the full request on creation", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         emitAgentRequestChangeMock.mockClear()
 
         const result = await initActiveRequest({
@@ -135,7 +133,7 @@ describe("agentRequests crud", () => {
     })
 
     it("reuses a request when boundary analysis identifies a follow-up", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const first = await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -174,7 +172,7 @@ describe("agentRequests crud", () => {
     })
 
     it("keeps a follow-up on the same request after its operation is renamed", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const inputs = {
           agentId: "agent_1",
           userId: "user_1",
@@ -227,7 +225,7 @@ describe("agentRequests crud", () => {
     })
 
     it("separates operations with identical display names", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const inputs = {
           agentId: "agent_1",
           userId: "user_1",
@@ -270,7 +268,7 @@ describe("agentRequests crud", () => {
     it.each(["completed", "other_operation"] as const)(
       "finds an older open request behind ten newer %s requests",
       async newerRequestKind => {
-        await config.doInContext(config.getProdWorkspaceId(), async () => {
+        await config.doInProd(async () => {
           const inputs = {
             agentId: "agent_1",
             userId: "user_1",
@@ -336,7 +334,7 @@ describe("agentRequests crud", () => {
     )
 
     it("creates a fresh tracked request if the selected request is deleted during analysis", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const inputs = {
           agentId: "agent_1",
           userId: "user_1",
@@ -376,7 +374,7 @@ describe("agentRequests crud", () => {
     })
 
     it("links a follow-up to a legacy open request after its operation ID is migrated", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const db = context.getWorkspaceDB()
         await db.put({
           _id: "agent_1",
@@ -446,7 +444,7 @@ describe("agentRequests crud", () => {
     })
 
     it("tracks four independent asks and their approvals in one session", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const asks = [
           { prompt: "Raise a chips expense", operation: "Expenses" },
           { prompt: "Raise a mayonnaise expense", operation: "Expenses" },
@@ -554,7 +552,7 @@ describe("agentRequests crud", () => {
     })
 
     it("keeps requests from different operations separate", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const first = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -591,7 +589,7 @@ describe("agentRequests crud", () => {
     })
 
     it("retries a follow-up save that conflicts with approval tracking", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const inputs = {
           agentId: "agent_1",
           userId: "user_1",
@@ -645,7 +643,7 @@ describe("agentRequests crud", () => {
     })
 
     it("creates a new request when boundary analysis fails", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const inputs = {
           agentId: "agent_1",
           userId: "user_1",
@@ -689,7 +687,7 @@ describe("agentRequests crud", () => {
     })
 
     it("updates entry metadata for a follow-up in another session", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const inputs = {
           agentId: "agent_1",
           userId: "user_1",
@@ -736,7 +734,7 @@ describe("agentRequests crud", () => {
     })
 
     it("returns undefined when no operation is provided", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const result = await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -754,7 +752,7 @@ describe("agentRequests crud", () => {
     it("creates the request even if title generation fails", async () => {
       generateAgentRequestTitleMock.mockRejectedValue(new Error("LLM error"))
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const result = await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -778,7 +776,7 @@ describe("agentRequests crud", () => {
 
   describe("updateRequestStatus", () => {
     it("marks a request as completed with completedAt", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -806,7 +804,7 @@ describe("agentRequests crud", () => {
     it("emits AgentRequestChange over the builder socket to the request's dev workspace room", async () => {
       // Agent activity runs in the prod workspace context, but the builder's
       // Activity tab (and its socket room) only ever exists in dev.
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -832,7 +830,7 @@ describe("agentRequests crud", () => {
     })
 
     it("marks a request as failed with error message", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -862,7 +860,7 @@ describe("agentRequests crud", () => {
     })
 
     it("marks a request as needs_input without completedAt", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -889,7 +887,7 @@ describe("agentRequests crud", () => {
     it.each(["append_latest_entry", "create_new_entry"] as const)(
       "keeps request and entry needs_input for a follow-up using %s",
       async entryAction => {
-        await config.doInContext(config.getProdWorkspaceId(), async () => {
+        await config.doInProd(async () => {
           const first = (await initActiveRequest({
             agentId: "agent_1",
             userId: "user_1",
@@ -945,7 +943,7 @@ describe("agentRequests crud", () => {
     )
 
     it("does not overwrite a request that is already failed", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -973,7 +971,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does not overwrite a request that is already completed", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1001,7 +999,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does nothing if the requestId does not exist", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await expect(
           updateRequestStatus({
             requestId: "agentrequest_nonexistent",
@@ -1012,7 +1010,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does not move a needs_input request away without isHumanResponse", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1040,7 +1038,7 @@ describe("agentRequests crud", () => {
     })
 
     it("moves a needs_input request when isHumanResponse is set (escalation resolved)", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1069,7 +1067,7 @@ describe("agentRequests crud", () => {
 
   describe("status_changed actions", () => {
     it("records a status_changed action when transitioning to completed", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1102,7 +1100,7 @@ describe("agentRequests crud", () => {
     })
 
     it("records the error on the status_changed action when failing", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1138,7 +1136,7 @@ describe("agentRequests crud", () => {
     })
 
     it("records a status_changed action for each real transition", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1171,7 +1169,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does not record a duplicate action on a defensive re-entry to the same status", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1197,7 +1195,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does not record an action when a transition is blocked by a terminal status", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1229,7 +1227,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does not record an action when the needs_input guard blocks the transition", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -1273,7 +1271,7 @@ describe("agentRequests crud", () => {
       })
 
     it("records a tool_call action on success", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordToolCall({
@@ -1316,7 +1314,7 @@ describe("agentRequests crud", () => {
     })
 
     it("records a tool_call action on error", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordToolCall({
@@ -1346,7 +1344,7 @@ describe("agentRequests crud", () => {
     it("falls back to no summary when summary generation fails, without dropping the action", async () => {
       generateToolCallSummaryMock.mockRejectedValue(new Error("LLM error"))
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordToolCall({
@@ -1374,7 +1372,7 @@ describe("agentRequests crud", () => {
     })
 
     it("records one action per tool call, appended to the existing actions", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordToolCall({
@@ -1410,7 +1408,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does nothing if the requestId does not exist", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await expect(
           recordToolCall({
             requestId: "agentrequest_missing",
@@ -1459,9 +1457,9 @@ describe("agentRequests crud", () => {
     }
 
     it("records an escalation_raised action with resolved recipient labels", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
-        const user = await config.createUser({
+        const user = await config.seedUser({
           firstName: "Manolo",
           lastName: "Garcia",
         })
@@ -1517,7 +1515,7 @@ describe("agentRequests crud", () => {
     })
 
     it("falls back to a generic tool_call when the escalation context doc can't be found", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordToolCall({
@@ -1544,7 +1542,7 @@ describe("agentRequests crud", () => {
     })
 
     it("records a generic tool_call when escalate is unavailable", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordToolCall({
@@ -1572,7 +1570,7 @@ describe("agentRequests crud", () => {
     })
 
     it("records a generic tool_call when escalate was already approved (resume)", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordToolCall({
@@ -1613,7 +1611,7 @@ describe("agentRequests crud", () => {
     it.each(["approved", "rejected", "expired"] as const)(
       "records an escalation_resolved action for outcome %s",
       async outcome => {
-        await config.doInContext(config.getProdWorkspaceId(), async () => {
+        await config.doInProd(async () => {
           const { requestId } = (await createBookingRequest())!
 
           await recordEscalationResolved({
@@ -1641,7 +1639,7 @@ describe("agentRequests crud", () => {
     )
 
     it("records one action per escalation on the same request", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createBookingRequest())!
 
         await recordEscalationResolved({
@@ -1673,7 +1671,7 @@ describe("agentRequests crud", () => {
     })
 
     it("does nothing if the requestId does not exist", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await expect(
           recordEscalationResolved({
             requestId: "agentrequest_missing",
@@ -1687,7 +1685,7 @@ describe("agentRequests crud", () => {
 
   describe("fetchRequestsSummary", () => {
     it("counts requests by status across the whole workspace", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const operation = {
           id: "op_scheduling",
           name: "Scheduling",
@@ -1756,7 +1754,7 @@ describe("agentRequests crud", () => {
 
   describe("fetchRequests", () => {
     it("returns every request ordered by most recently updated when no status is given", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const operation = {
           id: "op_scheduling",
           name: "Scheduling",
@@ -1793,7 +1791,7 @@ describe("agentRequests crud", () => {
     })
 
     it("only returns requests matching the given status", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const operation = {
           id: "op_scheduling",
           name: "Scheduling",
@@ -1847,7 +1845,7 @@ describe("agentRequests crud", () => {
     })
 
     it("paginates within a single status", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const operation = {
           id: "op_scheduling",
           name: "Scheduling",
@@ -1938,7 +1936,7 @@ describe("agentRequests crud", () => {
       })
 
     it("judges the outcome via LLM once, using the request's timeline and final response", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         generateRequestOutcomeMock.mockResolvedValue({
           status: "completed",
@@ -1968,7 +1966,7 @@ describe("agentRequests crud", () => {
     })
 
     it("returns a failed outcome with the LLM's reason as the error", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         generateRequestOutcomeMock.mockResolvedValue({
           status: "failed",
@@ -1992,7 +1990,7 @@ describe("agentRequests crud", () => {
     })
 
     it("still asks the LLM to judge when tool calls were left incomplete", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         generateRequestOutcomeMock.mockResolvedValue({
           status: "completed",
@@ -2016,7 +2014,7 @@ describe("agentRequests crud", () => {
     })
 
     it("falls back to the mechanical criteria when the LLM judgment fails", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         generateRequestOutcomeMock.mockRejectedValue(new Error("LLM down"))
 
@@ -2037,7 +2035,7 @@ describe("agentRequests crud", () => {
     })
 
     it("returns undefined without calling the LLM when the request already moved to needs_input", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         await updateRequestStatus({ requestId, status: "needs_input" })
 
@@ -2056,7 +2054,7 @@ describe("agentRequests crud", () => {
     })
 
     it("returns undefined without calling the LLM when the request already reached a terminal status", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         await updateRequestStatus({ requestId, status: "completed" })
 
@@ -2075,7 +2073,7 @@ describe("agentRequests crud", () => {
     })
 
     it("judges a needs_input request when the resolution carries the human's response", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         await updateRequestStatus({ requestId, status: "needs_input" })
         generateRequestOutcomeMock.mockResolvedValue({
@@ -2099,7 +2097,7 @@ describe("agentRequests crud", () => {
     })
 
     it("returns undefined without calling the LLM while the request has escalations pending a human response", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await createSchedulingRequest())!
         await updateRequestStatus({ requestId, status: "needs_input" })
         await context.getWorkspaceDB().put({
@@ -2136,7 +2134,7 @@ describe("agentRequests crud", () => {
         decision: "new_thread",
       })
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const created = await createOrUpdateRequestForPrompt({
           agentId: "agent_1",
           sessionId: "session_1",
@@ -2165,7 +2163,7 @@ describe("agentRequests crud", () => {
     })
 
     it("updates title on the existing doc when existingRequestId is provided", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -2206,7 +2204,7 @@ describe("agentRequests crud", () => {
         decision: "new_thread",
       })
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const first = await createOrUpdateRequestForPrompt({
           agentId: "agent_1",
           sessionId: "session_1",
@@ -2258,7 +2256,7 @@ describe("agentRequests crud", () => {
         decision: "new_thread",
       })
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const first = await createOrUpdateRequestForPrompt({
           agentId: "agent_1",
           sessionId: "session_1",
@@ -2305,7 +2303,7 @@ describe("agentRequests crud", () => {
     })
 
     it("creates a new entry in the same thread when requested", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         analyzeAgentRequestLinkMock.mockResolvedValueOnce({
           decision: "new_thread",
         })
@@ -2354,7 +2352,7 @@ describe("agentRequests crud", () => {
     })
 
     it("lists threads from production db for display", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         analyzeAgentRequestLinkMock.mockResolvedValueOnce({
           decision: "new_thread",
         })
@@ -2372,7 +2370,7 @@ describe("agentRequests crud", () => {
         })
       })
 
-      await config.doInContext(config.getDevWorkspaceId(), async () => {
+      await config.doInDev(async () => {
         const requests = await fetchRequestsByAgent("agent_1")
         expect(requests).toHaveLength(1)
         expect(requests[0].entries[0]).toEqual({
@@ -2387,7 +2385,7 @@ describe("agentRequests crud", () => {
     })
 
     it("appends a follow-up to an existing request even when no operation is selected", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         analyzeAgentRequestLinkMock.mockResolvedValueOnce({
           decision: "new_thread",
         })
@@ -2437,7 +2435,7 @@ describe("agentRequests crud", () => {
         decision: "new_thread",
       })
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const created = await createOrUpdateRequestForPrompt({
           agentId: "agent_1",
           sessionId: "session_1",
@@ -2459,7 +2457,7 @@ describe("agentRequests crud", () => {
         "User asked about VPN access"
       )
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const created = await createOrUpdateRequestForPrompt({
           agentId: "agent_1",
           sessionId: "session_1",
@@ -2496,7 +2494,7 @@ describe("agentRequests crud", () => {
       const sensitivePrompt =
         "My SSN is 123-45-6789, please update my HR record with it"
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const created = await createOrUpdateRequestForPrompt({
           agentId: "agent_1",
           sessionId: "session_1",
@@ -2525,7 +2523,7 @@ describe("agentRequests crud", () => {
     })
 
     it("appends a new user_message action for a follow-up turn via existingRequestId", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",
@@ -2577,7 +2575,7 @@ describe("agentRequests crud", () => {
         "User asked about company policy"
       )
 
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const first = await createOrUpdateRequestForPrompt({
           agentId: "agent_1",
           sessionId: "session_1",
@@ -2631,7 +2629,7 @@ describe("agentRequests crud", () => {
 
   describe("deleteWorkspaceRequests", () => {
     it("removes only the deleted workspace's requests from the tenant DB", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         const { requestId } = (await initActiveRequest({
           agentId: "agent_1",
           userId: "user_1",

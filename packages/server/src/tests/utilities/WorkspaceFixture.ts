@@ -1,26 +1,31 @@
 import { context, db, env, events, utils } from "@budibase/backend-core"
 import { structures } from "@budibase/backend-core/tests"
-import { DocumentType, type Workspace } from "@budibase/types"
+import { DocumentType, type User, type Workspace } from "@budibase/types"
 import { WorkspaceStatus } from "../../db/utils"
 import "./setupWorkspaceFixtures"
 
-/** Seeds dev and prod workspace metadata for tests that operate on CouchDB directly. */
+/** Seeds dev and prod workspace metadata for SDK and database tests. */
 export default class WorkspaceFixture {
-  private workspaceId?: string
+  private workspace?: {
+    workspaceId: string
+    tenantId: string
+    ownsTenant: boolean
+  }
 
-  async create() {
-    if (this.workspaceId) {
+  async create({ tenantId: sharedTenantId }: { tenantId?: string } = {}) {
+    if (this.workspace) {
       throw new Error(
         "Destroy the previous workspace fixture before creating another"
       )
     }
 
-    const tenantId = structures.tenant.id()
-    this.workspaceId = db.generateWorkspaceID(tenantId)
+    const tenantId = sharedTenantId || structures.tenant.id()
+    const workspaceId = db.generateWorkspaceID(tenantId)
+    this.workspace = { workspaceId, tenantId, ownsTenant: !sharedTenantId }
 
     const workspace: Workspace = {
       _id: DocumentType.WORKSPACE_METADATA,
-      appId: this.workspaceId,
+      appId: workspaceId,
       type: "app",
       version: env.VERSION,
       componentLibraries: [],
@@ -37,14 +42,22 @@ export default class WorkspaceFixture {
       appId: devId,
       status: WorkspaceStatus.DEV,
     })
-    await db.getDB(this.workspaceId).put(workspace)
+    await db.getDB(workspaceId).put(workspace)
+  }
+
+  private getWorkspace() {
+    if (!this.workspace) {
+      throw new Error("Create the workspace fixture before using it")
+    }
+    return this.workspace
+  }
+
+  getTenantId() {
+    return this.getWorkspace().tenantId
   }
 
   getProdWorkspaceId() {
-    if (!this.workspaceId) {
-      throw new Error("Create the workspace fixture before using it")
-    }
-    return this.workspaceId
+    return this.getWorkspace().workspaceId
   }
 
   getDevWorkspaceId() {
@@ -61,11 +74,38 @@ export default class WorkspaceFixture {
     return context.doInWorkspaceContext(workspaceId, task)
   }
 
+  doInProd<T>(task: () => T) {
+    return this.doInContext({ task })
+  }
+
+  doInDev<T>(task: () => T) {
+    return this.doInContext({ workspaceId: this.getDevWorkspaceId(), task })
+  }
+
+  async seedUser(profile: Partial<User> = {}) {
+    const tenantId = this.getTenantId()
+    const _id = profile._id ?? db.generateGlobalUserID()
+    const {
+      userId: _userId,
+      password: _password,
+      ...user
+    } = structures.users.user({
+      builder: { global: true },
+      admin: { global: false },
+      roles: {},
+      ...profile,
+      _id,
+      tenantId,
+    })
+    const { rev } = await db.getDB(context.getGlobalDBName(tenantId)).put(user)
+    return { ...user, _id, _rev: rev }
+  }
+
   destroy = async () => {
-    const workspaceId = this.workspaceId
-    if (!workspaceId) {
+    if (!this.workspace) {
       return
     }
+    const { workspaceId, tenantId, ownsTenant } = this.workspace
 
     await events.platformActions.doWithActionsWorkspaceDeletionLock({
       workspaceId,
@@ -79,6 +119,14 @@ export default class WorkspaceFixture {
         }
       },
     })
-    this.workspaceId = undefined
+    if (ownsTenant) {
+      for (const name of [
+        context.getRequestsDBName(tenantId),
+        context.getGlobalDBName(tenantId),
+      ]) {
+        await db.getDB(name, { skip_setup: true }).destroy()
+      }
+    }
+    this.workspace = undefined
   }
 }
