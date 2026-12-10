@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ps" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#143d59">
+  <title>د نظارت خانې - نوی افسر ثبت</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">د نظارت خانې د پرسونل مدیریت</p>
+        <h1>د نوی افسر ثبت</h1>
+      </div>
+      <button id="syncBtn" class="sync-button" type="button">همغږي</button>
+    </header>
+
+    <section class="notice" id="statusMessage" role="status"></section>
+
+    <form id="registrationForm" class="form-card">
+      <fieldset>
+        <legend>شخصي معلومات</legend>
+        <div class="grid">
+          <label>جنسیت<select name="gender" required><option value="">انتخاب</option><option>مردانه</option><option>زنانه</option></select></label>
+          <label>د پرسونل ډول<select name="personnelType" required><option value="">انتخاب</option><option>افسر</option><option>ساتنمن</option><option>ساتونکی</option><option>آ جیر</option></select></label>
+          <label>نوم<input name="firstName" required autocomplete="name"></label>
+          <label>د پلار نوم<input name="fatherName" required></label>
+          <label>د نیکه نوم<input name="grandfatherName"></label>
+          <label>دنده<input name="position" required></label>
+          <label>د اعزام نېټه<input name="appointmentDate" type="date" required></label>
+          <label>د اعزام شمېره<input name="appointmentNumber"></label>
+          <label>د کابل بانک د کارت شمېره<input name="bankCardNumber" inputmode="numeric"></label>
+          <label>د ټیلیفون شمېره<input name="phone" type="tel" inputmode="tel" required></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>اصلي سکونت</legend>
+        <div class="grid">
+          <label>ولایت<input name="originProvince" required></label>
+          <label>ولسوالی یا ناحیه<input name="originDistrict" required></label>
+          <label>کلی<input name="originVillage" required></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>اوسنی سکونت</legend>
+        <div class="grid">
+          <label>ولایت<input name="currentProvince" required></label>
+          <label>ولسوالی یا ناحیه<input name="currentDistrict" required></label>
+          <label>کلی<input name="currentVillage" required></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>مکتوبونه او اسناد</legend>
+        <div id="documentUploads" class="documents">
+          <label>1. د ریاست د جرایمو مکتوب<input type="file" data-document="d1"></label>
+          <label>2. د داخلي امنیت مکتوب<input type="file" data-document="d2"></label>
+          <label>3. د تروریزم مکتوب<input type="file" data-document="d3"></label>
+          <label>4. د شفاخانې مکتوب<input type="file" data-document="d4"></label>
+          <label>5. د اعزام مکتوب<input type="file" data-document="d5"></label>
+          <label>6. د بایومتریک ثبت<input type="file" data-document="d6"></label>
+          <label>7. د ادارې موافقه<input type="file" data-document="d7"></label>
+          <label>8. د ضمانت‌کوونکو اسناد<input type="file" data-document="d8"></label>
+          <label>9. اصلي تذکره<input type="file" data-document="d9"></label>
+          <label>10. د تصفیې فورمه<input type="file" data-document="d10"></label>
+          <label>11. د ضمانت‌کوونکو تذکرې او کارتونه<input type="file" data-document="d11"></label>
+        </div>
+        <button id="addDocument" class="secondary" type="button">+ نورو اسنادو اضافه کړئ</button>
+      </fieldset>
+
+      <div class="actions">
+        <button class="primary" type="submit">ثبت کړئ</button>
+        <button id="resetBtn" class="secondary" type="reset">پاکول</button>
+      </div>
+    </form>
+
+    <section class="records">
+      <div class="records-head"><h2>ثبت شوې شخصیتونه</h2><button id="exportBtn" class="secondary" type="button">د備ېخه ترلاسه کړئ</button></div>
+      <div id="recordsList"></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

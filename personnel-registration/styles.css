@@ -1,0 +1,18 @@
+:root { --navy:#143d59; --cyan:#dceef2; --blue:#28799a; --green:#1e7a46; --bg:#eef3f5; --text:#17212b; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:Tahoma,"Segoe UI",Arial,sans-serif; }
+.shell { max-width:1100px; margin:auto; padding:24px; }
+.topbar { display:flex; justify-content:space-between; align-items:center; background:var(--navy); color:white; padding:18px 24px; border-radius:16px; }
+.topbar h1 { margin:4px 0 0; font-size:24px; }.eyebrow { margin:0; opacity:.8; }
+.sync-button,.primary,.secondary { border:0; border-radius:9px; padding:11px 16px; cursor:pointer; font-weight:bold; }
+.sync-button,.primary { background:#e2a82a; color:#1b2430; }.secondary { background:#dfe9ec; color:var(--navy); }
+.notice { min-height:42px; padding:12px 4px; }
+.form-card { background:white; border-radius:16px; padding:18px; box-shadow:0 8px 24px #7890a022; }
+fieldset { border:1px solid #dde6ea; border-radius:12px; margin-bottom:16px; padding:16px; }.grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+label { display:flex; flex-direction:column; gap:7px; font-weight:bold; } input,select { width:100%; border:1px solid #b9c7cc; border-radius8px; padding:11px; background:white; font:inherit; }
+input:focus,select:focus { outline:3px solid #73b8cf55; border-color:var(--blue); }
+.documents { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-bottom:14px; }.documents input { padding:7px; }
+.actions { display:flex; gap:10px; }.records { margin-top:18px; background:white; border-radius:16px; padding:18px; }.records-head { display:flex; justify-content:space-between; align-items:center; }
+.record { display:grid; grid-template-columns:1fr auto; border-top:1px solid #e5ecee; padding:12px 0; }.record strong { color:var(--navy); }.record button { border:0; background:#b72d2d; color:white; border-radius8px; padding8px 12px; }
+@media(max-width:800px){.shell{padding:10px}.topbar{padding14px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.documents{grid-template-columns:1fr}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}.topbar{align-items:flex-start}.topbar h1{font-size19px}.actions{flex-direction:column}}

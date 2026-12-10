@@ -1,0 +1,11 @@
+{
+  "name":"د نظارت خانې - د پرسونل ثبت",
+  "short_name":"نظارت خانې",
+  "start_url":"./index.html",
+  "display":"standalone",
+  "background_color":"#eef3f5",
+  "theme_color":"#143d59",
+  "dir":"rtl",
+  "lang":"ps",
+  "icons":[]
+}
