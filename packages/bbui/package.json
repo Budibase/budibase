@@ -82,9 +82,6 @@
     "sanitize-html": "^2.13.0",
     "svelte-portal": "^2.2.1"
   },
-  "resolutions": {
-    "loader-utils": "1.4.1"
-  },
   "nx": {
     "targets": {
       "build": {
