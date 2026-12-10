@@ -20,6 +20,12 @@ Keep a report in vulnerability triage when it establishes material unauthorized 
 
 **Speculative** and **Invalid** are closure reasons, not priorities or engineering chores. Use **Speculative** when a necessary path or impact remains unverified after tracing the reported entry point and operation; record the missing condition and close the report and its private advisory. Use **Invalid** when the exact operation on the exact target is authorized, the claimed path is unreachable in the affected deployment, or the behavior has no security consequence; record the decisive evidence and close the report and its private advisory. Do not call a confirmed low-impact issue Speculative or a duplicate Invalid.
 
+### CSV formula injection
+
+Close CSV formula injection reports and their private advisories as **below threshold** unless there is evidence that opening the Budibase CSV export with the spreadsheet application's default settings discloses data to an unauthorized party or executes a command on the user's machine. A user-submitted value that survives export and evaluates as a formula, such as a cell that displays the result of a calculation, is sufficient for closure below threshold.
+
+If either impact is demonstrated, record the spreadsheet application and version, what happened on opening the export, and which data was disclosed or which command ran. Assess severity under the usual impact criteria. An outcome that requires enabling external content, overriding a security warning, or clicking a link after opening the file falls below this threshold.
+
 ### Client IP controls belong at the deployment edge
 
 The deployment owns client IP identification and IP-based traffic controls. The trusted client address depends on which proxies and load balancers handle the request and how they forward it. Budibase Cloud uses Cloudflare at the edge. Self-hosted operators configure these controls at their WAF, load balancer, or reverse proxy.
