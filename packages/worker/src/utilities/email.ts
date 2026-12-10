@@ -7,6 +7,7 @@ import {
   type SendEmailOpts,
   SMTPInnerConfig,
   EmailTemplatePurpose,
+  sendEmailPurposes,
   User,
 } from "@budibase/types"
 import { configs, cache, objectStore, HTTPError } from "@budibase/backend-core"
@@ -20,12 +21,9 @@ import SMTPTransport from "nodemailer/lib/smtp-transport"
 const TEST_MODE = env.ENABLE_EMAIL_TEST_MODE && env.isDev()
 const TYPE = TemplateType.EMAIL
 
-const FULL_EMAIL_PURPOSES = [
-  EmailTemplatePurpose.INVITATION,
+const FULL_EMAIL_PURPOSES: EmailTemplatePurpose[] = [
+  ...sendEmailPurposes,
   EmailTemplatePurpose.WORKSPACE_INVITATION,
-  EmailTemplatePurpose.PASSWORD_RECOVERY,
-  EmailTemplatePurpose.WELCOME,
-  EmailTemplatePurpose.CUSTOM,
 ]
 
 function createSMTPTransport(config?: SMTPInnerConfig) {

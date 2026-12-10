@@ -947,24 +947,25 @@ function setWorkspaceRole({
   workspaceId: string
   role?: string
 }) {
+  const previousRole = user.roles[workspaceId]
   if (role) {
     user.roles[workspaceId] = role
   } else {
     delete user.roles[workspaceId]
   }
 
-  const creatorForApps = Object.entries(user.roles)
-    .filter(([_appId, role]) => role === "CREATOR")
-    .map(([appId]) => appId)
-
-  const shouldHaveCreatorRole = user.builder?.creator || creatorForApps.length
-  if (!shouldHaveCreatorRole) {
-    delete user.builder?.creator
-    delete user.builder?.apps
-  } else {
+  if (previousRole === "CREATOR" && role !== "CREATOR" && user.builder?.apps) {
+    user.builder.apps = user.builder.apps.filter(appId => appId !== workspaceId)
+  }
+  const creatorApps = Object.keys(user.roles).filter(
+    appId => user.roles[appId] === "CREATOR"
+  )
+  if (creatorApps.length) {
     user.builder ??= {}
     user.builder.creator = true
-    user.builder.apps = creatorForApps
+    user.builder.apps = [
+      ...new Set([...(user.builder.apps || []), ...creatorApps]),
+    ]
   }
 }
 
@@ -1011,7 +1012,7 @@ export const inviteUserToWorkspace = async (
   }
   if (promoteToAdmin) {
     user.admin = { global: true }
-    user.builder = { global: true }
+    user.builder = { ...user.builder, global: true }
   }
   if (role) {
     setWorkspaceRole({ user, workspaceId, role })

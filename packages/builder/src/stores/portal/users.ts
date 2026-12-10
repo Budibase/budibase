@@ -124,7 +124,7 @@ class UserStore extends BudiStore<UserState> {
     request: WorkspaceUserInviteRequest & { userId: string }
   ) {
     const result = await API.inviteUserToWorkspace(request)
-    if (request.promoteToAdmin) {
+    if (request.promoteToAdmin || request.role === Constants.Roles.CREATOR) {
       licensing.setQuotaUsage()
     }
     return result

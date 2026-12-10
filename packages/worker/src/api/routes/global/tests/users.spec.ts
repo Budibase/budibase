@@ -2015,6 +2015,32 @@ describe("/api/global/users", () => {
       expect(sendMailMock).not.toHaveBeenCalled()
     })
 
+    it.each([
+      { role: "BASIC", promoteToAdmin: false },
+      { role: "ADMIN", promoteToAdmin: true },
+    ])(
+      "preserves independent workspace-builder access when inviting a user as $role",
+      async ({ role, promoteToAdmin }) => {
+        const otherWorkspaceId = db.generateWorkspaceID(config.getTenantId())
+        const user = await config.createUser({
+          builder: { apps: [otherWorkspaceId] },
+        })
+        await config.withApp(workspaceId, () =>
+          config.api.users.inviteUserToWorkspace({
+            ...request,
+            role,
+            promoteToAdmin,
+            userId: user._id!,
+            sendEmail: false,
+          })
+        )
+
+        const updated = await config.getUser(user.email)
+        expect(updated.roles[workspaceId]).toBe(role)
+        expect(updated.builder?.apps).toEqual([otherWorkspaceId])
+      }
+    )
+
     it("reports a delivery failure while preserving the workspace assignment", async () => {
       const user = await config.createUser()
       sendMailMock.mockRejectedValueOnce(new Error("SMTP unavailable"))
@@ -2071,6 +2097,21 @@ describe("/api/global/users", () => {
       expect(updatedUser.builder?.creator).toBe(true)
       expect(updatedUser.builder?.apps).toEqual([workspaceId])
     })
+
+    it("derives builder access from an existing creator role when assigning another workspace", async () => {
+      const creatorWorkspaceId = "app_creator"
+      const user = await config.createUser({
+        roles: { [creatorWorkspaceId]: "CREATOR" },
+      })
+      await config.withApp("app_other", () =>
+        config.api.users.addUserToWorkspace(user._id!, user._rev!, "BASIC")
+      )
+
+      const updatedUser = await config.getUser(user.email)
+      expect(updatedUser.builder?.creator).toBe(true)
+      expect(updatedUser.builder?.apps).toEqual([creatorWorkspaceId])
+    })
+
     it("should keep builder creator flag when assigning non-CREATOR roles", async () => {
       const builderUser = await config.createUser({
         builder: {
@@ -2115,8 +2156,11 @@ describe("/api/global/users", () => {
       expect(updatedUser.builder?.creator).toBe(true)
     })
 
-    it("should maintain builder properties when user has multiple CREATOR roles", async () => {
-      const user = await config.createUser()
+    it("should preserve other creator and builder grants when removing a creator role", async () => {
+      const builderWorkspaceId = "app_builder"
+      const user = await config.createUser({
+        builder: { apps: [builderWorkspaceId] },
+      })
       const workspaceId1 = "app_111111111"
       const workspaceId2 = "app_222222222"
 
@@ -2134,9 +2178,11 @@ describe("/api/global/users", () => {
       expect(updatedUser.roles[workspaceId1]).toBe("CREATOR")
       expect(updatedUser.roles[workspaceId2]).toBe("CREATOR")
       expect(updatedUser.builder?.creator).toBe(true)
-      expect(updatedUser.builder?.apps).toEqual(
-        expect.arrayContaining([workspaceId1, workspaceId2])
-      )
+      expect(updatedUser.builder?.apps).toEqual([
+        builderWorkspaceId,
+        workspaceId1,
+        workspaceId2,
+      ])
 
       // Remove from one workspace
       await config.withApp(workspaceId1, () =>
@@ -2147,7 +2193,10 @@ describe("/api/global/users", () => {
       expect(updatedUser.roles[workspaceId1]).toBeUndefined()
       expect(updatedUser.roles[workspaceId2]).toBe("CREATOR")
       expect(updatedUser.builder?.creator).toBe(true)
-      expect(updatedUser.builder?.apps).toEqual([workspaceId2])
+      expect(updatedUser.builder?.apps).toEqual([
+        builderWorkspaceId,
+        workspaceId2,
+      ])
     })
 
     it("should handle non-CREATOR role assignments without affecting builder properties", async () => {
