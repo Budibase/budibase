@@ -7,7 +7,7 @@ import type {
   PlatformActionSessionIndexedFn,
 } from "@budibase/types"
 import * as context from "../../../context"
-import { BudibaseQueue, JobQueue } from "../../../queue"
+import { BudibaseQueue, InMemoryQueue, JobQueue } from "../../../queue"
 import { upsertPlatformActionSession } from "./sessionIndex"
 
 const DEFAULT_INDEX_QUEUE_CONCURRENCY = 4
@@ -129,6 +129,17 @@ export async function enqueuePlatformActionSessionIndex(
   job: PlatformActionSessionIndexJob
 ): Promise<void> {
   await getIndexQueue().add(job, { jobId: job.indexId })
+}
+
+export async function drainTestIndexQueue() {
+  const queue = platformActionSessionIndexQueue?.getBullQueue()
+  if (
+    platformActionSessionIndexQueueInitialised &&
+    queue instanceof InMemoryQueue &&
+    (await queue.count())
+  ) {
+    await queue.whenCurrentJobsFinished()
+  }
 }
 
 export async function enqueuePlatformActionSessionLifecycle({

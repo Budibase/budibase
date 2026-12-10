@@ -32,6 +32,7 @@ import {
   DatabaseName,
   datasourceDescribe,
 } from "../../../integrations/tests/utils"
+import { installHttpMocking, resetHttpMocking } from "../../../tests/jestEnv"
 import { tableForDatasource } from "../../../tests/utilities/structures"
 
 describe("/datasources", () => {
@@ -721,12 +722,19 @@ describe("/datasources", () => {
   })
 
   describe("dynamic variables", () => {
+    afterEach(resetHttpMocking)
+
     it("should invalidate changed or removed variables", async () => {
-      nock("http://www.example.com")
-        .get("/")
-        .reply(200, [{ value: "test" }])
-        .get("/?test=test")
-        .reply(200, [{ value: 1 }])
+      const mockAgent = installHttpMocking()
+      mockAgent.disableNetConnect()
+      const pool = mockAgent.get("http://www.example.com")
+      const headers = { "content-type": "application/json" }
+      pool
+        .intercept({ path: "/", method: "GET" })
+        .reply(200, [{ value: "test" }], { headers })
+      pool
+        .intercept({ path: "/", method: "GET", query: { test: "test" } })
+        .reply(200, [{ value: 1 }], { headers })
 
       let datasource = await config.api.datasource.create({
         type: "datasource",

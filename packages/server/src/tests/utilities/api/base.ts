@@ -2,8 +2,7 @@ import { ReadStream } from "fs"
 import jestOpenAPI from "jest-openapi"
 import request, { Response, SuperTest, Test } from "supertest"
 import { spec } from "../../../../specs/generate"
-import { getServer } from "../../../app"
-import TestConfiguration from "../TestConfiguration"
+import type TestConfiguration from "../TestConfiguration"
 
 jestOpenAPI(spec() as any)
 
@@ -111,6 +110,7 @@ export abstract class TestAPI {
       url += `?${queryParams.join("&")}`
     }
 
+    const { getServer } = await import("../../../app")
     const app = getServer()
     let req = request(app)[method](url)
     req = req.set(

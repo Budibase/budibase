@@ -133,10 +133,6 @@ export type DatasourceDescribeOpts = OnlyOpts | PlusOpts
 // to modify src/tests/filters/index.js to make sure that we're correctly
 // filtering datasource/non-datasource tests in CI.
 export function datasourceDescribe(opts: DatasourceDescribeOpts) {
-  if (process.env.DATASOURCE === "none") {
-    createDummyTest()
-  }
-
   let databases: DatabaseName[] = []
   if ("only" in opts) {
     databases = opts.only
@@ -154,12 +150,14 @@ export function datasourceDescribe(opts: DatasourceDescribeOpts) {
 
   if (databases.length === 0) {
     createDummyTest()
+    return []
   }
 
   jest.setTimeout(
     databases.includes(DatabaseName.ORACLE) ? oracle.testTimeoutMs : 240000
   )
 
+  const clients = new Set<Knex>()
   // The test databases run on loopback, which the default blacklist blocks.
   let resetBlacklistEnv: () => void
   beforeAll(async () => {
@@ -167,15 +165,25 @@ export function datasourceDescribe(opts: DatasourceDescribeOpts) {
     await blacklist.refreshBlacklist()
   })
   afterAll(async () => {
-    resetBlacklistEnv()
-    await blacklist.refreshBlacklist()
+    try {
+      await Promise.all(Array.from(clients, client => client.destroy()))
+    } finally {
+      resetBlacklistEnv()
+      await blacklist.refreshBlacklist()
+    }
   })
 
   const config = new TestConfiguration()
   return databases.map(dbName => ({
     dbName,
     config,
-    dsProvider: () => createDatasources(config, dbName),
+    dsProvider: async () => {
+      const result = await createDatasources(config, dbName)
+      if (result.client) {
+        clients.add(result.client)
+      }
+      return result
+    },
     isInternal: dbName === DatabaseName.SQS,
     isExternal: dbName !== DatabaseName.SQS,
     isSql: [

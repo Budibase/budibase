@@ -76,10 +76,6 @@ import "./setupWorkspaceFixtures"
 
 const newid = utils.newid
 
-declare global {
-  var budibaseTestServers: Set<Server> | undefined
-}
-
 export interface TableToBuild extends Omit<Table, "sourceId" | "sourceType"> {
   sourceId?: string
   sourceType?: TableSourceType
@@ -111,9 +107,6 @@ export default class TestConfiguration {
       // use a random port because it doesn't matter
       env.PORT = "0"
       this.server = require("../../app").getServer()
-      if (this.server) {
-        globalThis.budibaseTestServers?.add(this.server)
-      }
       // we need the request for logging in, involves cookies, hard to fake
       this.request = supertest(this.server)
       this.started = true

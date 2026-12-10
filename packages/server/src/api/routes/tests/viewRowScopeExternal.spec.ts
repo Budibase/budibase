@@ -89,7 +89,6 @@ if (descriptions.length) {
         try {
           await client.schema.dropTableIfExists(tableName)
         } finally {
-          await client.destroy()
           await config.end()
         }
       })

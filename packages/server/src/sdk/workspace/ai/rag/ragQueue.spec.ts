@@ -2,7 +2,7 @@ import Bull, { type Job } from "bull"
 import { randomUUID } from "crypto"
 import { Readable } from "stream"
 import { GenericContainer, type StartedTestContainer } from "testcontainers"
-import { env, HTTPError, RedisClient } from "@budibase/backend-core"
+import { HTTPError, RedisClient, withEnv } from "@budibase/backend-core"
 import {
   KnowledgeBaseFileStatus,
   KnowledgeBaseType,
@@ -379,15 +379,9 @@ describe("RAG ingestion retries", () => {
   describe("with Bull and Redis", () => {
     let container: StartedTestContainer | undefined
     let connection: { host: string; port: number }
-    let cache: RedisClient
+    let cache: RedisClient | undefined
     let queueName: string
-    let queues: Bull.Queue<RagIngestionJob>[]
-    const previousEnv = {
-      MOCK_REDIS: env.MOCK_REDIS,
-      REDIS_URL: env.REDIS_URL,
-      REDIS_PASSWORD: env.REDIS_PASSWORD,
-      REDIS_USERNAME: env.REDIS_USERNAME,
-    }
+    const queues: Bull.Queue<RagIngestionJob>[] = []
 
     const createQueue = () => {
       const queue = new Bull<RagIngestionJob>(queueName, {
@@ -413,16 +407,9 @@ describe("RAG ingestion retries", () => {
           port: container.getMappedPort(6379),
         }
       }
-      env._set("MOCK_REDIS", false)
-      env._set("REDIS_URL", `${connection.host}:${connection.port}`)
-      env._set("REDIS_PASSWORD", "")
-      env._set("REDIS_USERNAME", "")
     })
 
     afterAll(async () => {
-      for (const [key, value] of Object.entries(previousEnv)) {
-        env._set(key, value)
-      }
       await container?.stop()
     })
 
@@ -439,18 +426,31 @@ describe("RAG ingestion retries", () => {
         .mockImplementation(actual.extendGeminiIngestionCooldown)
       jest.mocked(rateLimit.getGeminiBackoffMs).mockReturnValue(1000)
       jest.spyOn(Math, "random").mockReturnValue(0)
-      cache = await RedisClient.init(`rag-test-${randomUUID()}`)
-      mockGetCacheClient.mockResolvedValue(cache)
       queueName = `rag-test-${randomUUID()}`
-      queues = []
+      cache = await withEnv(
+        {
+          MOCK_REDIS: "",
+          REDIS_URL: `${connection.host}:${connection.port}`,
+          REDIS_PASSWORD: "",
+          REDIS_USERNAME: "",
+        },
+        () => RedisClient.init(queueName)
+      )
+      mockGetCacheClient.mockResolvedValue(cache)
     })
 
     afterEach(async () => {
-      const cleanupQueue = createQueue()
-      await cleanupQueue.obliterate({ force: true })
-      await Promise.all(queues.map(queue => queue.close(true)))
-      await cache.clear()
-      await cache.finish()
+      try {
+        if (queues.length) {
+          await createQueue().obliterate({ force: true })
+        }
+        await cache?.clear()
+      } finally {
+        const closingQueues = queues.splice(0).map(queue => queue.close(true))
+        const closingCache = cache?.finish()
+        cache = undefined
+        await Promise.all([...closingQueues, closingCache])
+      }
     })
 
     it("removes an ingestion job that is still active when a retry is requested", async () => {
