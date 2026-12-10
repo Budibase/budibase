@@ -10,7 +10,10 @@ import {
   utils,
 } from "@budibase/backend-core"
 import * as pro from "@budibase/pro"
-import { InvalidFileExtensions } from "@budibase/shared-core"
+import {
+  ActiveContentExtensions,
+  InvalidFileExtensions,
+} from "@budibase/shared-core"
 import { processString } from "@budibase/string-templates"
 import {
   BudibaseAppProps,
@@ -47,20 +50,6 @@ import {
 } from "../../../utilities/fileSystem"
 import { isWorkspaceFullyMigrated } from "../../../workspaceMigrations"
 import { authorizeS3Upload, MAX_S3_KEY_BYTES } from "./s3Upload"
-
-const ACTIVE_CONTENT_EXTENSIONS = new Set([
-  "html",
-  "htm",
-  "js",
-  "jse",
-  "mjs",
-  "svg",
-  "svgz",
-  "wasm",
-  "xhtml",
-  "mhtml",
-  "shtml",
-])
 
 const ACTIVE_CONTENT_MIME_TYPES = [
   "text/html",
@@ -291,7 +280,7 @@ export const uploadFile = async function (
         )
       }
 
-      if (ACTIVE_CONTENT_EXTENSIONS.has(extensionLower)) {
+      if (ActiveContentExtensions.includes(extensionLower)) {
         throw new ActiveContentFileError(fileName)
       }
 

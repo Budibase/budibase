@@ -1,5 +1,9 @@
 import { context, objectStore } from "@budibase/backend-core"
 import {
+  ActiveContentExtensions,
+  InvalidFileExtensions,
+} from "@budibase/shared-core"
+import {
   decodeJSBinding,
   encodeJSBinding,
   isJSBinding,
@@ -253,6 +257,7 @@ export async function sendAutomationAttachmentsToStorage(
 
   return row
 }
+
 async function generateAttachmentRow(attachment: AutomationAttachment) {
   const prodAppId = context.getProdWorkspaceId()
 
@@ -278,11 +283,14 @@ async function generateAttachmentRow(attachment: AutomationAttachment) {
     ) {
       s3Key = attachmentResult.path
     } else {
-      const suffix = extension ? `.${extension}` : ""
+      const extensionLower = extension.toLowerCase()
+      const isPdf = extensionLower === "pdf"
+      const unsafeExtension =
+        ActiveContentExtensions.includes(extensionLower) ||
+        InvalidFileExtensions.includes(extensionLower)
+      const suffix = extension && !unsafeExtension ? `.${extension}` : extension
       s3Key = `${prodAppId}/attachments/${uuid.v4()}${suffix}`
-      const isPdf = extension.toLowerCase() === "pdf"
 
-      // Only PDFs are previewed inline on the application origin.
       await objectStore.streamUpload({
         bucket: objectStore.ObjectStoreBuckets.APPS,
         filename: s3Key,
