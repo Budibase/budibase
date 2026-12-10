@@ -46,9 +46,7 @@
     if (!val || val === "") {
       return { number: "", unit: "rem" }
     }
-    const match = val.match(
-      /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(.*)$/
-    )
+    const match = val.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(.*)$/)
     if (match) {
       return {
         number: match[1],
