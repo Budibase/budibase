@@ -1,7 +1,7 @@
 #!/bin/sh
 
 if [[ -z $CLUSTER_MODE ]]; then
-  yarn run:docker
+  exec node --enable-source-maps dist/index.js
 else
-  yarn run:docker:cluster
+  exec pm2-runtime start pm2.config.js
 fi

@@ -160,7 +160,6 @@ You can install them following any of the steps described below:
   - Installation steps: https://asdf-vm.com/guide/getting-started.html
   - asdf plugin add nodejs
   - asdf plugin add python
-  - asdf plugin add yarn
 
 ### Using NVM and pyenv
 
@@ -172,8 +171,6 @@ You can install them following any of the steps described below:
   - Install: https://github.com/pyenv/pyenv#installation
   - Setup: `pyenv install -v 3.7.2`
 
-- _yarn -_ `npm install -g yarn`
-
 #### 2. Clone this repository
 
 `git clone https://github.com/Budibase/budibase.git`
@@ -181,6 +178,8 @@ You can install them following any of the steps described below:
 then `cd ` into your local copy.
 
 #### 3. Install and Build
+
+Run `npm install -g corepack@0.36.0` and `corepack enable` to use the Yarn version pinned in `package.json`. With asdf, run `asdf reshim nodejs` after enabling Corepack.
 
 | **NOTE**: On Windows, all yarn commands must be executed on a bash shell (e.g. git bash)
 

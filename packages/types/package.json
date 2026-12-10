@@ -9,9 +9,9 @@
   "license": "GPL-3.0",
   "scripts": {
     "prebuild": "rimraf dist/",
-    "build": "node ../../scripts/build.js && tsc -p tsconfig.build.json --emitDeclarationOnly",
-    "build:dev": "yarn prebuild && tsc --build --watch --preserveWatchOutput",
-    "check:types": "tsc -p tsconfig.json --noEmit --incremental --paths null"
+    "build": "yarn prebuild && node ../../scripts/build.js && yarn run -T tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "build:dev": "yarn prebuild && yarn run -T tsc --build --watch --preserveWatchOutput",
+    "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null"
   },
   "devDependencies": {
     "@ai-sdk/provider-utils": "^5.0.83",

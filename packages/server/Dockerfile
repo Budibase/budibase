@@ -39,7 +39,7 @@ RUN apk add --no-cache \
     coreutils \
     tzdata
 
-RUN npm install --global yarn@1.22.22 pm2
+RUN npm install --global corepack@0.36.0 pm2 && corepack enable
 
 WORKDIR /
 
@@ -48,16 +48,20 @@ RUN chmod +x ./scripts/removeWorkspaceDependencies.sh
 
 WORKDIR /app
 COPY packages/server/package.json .
-COPY packages/server/dist/yarn.lock .
+COPY yarn.lock .yarnrc.yml ./
+COPY package.json /tmp/budibase-package.json
 
 COPY scripts/removeWorkspaceDependencies.sh scripts/removeWorkspaceDependencies.sh
 RUN chmod +x ./scripts/removeWorkspaceDependencies.sh
-RUN ./scripts/removeWorkspaceDependencies.sh package.json
+RUN jq --slurpfile root /tmp/budibase-package.json \
+    '.packageManager = $root[0].packageManager | .resolutions = $root[0].resolutions' \
+    package.json > temp.json && mv temp.json package.json \
+    && ./scripts/removeWorkspaceDependencies.sh package.json
 
 # Install yarn packages with caching
 ARG TARGETPLATFORM
-RUN --mount=type=cache,target=/root/.yarn/${TARGETPLATFORM} YARN_CACHE_FOLDER=/root/.yarn/${TARGETPLATFORM} yarn install --production \
-    && yarn cache clean \
+RUN --mount=type=cache,id=budibase-yarn4-${TARGETPLATFORM},target=/var/cache/yarn,sharing=locked \
+    YARN_GLOBAL_FOLDER=/var/cache/yarn yarn workspaces focus --all --production \
     && apk del g++ make python3 \
     && rm -rf /tmp/* /root/.node-gyp /usr/local/lib/node_modules/npm/node_modules/node-gyp
 

@@ -11,7 +11,7 @@
     "rollup": "rollup -c -w",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:types": "yarn svelte-check"
+    "check:types": "yarn run -T svelte-check"
   },
   "dependencies": {
     "@budibase/bbui": "*",
@@ -32,6 +32,7 @@
     "@spectrum-css/page": "^3.0.1",
     "@spectrum-css/vars": "^3.0.1",
     "@xyflow/svelte": "^0.1.39",
+    "ajv": "^8.17.1",
     "codemirror": "^5.65.16",
     "dayjs": "^1.10.8",
     "downloadjs": "1.4.7",
@@ -40,7 +41,6 @@
     "posthog-js": "^1.118.0",
     "remixicon": "2.5.0",
     "sanitize-html": "^2.13.0",
-    "ajv": "^8.17.1",
     "svelte-dnd-action": "^0.9.64",
     "svelte-loading-spinners": "^0.3.6",
     "svelte-portal": "^2.2.1",
@@ -49,7 +49,6 @@
     "yup": "^0.32.11"
   },
   "devDependencies": {
-    "@types/to-json-schema": "^0.2.4",
     "@budibase/client": "*",
     "@rollup/plugin-replace": "^5.0.3",
     "@roxi/routify": "2.18.19",
@@ -57,6 +56,7 @@
     "@testing-library/jest-dom": "6.4.2",
     "@testing-library/svelte": "^5.2.8",
     "@types/sanitize-html": "^2.13.0",
+    "@types/to-json-schema": "^0.2.4",
     "jsdom": "^21.1.1",
     "resize-observer-polyfill": "^1.5.1",
     "vite": "7.3.7",

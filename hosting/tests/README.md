@@ -13,20 +13,13 @@ This image contains the basic setup for running
 
 The guidance below is based on building the Budibase single image on Debian 11 and AlmaLinux 8. If you use another distro or OS you will need to amend the commands to suit.
 
-#### Install Node
+#### Install Node and Yarn
 
-Budibase requires a more recent version of node (14+) than is available in the base Debian repos so:
+Use the Node.js version pinned in [`.nvmrc`](../../.nvmrc), then enable Corepack to use the Yarn version pinned in `package.json`.
 
-```
-curl -sL https://deb.nodesource.com/setup_16.x | sudo bash -
-apt install -y nodejs
-node -v
-```
-
-Install yarn and lerna:
-
-```
-npm install -g yarn jest lerna
+```sh
+npm install -g corepack@0.36.0
+corepack enable
 ```
 
 #### Install Docker
@@ -34,13 +27,6 @@ npm install -g yarn jest lerna
 ```
 apt install -y docker.io
 ```
-
-Check the versions of each installed version. This process was tested with the version numbers below so YMMV using anything else:
-
-- Docker: 22.11.0
-- node: 16.15.1
-- yarn: 1.22.19
-- lerna: 5.1.4
 
 #### Get the Code
 

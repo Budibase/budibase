@@ -120,3 +120,6 @@ budibase-datasource
 .opencode
 .env
 docker-compose.yaml
+
+# Yarn install metadata
+**/.yarn/install-state.gz

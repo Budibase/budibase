@@ -6,13 +6,13 @@ FROM node:26.15.0-bookworm-slim AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
-RUN npm install --global yarn@1.22.22
+RUN npm install --global corepack@0.36.0 && corepack enable
 
 # Copy and install dependencies
 WORKDIR /app
 COPY package.json .
 COPY yarn.lock .
-COPY .yarnrc .
+COPY .yarnrc.yml .
 
 COPY packages/server/package.json packages/server/package.json
 COPY packages/worker/package.json packages/worker/package.json
@@ -26,7 +26,8 @@ RUN ./scripts/removeWorkspaceDependencies.sh packages/worker/package.json
 RUN jq 'del(.scripts.postinstall)' package.json > temp.json && mv temp.json package.json
 RUN ./scripts/removeWorkspaceDependencies.sh package.json
 ARG TARGETPLATFORM
-RUN --mount=type=cache,target=/root/.yarn/${TARGETPLATFORM} YARN_CACHE_FOLDER=/root/.yarn/${TARGETPLATFORM} yarn install --production --frozen-lockfile
+RUN --mount=type=cache,id=budibase-yarn4-${TARGETPLATFORM},target=/var/cache/yarn,sharing=locked \
+    YARN_GLOBAL_FOLDER=/var/cache/yarn yarn workspaces focus --all --production
 
 # Copy the actual code
 COPY packages/server/dist packages/server/dist

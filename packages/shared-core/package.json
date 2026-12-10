@@ -9,11 +9,11 @@
   "license": "GPL-3.0",
   "scripts": {
     "prebuild": "rimraf dist/",
-    "build": "node ../../scripts/build.js && yarn build:types",
-    "build:dev": "yarn prebuild && tsc --build --watch --preserveWatchOutput",
+    "build": "yarn prebuild && node ../../scripts/build.js && yarn build:types",
+    "build:dev": "yarn prebuild && yarn run -T tsc --build --watch --preserveWatchOutput",
     "build:types": " tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
-    "check:types": "tsc -p tsconfig.json --noEmit --incremental --paths null",
-    "test": "jest",
+    "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null",
+    "test": "yarn run -T jest",
     "test:watch": "yarn test --watchAll"
   },
   "dependencies": {

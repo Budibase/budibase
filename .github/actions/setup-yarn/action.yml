@@ -1,0 +1,10 @@
+name: Set up Yarn
+description: Enable Corepack for the Yarn version pinned in package.json
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        npm install --global corepack@0.36.0
+        corepack enable
+        yarn --version
