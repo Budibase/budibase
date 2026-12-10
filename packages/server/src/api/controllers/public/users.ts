@@ -57,12 +57,30 @@ async function createUpdateResponse(ctx: UserCtx, user?: User) {
       ])
     }
   }
+  if (
+    ctx.request.body.builder?.allWorkspaces &&
+    !user?.builder?.allWorkspaces
+  ) {
+    ctx.throw(
+      403,
+      "All-workspace builder access is reserved for migrated Developers."
+    )
+  }
+  if (
+    user?.builder?.allWorkspaces &&
+    ctx.request.body.builder?.creator === false &&
+    !users.isAdmin(ctx.user)
+  ) {
+    ctx.throw(
+      403,
+      "Only Organisation admins can revoke all-workspace builder access."
+    )
+  }
   const base = cloneDeep(ctx.request.body)
   ctx = await sdk.publicApi.users.roleCheck(ctx, user)
   const requestedApps = ctx.request.body.builder?.apps
   validateGlobalRoleUpdate(ctx, {
     admin: !!ctx.request.body.admin?.global !== !!user?.admin?.global,
-    builder: !!ctx.request.body.builder?.global !== !!user?.builder?.global,
   })
   validateBuilderAppUpdate({
     ctx,

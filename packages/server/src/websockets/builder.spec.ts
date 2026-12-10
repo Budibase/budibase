@@ -27,7 +27,7 @@ describe("BuilderSocket - SelectApp authorization", () => {
     const scopedUserId = `us_${generator.guid()}`
     await config.globalUser({
       _id: scopedUserId,
-      builder: { global: false, apps: [workspaceAProdId] },
+      builder: { apps: [workspaceAProdId] },
     })
 
     const authToken = jwt.sign(

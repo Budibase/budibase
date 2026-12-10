@@ -3,10 +3,11 @@ import { auth, EndpointGroupList, permissions } from "@budibase/backend-core"
 
 export const endpointGroupList = new EndpointGroupList()
 
-export const globalBuilderRoutes = endpointGroupList.group(
-  authorized(permissions.GLOBAL_BUILDER)
+export const adminRoutes = endpointGroupList.group(
+  auth.adminOnly,
+  authorized(permissions.BUILDER)
 )
-globalBuilderRoutes.lockMiddleware()
+adminRoutes.lockMiddleware()
 
 export const builderRoutes = endpointGroupList.group(
   authorized(permissions.BUILDER)

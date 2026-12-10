@@ -38,6 +38,7 @@
   import ActiveDirectoryInfo from "../_components/ActiveDirectoryInfo.svelte"
   import { bb } from "@/stores/bb"
   import type { User, UserGroup } from "@budibase/types"
+  import { getRoleFlags } from "./roleUtils"
 
   $goto
 
@@ -170,9 +171,7 @@
   const isAdmin = $derived(sdk.users.isAdmin($auth.user))
   const isScim = $derived(user?.scimInfo?.isSync)
   const readonly = $derived(!isAdmin || isScim)
-  const privileged = $derived(
-    user ? sdk.users.isAdminOrGlobalBuilder(user) : false
-  )
+  const privileged = $derived(sdk.users.isBuilder(user))
   const nameLabel = $derived(getNameLabel(user))
   const filteredGroups = $derived(
     getFilteredGroups(internalGroups || [], searchTerm)
@@ -240,23 +239,7 @@
   }
 
   async function updateUserRole({ detail }: CustomEvent<string>) {
-    let flags: Partial<User> = {}
-    if (detail === Constants.BudibaseRoles.Developer) {
-      flags = { admin: { global: false }, builder: { global: true } }
-    } else if (detail === Constants.BudibaseRoles.Admin) {
-      flags = { admin: { global: true }, builder: { global: true } }
-    } else if (detail === Constants.BudibaseRoles.AppUser) {
-      flags = { admin: { global: false }, builder: { global: false } }
-    } else if (detail === Constants.BudibaseRoles.Creator) {
-      flags = {
-        admin: { global: false },
-        builder: {
-          global: false,
-          creator: true,
-          apps: user?.builder?.apps || [],
-        },
-      }
-    }
+    const flags = getRoleFlags(detail, user)
     roleUpdateTarget = detail
     userFieldsToUpdate = {
       ...userFieldsToUpdate,
@@ -455,7 +438,7 @@
       <Heading size="S">Workspaces</Heading>
       {#if privileged}
         <Banner showCloseButton={false}>
-          This user's role grants admin access to all workspaces
+          This user has builder access to all workspaces
         </Banner>
       {:else}
         <Table

@@ -7,9 +7,6 @@ const user = {
   roles: {
     app_957b12f943d348faa61db7e18e088d0f: "BASIC",
   },
-  builder: {
-    global: false,
-  },
   admin: {
     global: true,
   },
@@ -62,10 +59,20 @@ const userSchema = object(
         "Describes if the user is a builder user or not. This field can only be set on a business or enterprise license.",
       type: "object",
       properties: {
-        global: {
-          description:
-            "If set to true the user will be able to build any app in the system.",
+        creator: {
+          description: "Grants permission to create workspaces.",
           type: "boolean",
+        },
+        allWorkspaces: {
+          description:
+            "Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
+          type: "boolean",
+          readOnly: true,
+        },
+        apps: {
+          description: "Workspace IDs where the user has builder access.",
+          type: "array",
+          items: { type: "string" },
         },
       },
     },

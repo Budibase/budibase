@@ -53,7 +53,7 @@ describe("/authenticate", () => {
         roles: {
           [config.getProdWorkspaceId()]: customRole._id!,
         },
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 

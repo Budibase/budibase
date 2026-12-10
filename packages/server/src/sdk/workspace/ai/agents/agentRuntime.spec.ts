@@ -1104,7 +1104,7 @@ describe("prepareAgentChatRun - approval gating", () => {
       user: {
         _id: "user_1",
         roleId: "BASIC",
-        builder: { global: true },
+        admin: { global: true },
       } as ContextUser,
     })
 

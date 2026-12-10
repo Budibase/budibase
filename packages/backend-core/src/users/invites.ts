@@ -3,7 +3,7 @@ import { Invite, UserRoles } from "@budibase/types"
 export interface InviteUserAssignments {
   roles: UserRoles
   admin: { global: boolean }
-  builder?: { global: boolean; creator?: boolean; apps?: string[] }
+  builder?: Invite["info"]["builder"]
   userGroups?: string[]
 }
 
@@ -30,7 +30,7 @@ export function deriveUserFieldsFromInvite(
   }
 
   if (info.builder || hasCreatorPerms || uniqueBuilderApps.length) {
-    assignments.builder = { global: info.builder?.global || false }
+    assignments.builder = {}
     if (hasCreatorPerms) {
       assignments.builder.creator = true
     }

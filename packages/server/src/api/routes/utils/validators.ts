@@ -168,9 +168,9 @@ export function publicApiUserValidator() {
         .unique()
         .optional(),
       builder: Joi.object({
-        global: Joi.boolean().optional(),
         apps: Joi.array().items(Joi.string()).optional(),
         creator: Joi.boolean().optional(),
+        allWorkspaces: Joi.boolean().optional(),
       }).optional(),
     }).unknown(true)
   )

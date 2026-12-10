@@ -162,7 +162,7 @@ export async function enrichUserRolesFromGroups(user: User) {
     })
   }
   const builderAppIds = await getGroupBuilderAppIds(user, { groups })
-  if (builderAppIds.length && !user.builder?.global) {
+  if (builderAppIds.length && !usersCore.isAdmin(user)) {
     const existing = user.builder?.apps || []
     user.builder = {
       ...user.builder,

@@ -790,7 +790,7 @@ describe("/api/resources/usage", () => {
       })
       const admin = await config.createUser({
         admin: { global: true },
-        builder: { global: false },
+        builder: {},
       })
 
       await config.withUser(admin, async () => {

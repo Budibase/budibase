@@ -22,7 +22,6 @@ describe("public workspace groups", () => {
     config.user = await config.globalUser({
       email: structures.users.newEmail(),
       admin: { global: true },
-      builder: { global: true },
     })
   })
 
@@ -116,12 +115,12 @@ describe("public workspace groups", () => {
   )
 
   it.each([true, false])(
-    "rejects non-admin API keys (global builder: %s)",
+    "rejects non-admin API keys (workspace builder: %s)",
     async builder => {
       const user = await config.globalUser({
         email: structures.users.newEmail(),
         admin: { global: false },
-        builder: { global: builder },
+        builder: builder ? { apps: [config.getProdWorkspaceId()] } : {},
         roles: { [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.ADMIN },
       })
 

@@ -71,7 +71,7 @@ describe("syncGlobalUsers", () => {
     const user1 = await config.createUser({ admin: { global: true } })
     const user2 = await config.createUser({
       admin: { global: false },
-      builder: { global: true },
+      builder: { apps: [config.getProdWorkspaceId()] },
     })
     await config.doInContext(config.devWorkspaceId, async () => {
       let metadata = await rawUserMetadata()
@@ -106,14 +106,14 @@ describe("syncGlobalUsers", () => {
     tk.freeze(initalDate)
     const user1 = await config.createUser({
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
     })
     const user2 = await config.createUser({
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
     })
     await config.doInContext(config.devWorkspaceId, async () => {
       let metadata = await rawUserMetadata()
@@ -140,7 +140,7 @@ describe("syncGlobalUsers", () => {
         email: user1.email,
         firstName: user1.firstName,
         lastName: user1.lastName,
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
 
         roleId: "BASIC",
@@ -161,7 +161,7 @@ describe("syncGlobalUsers", () => {
       firstName: "",
       lastName: "",
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -185,7 +185,7 @@ describe("syncGlobalUsers", () => {
       firstName: "Only",
       lastName: "",
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -209,7 +209,7 @@ describe("syncGlobalUsers", () => {
       firstName: "",
       lastName: "SurnameOnly",
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -234,7 +234,7 @@ describe("syncGlobalUsers", () => {
         user: {
           _id: "us_sso_tokens_fetch",
           admin: { global: false },
-          builder: { global: false },
+          builder: {},
           roles: {
             [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
           },
@@ -276,7 +276,7 @@ describe("syncGlobalUsers", () => {
         user: {
           _id: "us_sso_tokens_single",
           admin: { global: false },
-          builder: { global: false },
+          builder: {},
           roles: {
             [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
           },
@@ -311,7 +311,7 @@ describe("syncGlobalUsers", () => {
     tk.freeze(new Date())
     const user1 = await config.createUser({
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -347,7 +347,7 @@ describe("syncGlobalUsers", () => {
       firstName: "Jane",
       lastName: "Doe",
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -376,7 +376,7 @@ describe("syncGlobalUsers", () => {
       firstName: "Persisted",
       lastName: "Token",
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -421,7 +421,7 @@ describe("syncGlobalUsers", () => {
   it("removes stale SSO tokens from persisted metadata during sync", async () => {
     const user = await config.createUser({
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -464,7 +464,7 @@ describe("syncGlobalUsers", () => {
   it("workspace users are not synced if not specified", async () => {
     const user = await config.createUser({
       admin: { global: false },
-      builder: { global: false },
+      builder: {},
     })
     await config.doInContext(config.devWorkspaceId, async () => {
       await syncGlobalUsers()
@@ -483,11 +483,11 @@ describe("syncGlobalUsers", () => {
       const group = await proSdk.groups.save(structures.userGroups.userGroup())
       const user1 = await config.createUser({
         admin: { global: false },
-        builder: { global: false },
+        builder: {},
       })
       const user2 = await config.createUser({
         admin: { global: false },
-        builder: { global: false },
+        builder: {},
       })
       await proSdk.groups.addUsers(group.id, [user1._id!, user2._id!])
 
@@ -527,11 +527,11 @@ describe("syncGlobalUsers", () => {
       const group = await proSdk.groups.save(structures.userGroups.userGroup())
       const user1 = await config.createUser({
         admin: { global: false },
-        builder: { global: false },
+        builder: {},
       })
       const user2 = await config.createUser({
         admin: { global: false },
-        builder: { global: false },
+        builder: {},
       })
       await proSdk.groups.updateGroupApps(group.id, {
         appsToAdd: [

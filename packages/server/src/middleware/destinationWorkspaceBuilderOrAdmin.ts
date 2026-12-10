@@ -7,7 +7,7 @@ export async function destinationWorkspaceBuilderOrAdmin(
   next: Next
 ) {
   const { toWorkspace } = ctx.request.body
-  if (!users.isAdminOrBuilder(ctx.user, toWorkspace)) {
+  if (!users.isBuilder(ctx.user, toWorkspace)) {
     ctx.throw(403, "Only app builders or admins can duplicate resources.")
   }
   return next()

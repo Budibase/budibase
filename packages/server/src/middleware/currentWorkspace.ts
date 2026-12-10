@@ -63,7 +63,7 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
     if (
       isApiKey(ctx) &&
       !ctx.internal &&
-      !users.isAdminOrBuilder(globalUser, workspaceId)
+      !users.isBuilder(globalUser, workspaceId)
     ) {
       ctx.throw(403, "API key requires builder or global admin access")
     }

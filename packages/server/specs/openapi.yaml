@@ -298,8 +298,6 @@ components:
           email: test@example.com
           roles:
             app_957b12f943d348faa61db7e18e088d0f: BASIC
-          builder:
-            global: false
           admin:
             global: true
           tenantId: default
@@ -320,8 +318,6 @@ components:
             email: test@example.com
             roles:
               app_957b12f943d348faa61db7e18e088d0f: BASIC
-            builder:
-              global: false
             admin:
               global: true
             tenantId: default
@@ -1636,10 +1632,20 @@ components:
             be set on a business or enterprise license.
           type: object
           properties:
-            global:
-              description: If set to true the user will be able to build any app in the
-                system.
+            creator:
+              description: Grants permission to create workspaces.
               type: boolean
+            allWorkspaces:
+              description: Present for migrated Developers with builder access to all current
+                and future workspaces. This permission cannot be granted through
+                the API.
+              type: boolean
+              readOnly: true
+            apps:
+              description: Workspace IDs where the user has builder access.
+              type: array
+              items:
+                type: string
         admin:
           description: Describes if the user is an admin user or not. This field can only
             be set on a business or enterprise license.
@@ -1707,10 +1713,20 @@ components:
                 be set on a business or enterprise license.
               type: object
               properties:
-                global:
-                  description: If set to true the user will be able to build any app in the
-                    system.
+                creator:
+                  description: Grants permission to create workspaces.
                   type: boolean
+                allWorkspaces:
+                  description: Present for migrated Developers with builder access to all current
+                    and future workspaces. This permission cannot be granted
+                    through the API.
+                  type: boolean
+                  readOnly: true
+                apps:
+                  description: Workspace IDs where the user has builder access.
+                  type: array
+                  items:
+                    type: string
             admin:
               description: Describes if the user is an admin user or not. This field can only
                 be set on a business or enterprise license.
@@ -1779,10 +1795,20 @@ components:
                   be set on a business or enterprise license.
                 type: object
                 properties:
-                  global:
-                    description: If set to true the user will be able to build any app in the
-                      system.
+                  creator:
+                    description: Grants permission to create workspaces.
                     type: boolean
+                  allWorkspaces:
+                    description: Present for migrated Developers with builder access to all current
+                      and future workspaces. This permission cannot be granted
+                      through the API.
+                    type: boolean
+                    readOnly: true
+                  apps:
+                    description: Workspace IDs where the user has builder access.
+                    type: array
+                    items:
+                      type: string
               admin:
                 description: Describes if the user is an admin user or not. This field can only
                   be set on a business or enterprise license.
@@ -1956,9 +1982,6 @@ components:
           description: Allow setting users to builders per app.
           required:
             - appId
-        builder:
-          type: boolean
-          description: Add/remove global builder permissions from the list of users.
         admin:
           type: boolean
           description: Add/remove global admin permissions from the list of users.
@@ -1995,9 +2018,6 @@ components:
           description: Allow setting users to builders per app.
           required:
             - appId
-        builder:
-          type: boolean
-          description: Add/remove global builder permissions from the list of users.
         admin:
           type: boolean
           description: Add/remove global admin permissions from the list of users.

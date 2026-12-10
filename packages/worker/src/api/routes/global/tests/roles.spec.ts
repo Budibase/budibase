@@ -201,6 +201,20 @@ describe("/api/global/roles", () => {
     })
   })
 
+  it("allows a Creator to read the roles of an assigned workspace", async () => {
+    const user = await config.createUser({
+      ...structures.users.user(),
+      builder: { creator: true, apps: [workspaceId] },
+      roles: { [workspaceId]: "CREATOR" },
+    })
+    await config.createSession(user)
+
+    const result = await config.withUser(user, () =>
+      config.api.roles.find(workspaceId)
+    )
+    expect(result.body.name).toBe("New App")
+  })
+
   describe("DELETE /api/global/roles/:appId", () => {
     async function createBuilderUser(forWorkspaces: string[] = []) {
       const builderUser = structures.users.builderUser()

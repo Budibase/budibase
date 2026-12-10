@@ -172,19 +172,52 @@ export async function getCode(
   tenantId?: string
 ): Promise<Invite> {
   const resolvedTenantId = tenantId || getTenantId()
-  return await withInviteListLock(resolvedTenantId, async () => {
-    const found = await findInviteInList(code, resolvedTenantId)
+  const read = () =>
+    withInviteListLock(resolvedTenantId, async () => {
+      const found = await findInviteInList(code, resolvedTenantId)
 
-    const { list, invite } = found
-    if (invite.expiresAt <= Date.now()) {
-      delete list.invites[code]
-      await saveInviteList(list.tenantId, list)
-      throw new Error(INVALID_INVITE_MESSAGE)
+      const { list, invite } = found
+      if (invite.expiresAt <= Date.now()) {
+        delete list.invites[code]
+        await saveInviteList(list.tenantId, list)
+        throw new Error(INVALID_INVITE_MESSAGE)
+      }
+
+      return {
+        email: invite.email,
+        info: invite.info,
+      }
+    })
+
+  const invite = await read()
+  if (invite.info.builder && "global" in invite.info.builder) {
+    const { migrateLegacyDevelopers } = await import(
+      "../users/legacyDeveloperMigration"
+    )
+    await migrateLegacyDevelopers(resolvedTenantId)
+    return read()
+  }
+  return invite
+}
+
+export async function migrateInvitePermissions(
+  migrate: (info: Invite["info"]) => Promise<Invite["info"]>
+) {
+  const tenantId = getTenantId()
+  await withInviteListLock(tenantId, async () => {
+    const list = await loadInviteList(tenantId)
+    if (!list) {
+      return
     }
-
-    return {
-      email: invite.email,
-      info: invite.info,
+    const { changed } = pruneExpiredInvites(list)
+    let migrated = false
+    for (const invite of Object.values(list.invites)) {
+      const info = await migrate(invite.info)
+      migrated ||= info !== invite.info
+      invite.info = info
+    }
+    if (changed || migrated) {
+      await saveInviteList(tenantId, list)
     }
   })
 }

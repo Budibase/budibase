@@ -1,4 +1,4 @@
-import { context, db, logging } from "@budibase/backend-core"
+import { cache, context, db, logging } from "@budibase/backend-core"
 
 import tracer from "dd-trace"
 import { WorkspaceMigration, doInMigrationLock } from "."
@@ -142,6 +142,10 @@ export async function processMigrations(
           console.log(
             `Workspace migrations to run for "${workspaceIdToMigrate}" - ${pendingMigrations.map(m => m.id).join(",")}`
           )
+
+          if (pendingMigrations.length) {
+            await cache.user.migrateLegacyDevelopers(context.getTenantId())
+          }
 
           let migrationIndex = 0
           for (const {

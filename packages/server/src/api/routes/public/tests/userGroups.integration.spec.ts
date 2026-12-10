@@ -66,7 +66,6 @@ describe("public user memberships through the worker", () => {
     })
     admin = await config.globalUser({
       admin: { global: true },
-      builder: { global: true },
     })
     config.user = admin
   })
@@ -236,11 +235,11 @@ describe("public user memberships through the worker", () => {
   it("rejects a non-admin API key without changing memberships", async () => {
     const group = await config.createGroup()
     const target = await config.globalUser({
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
     const builder = await config.globalUser({
-      builder: { global: true },
+      builder: { apps: [config.getProdWorkspaceId()] },
       admin: { global: false },
     })
 

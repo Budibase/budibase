@@ -98,6 +98,7 @@ export async function getCachedSelf(
 }
 
 export async function getRawGlobalUser(userId: string): Promise<User> {
+  await cache.user.migrateLegacyDevelopers(context.getTenantId())
   const db = tenancy.getGlobalDB()
   const globalId = getGlobalIDFromUserMetadataID(userId)
   if (!globalId.startsWith(`${dbCore.DocumentType.USER}${dbCore.SEPARATOR}`)) {
@@ -113,6 +114,7 @@ export async function getGlobalUser(userId: string): Promise<ContextUser> {
 }
 
 export async function getRawGlobalUsers(userIds?: string[]): Promise<User[]> {
+  await cache.user.migrateLegacyDevelopers(context.getTenantId())
   const db = tenancy.getGlobalDB()
   let globalUsers: User[]
   if (userIds) {

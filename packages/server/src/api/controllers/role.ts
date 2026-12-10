@@ -252,7 +252,7 @@ export async function accessible(ctx: UserCtx<void, AccessibleRolesResponse>) {
   if (Array.isArray(roleHeader)) {
     ctx.throw(400, `Too many roles specified in ${Header.PREVIEW_ROLE} header`)
   }
-  const isBuilder = ctx.user && sharedSdk.users.isAdminOrBuilder(ctx.user)
+  const isBuilder = ctx.user && sharedSdk.users.isBuilder(ctx.user)
   let roleIds: string[] = []
   if (!roleHeader && isBuilder) {
     const appId = context.getWorkspaceId()

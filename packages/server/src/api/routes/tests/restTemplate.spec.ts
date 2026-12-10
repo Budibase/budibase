@@ -86,16 +86,16 @@ describe("/rest-templates", () => {
   it.each([
     {
       scope: "workspace",
-      permissions: () => ({ apps: [config.getProdWorkspaceId()] }),
+      permissions: () => ({ builder: { apps: [config.getProdWorkspaceId()] } }),
     },
-    { scope: "global", permissions: () => ({ global: true }) },
+    {
+      scope: "admin",
+      permissions: () => ({ admin: { global: true }, builder: {} }),
+    },
   ])(
     "allows $scope builders to upload, list, update and delete templates",
     async ({ scope, permissions }) => {
-      const builder = await config.globalUser({
-        builder: permissions(),
-        admin: { global: false },
-      })
+      const builder = await config.globalUser(permissions())
 
       await config.withUser(builder, async () => {
         const template = await uploadExampleTemplate(`${scope} builder API`)
@@ -133,7 +133,7 @@ describe("/rest-templates", () => {
   )
 
   it.each([
-    { role: "end users", builder: { global: false } },
+    { role: "end users", builder: {} },
     {
       role: "builders from another workspace",
       builder: { apps: ["app_other"] },

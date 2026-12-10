@@ -11,89 +11,32 @@ import {
 } from "@budibase/types"
 import { getProdWorkspaceID } from "./workspaces"
 
-// Checks whether a user is specifically a builder for a workspace.
-// Global builders do not require a workspace-specific permission.
 export function isBuilder(
-  user?: UserBuilderInfo,
+  user?: UserBuilderInfo & UserAdminInfo,
   workspaceId?: string
 ): boolean {
-  if (!user) {
-    return false
-  }
-  if (user.builder?.global) {
-    return true
-  } else if (
-    workspaceId &&
-    user.builder?.apps?.includes(getProdWorkspaceID(workspaceId))
-  ) {
-    return true
-  }
-  return false
-}
-
-export function isGlobalBuilder(
-  user: UserBuilderInfo & UserAdminInfo
-): boolean {
-  return (isBuilder(user) && !hasAppBuilderPermissions(user)) || isAdmin(user)
+  return (
+    isAdmin(user) ||
+    user?.builder?.allWorkspaces === true ||
+    !!(
+      workspaceId &&
+      user?.builder?.apps?.includes(getProdWorkspaceID(workspaceId))
+    )
+  )
 }
 
 export function canCreateApps(user: User | ContextUser): boolean {
-  return isGlobalBuilder(user) || hasCreatorPermissions(user)
+  return isAdmin(user) || hasCreatorPermissions(user)
 }
 
-// alias for hasAdminPermission, currently do the same thing
-// in future whether someone has admin permissions and whether they are
-// an admin for a specific resource could be separated
 export function isAdmin(user?: UserAdminInfo): boolean {
-  if (!user) {
-    return false
-  }
   return hasAdminPermissions(user)
 }
 
-export function isAdminOrWorkspaceBuilder(
-  user: UserBuilderInfo & UserAdminInfo,
-  workspaceId: string
+export function hasAppBuilderPermissions(
+  user?: UserBuilderInfo & UserAdminInfo
 ): boolean {
-  if (!user) {
-    return false
-  }
-
-  if (isAdmin(user)) {
-    return true
-  }
-
-  if (
-    workspaceId &&
-    user.builder?.apps?.includes(getProdWorkspaceID(workspaceId))
-  ) {
-    return true
-  }
-
-  return false
-}
-
-export function isAdminOrBuilder(
-  user: UserBuilderInfo & UserAdminInfo,
-  workspaceId?: string
-): boolean {
-  return isBuilder(user, workspaceId) || isAdmin(user)
-}
-
-export function isAdminOrGlobalBuilder(
-  user: UserBuilderInfo & UserAdminInfo
-): boolean {
-  return isGlobalBuilder(user) || isAdmin(user)
-}
-
-// Checks whether they can build within a workspace without being a global builder.
-export function hasAppBuilderPermissions(user?: UserBuilderInfo): boolean {
-  if (!user) {
-    return false
-  }
-  const workspaceCount = user.builder?.apps?.length
-  const isGlobalBuilder = !!user.builder?.global
-  return !isGlobalBuilder && workspaceCount != null && workspaceCount > 0
+  return !isBuilder(user) && !!user?.builder?.apps?.length
 }
 
 function hasAppCreatorPermissions(user?: Partial<UserRoleInfo>): boolean {
@@ -104,12 +47,14 @@ function hasAppCreatorPermissions(user?: Partial<UserRoleInfo>): boolean {
 }
 
 // Checks whether a user can build any workspace.
-export function hasBuilderPermissions(user?: UserBuilderInfo): boolean {
+export function hasBuilderPermissions(
+  user?: UserBuilderInfo & UserAdminInfo
+): boolean {
   if (!user) {
     return false
   }
   return (
-    user.builder?.global ||
+    isBuilder(user) ||
     hasAppBuilderPermissions(user) ||
     hasCreatorPermissions(user)
   )
@@ -136,13 +81,7 @@ export function isCreator(
   if (!user) {
     return false
   }
-  return (
-    isGlobalBuilder(user!) ||
-    hasAdminPermissions(user) ||
-    hasCreatorPermissions(user) ||
-    hasAppBuilderPermissions(user) ||
-    hasAppCreatorPermissions(user)
-  )
+  return hasBuilderPermissions(user) || hasAppCreatorPermissions(user)
 }
 
 export function getGlobalUserID(userId?: string): string | undefined {

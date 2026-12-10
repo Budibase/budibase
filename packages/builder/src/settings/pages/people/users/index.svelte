@@ -164,12 +164,15 @@
                 })
             : []
         const workspaceRoleGroupRole = workspaceRoleGroupRoles[0]
-        const workspaceRole =
-          workspaceRoleFromUser ||
-          (workspaceRoleGroupRole ? Constants.Roles.GROUP : undefined)
+        const workspaceRoleFromGroup = workspaceRoleGroupRole
+          ? Constants.Roles.GROUP
+          : undefined
+        const workspaceRole = user.builder?.allWorkspaces
+          ? Constants.Roles.CREATOR
+          : workspaceRoleFromUser || workspaceRoleFromGroup
         const isGroupUser = workspaceRole === Constants.Roles.GROUP
-        const isWorkspaceTenantAdmin =
-          isWorkspaceOnly && role.value === Constants.BudibaseRoles.Admin
+        const hasTenantWideWorkspaceAccess =
+          isWorkspaceOnly && sdk.users.isBuilder(user)
         return {
           ...user,
           name: user.firstName ? user.firstName + " " + user.lastName : "",
@@ -182,7 +185,7 @@
             role.value === Constants.BudibaseRoles.Owner ||
             $auth.user?.email === user.email ||
             isGroupUser ||
-            isWorkspaceTenantAdmin
+            hasTenantWideWorkspaceAccess
               ? false
               : true,
           apps: sdk.users.userAppAccessList(user, allGroups),

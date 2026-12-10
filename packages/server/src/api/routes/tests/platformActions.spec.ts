@@ -97,7 +97,6 @@ describe("/api/actions", () => {
       const builder = await config.createUser({
         admin: { global: false },
         builder: {
-          global: false,
           apps: [config.getProdWorkspaceId()],
         },
       })
@@ -143,7 +142,6 @@ describe("/api/actions", () => {
       const workspaceB: Workspace = await config.createWorkspace()
       const user = await config.createUser({
         builder: {
-          global: false,
           apps: [dbCore.getProdWorkspaceID(workspaceB.appId)],
         },
         admin: { global: false },

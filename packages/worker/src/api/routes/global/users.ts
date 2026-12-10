@@ -27,11 +27,18 @@ function buildAdminInitValidation() {
   )
 }
 
+const inviteUserInfoSchema = Joi.object({
+  builder: Joi.object({
+    creator: Joi.boolean(),
+    apps: Joi.array().items(Joi.string()),
+  }),
+}).unknown(true)
+
 function buildInviteValidation() {
   // prettier-ignore
   return auth.joiValidator.body(Joi.object({
     email: Joi.string().required(),
-    userInfo: Joi.object().optional(),
+    userInfo: inviteUserInfoSchema.optional(),
   }).required())
 }
 
@@ -40,7 +47,7 @@ function buildInviteMultipleValidation() {
   return auth.joiValidator.body(Joi.array().required().items(
     Joi.object({
       email: Joi.string(),
-      userInfo: Joi.object().optional(),
+      userInfo: inviteUserInfoSchema.optional(),
     })
   ))
 }
