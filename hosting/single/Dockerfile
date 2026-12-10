@@ -2,17 +2,30 @@
 ARG BASEIMG=budibase/database:2.1.0
 FROM budibase/minio:final AS minio
 
-FROM node:26.15.0-bookworm-slim AS build
+FROM node:26.15.0-bookworm-slim AS yarn
+RUN npm install --global corepack@0.37.0 && corepack enable
+
+FROM yarn AS lockfile
+WORKDIR /app
+COPY package.json yarn.lock .yarnrc.yml ./
+COPY --parents packages/*/package.json ./
+
+# Validate the full workspace lockfile before pruning the production manifests.
+ARG TARGETPLATFORM
+RUN --mount=type=cache,id=budibase-yarn4-${TARGETPLATFORM},target=/var/cache/yarn,sharing=locked \
+    cp yarn.lock yarn.lock.original \
+    && YARN_GLOBAL_FOLDER=/var/cache/yarn yarn install --mode=update-lockfile \
+    && (cmp yarn.lock.original yarn.lock || { echo "The Yarn lockfile is out of date" >&2; exit 1; })
+
+FROM yarn AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
-RUN npm install --global corepack@0.37.0 && corepack enable
 
 # Copy and install dependencies
 WORKDIR /app
-COPY package.json .
-COPY yarn.lock .
-COPY .yarnrc.yml .
+COPY package.json .yarnrc.yml ./
+COPY --from=lockfile /app/yarn.lock .
 
 COPY packages/server/package.json packages/server/package.json
 COPY packages/worker/package.json packages/worker/package.json

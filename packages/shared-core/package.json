@@ -11,7 +11,7 @@
     "prebuild": "rimraf dist/",
     "build": "yarn prebuild && node ../../scripts/build.js && yarn build:types",
     "build:dev": "yarn prebuild && yarn run -T tsc --build --watch --preserveWatchOutput",
-    "build:types": " tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
+    "build:types": "yarn run -T tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
     "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null",
     "test": "yarn run -T jest",
     "test:watch": "yarn test --watchAll"

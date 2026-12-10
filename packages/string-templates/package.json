@@ -20,7 +20,7 @@
     "dev": "rollup -cw",
     "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null",
     "test": "yarn run -T jest",
-    "manifest": "ts-node ./scripts/gen-collection-info.ts"
+    "manifest": "node ./scripts/gen-collection-info.ts"
   },
   "dependencies": {
     "@budibase/handlebars-helpers": "^0.13.2",

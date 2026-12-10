@@ -404,6 +404,8 @@ jobs:
           node-version-file: .nvmrc
 
       - uses: ./.github/actions/setup-yarn
+        if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
+
       - name: Restore hoisted node_modules cache
         if: needs.compute-affected-jobs.outputs.run_worker_tests == 'true'
         uses: actions/cache/restore@v5
@@ -504,6 +506,7 @@ jobs:
           node-version-file: .nvmrc
 
       - uses: ./.github/actions/setup-yarn
+        if: needs.compute-affected-jobs.outputs.run_server_tests == 'true'
 
       - name: Restore hoisted node_modules cache
         if: needs.compute-affected-jobs.outputs.run_server_tests == 'true'
