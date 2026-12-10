@@ -256,22 +256,6 @@ export async function sendAutomationAttachmentsToStorage(
 async function generateAttachmentRow(attachment: AutomationAttachment) {
   const prodAppId = context.getProdWorkspaceId()
 
-  async function uploadToS3(
-    extension: string,
-    content: objectStore.StreamTypes
-  ) {
-    const fileName = `${uuid.v4()}${extension}`
-    const s3Key = `${prodAppId}/attachments/${fileName}`
-
-    await objectStore.streamUpload({
-      bucket: objectStore.ObjectStoreBuckets.APPS,
-      stream: content,
-      filename: s3Key,
-    })
-
-    return s3Key
-  }
-
   async function getSize(s3Key: string) {
     return (
       await objectStore.getObjectMetadata(
@@ -283,10 +267,7 @@ async function generateAttachmentRow(attachment: AutomationAttachment) {
 
   try {
     const { filename } = attachment
-    let extension = path.extname(filename)
-    if (extension.startsWith(".")) {
-      extension = extension.substring(1, extension.length)
-    }
+    const extension = path.extname(filename).slice(1)
     const attachmentResult =
       await objectStore.processAutomationAttachment(attachment)
 
@@ -297,7 +278,18 @@ async function generateAttachmentRow(attachment: AutomationAttachment) {
     ) {
       s3Key = attachmentResult.path
     } else {
-      s3Key = await uploadToS3(extension, attachmentResult.content)
+      const suffix = extension ? `.${extension}` : ""
+      s3Key = `${prodAppId}/attachments/${uuid.v4()}${suffix}`
+      const isPdf = extension.toLowerCase() === "pdf"
+
+      // Only PDFs are previewed inline on the application origin.
+      await objectStore.streamUpload({
+        bucket: objectStore.ObjectStoreBuckets.APPS,
+        filename: s3Key,
+        stream: attachmentResult.content,
+        type: isPdf ? "application/pdf" : "application/octet-stream",
+        extra: { ContentDisposition: isPdf ? "inline" : "attachment" },
+      })
     }
 
     const size = await getSize(s3Key)

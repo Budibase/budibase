@@ -116,7 +116,7 @@ describe("test the create row action", () => {
       tableId: attachmentTable._id,
     }
 
-    let filename = "test1.txt"
+    let filename = "quote.pdf"
     let presignedUrl = await uploadTestFile(filename)
     let attachmentObject = [
       {
@@ -157,8 +157,37 @@ describe("test the create row action", () => {
       Key: s3Key,
     })
 
-    expect(objectData).toBeDefined()
+    expect(s3Key).toMatch(/\.pdf$/)
+    expect(objectData.ContentType).toBe("application/pdf")
+    expect(objectData.ContentDisposition).toBe("inline")
     expect(objectData.ContentLength).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ["page.html", /\.html$/],
+    ["drawing.SVG", /\.SVG$/],
+    ["README", /\/attachments\/[a-f0-9-]{36}$/],
+  ] as const)("stores %s as a download", async (filename, keyPattern) => {
+    const table = await config.api.table.save(basicTableWithAttachmentField())
+    const url = await uploadTestFile("source.bin")
+    const result = await createAutomationBuilder(config)
+      .onAppAction()
+      .createRow({
+        row: {
+          tableId: table._id,
+          single_file_attachment: { filename, url },
+        },
+      })
+      .test({ fields: {} })
+
+    const { key } = result.steps[0].outputs.row.single_file_attachment
+    const metadata = await objectStore.ObjectStore().headObject({
+      Bucket: objectStore.ObjectStoreBuckets.APPS,
+      Key: key,
+    })
+    expect(key).toMatch(keyPattern)
+    expect(metadata.ContentType).toBe("application/octet-stream")
+    expect(metadata.ContentDisposition).toBe("attachment")
   })
 
   it("should check that an single attachment field is sent to storage and parsed", async () => {
