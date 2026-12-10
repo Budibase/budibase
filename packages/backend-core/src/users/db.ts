@@ -117,7 +117,7 @@ export class UserDB {
       requirePassword: true,
     },
     tenantId: string,
-    dbUser?: any,
+    dbUser?: User,
     account?: Account
   ): Promise<User> {
     let { password, _id } = user
@@ -178,13 +178,28 @@ export class UserDB {
 
     _id = _id || dbUtils.generateGlobalUserID()
 
-    const fullUser = {
+    const fullUser: User = {
       createdAt: Date.now(),
       ...dbUser,
       ...user,
       _id,
       password: hashedPassword,
       tenantId,
+    }
+    if (fullUser.builder) {
+      const { allWorkspaces, ...builder } = fullUser.builder
+      if (allWorkspaces && !dbUser?.builder?.allWorkspaces) {
+        throw new HTTPError(
+          "All-workspace builder access is reserved for migrated Developers.",
+          403
+        )
+      }
+      fullUser.builder =
+        dbUser?.builder?.allWorkspaces &&
+        builder.creator !== false &&
+        !isAdmin(fullUser)
+          ? { ...builder, creator: true, allWorkspaces: true }
+          : builder
     }
     // make sure the roles object is always present
     if (!fullUser.roles) {

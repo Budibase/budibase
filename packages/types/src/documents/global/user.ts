@@ -67,6 +67,7 @@ export interface UserBuilderInfo {
   builder?: {
     apps?: string[]
     creator?: boolean
+    allWorkspaces?: boolean
   }
 }
 

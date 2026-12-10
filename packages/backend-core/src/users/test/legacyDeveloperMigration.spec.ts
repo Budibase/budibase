@@ -14,7 +14,7 @@ describe("legacy Developer migration", () => {
     config.newTenant()
   })
 
-  it("backfills existing workspaces for every legacy Developer and pending invitation", async () => {
+  it("grants existing Developers all-workspace access and scopes pending invites", async () => {
     await config.doInTenant(async () => {
       const db = getGlobalDB()
       const tenantId = config.getTenantId()
@@ -46,27 +46,25 @@ describe("legacy Developer migration", () => {
       const workspaceIds = expect.arrayContaining([existing, unpublished])
 
       expect(migrated).toMatchObject({
-        builder: { creator: true, apps: workspaceIds },
-        roles: {
-          [existing]: "CREATOR",
-          [unpublished]: "CREATOR",
-          app_test: "admin",
-        },
+        builder: { creator: true, allWorkspaces: true },
+        roles: { app_test: "admin" },
       })
       expect(migrated.builder).not.toHaveProperty("global")
       expect(isBuilder(migrated, `app_dev_${tenantId}_unpublished`)).toBe(true)
-      expect(isBuilder(migrated, "app_future")).toBe(false)
-      expect(migratedAdmin.builder).not.toHaveProperty("global")
+      expect(isBuilder(migrated, `app_${tenantId}_future`)).toBe(true)
+      expect(isBuilder(migrated, "app_other-tenant_workspace")).toBe(false)
+      expect(migratedAdmin.builder).toEqual({})
       expect(isBuilder(migratedAdmin, "app_future")).toBe(true)
       expect(invite.info).toMatchObject({
         builder: { creator: true, apps: workspaceIds },
         apps: { [existing]: "CREATOR", [unpublished]: "CREATOR" },
       })
       expect(invite.info.builder).not.toHaveProperty("global")
+      expect(invite.info.builder).not.toHaveProperty("allWorkspaces")
     })
   })
 
-  it("keeps Creator permission in tenants without workspaces", async () => {
+  it("allows access to workspaces added after the migration", async () => {
     await config.doInTenant(async () => {
       const db = getGlobalDB()
       const tenantId = config.getTenantId()
@@ -81,7 +79,8 @@ describe("legacy Developer migration", () => {
       await getUser({ userId: "us_developer", tenantId })
 
       const migrated = await db.get<User>("us_developer")
-      expect(migrated.builder).toEqual({ creator: true, apps: [] })
+      expect(migrated.builder).toEqual({ creator: true, allWorkspaces: true })
+      expect(isBuilder(migrated, `app_dev_${tenantId}_future`)).toBe(true)
     })
   })
 })

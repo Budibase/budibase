@@ -163,7 +163,7 @@ export async function searchGlobalUsersByApp(
 
 /*
   Return any user who potentially has access to the application
-  Organisation admins and users with explicit workspace access.
+  Users with tenant-wide or explicit workspace access.
 */
 export async function searchGlobalUsersByAppAccess(
   appId: any,
@@ -174,6 +174,9 @@ export async function searchGlobalUsersByAppAccess(
   let orQuery: any[] = [
     {
       "admin.global": true,
+    },
+    {
+      "builder.allWorkspaces": true,
     },
   ]
 

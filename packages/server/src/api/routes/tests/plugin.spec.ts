@@ -134,10 +134,17 @@ describe("/plugins", () => {
     nock.cleanAll()
   })
 
-  it("rejects plugin management for a workspace Creator", async () => {
-    const creator = await config.createUser({
-      builder: { creator: true, apps: [config.getProdWorkspaceId()] },
-    })
+  it.each([
+    {
+      role: "a scoped Creator",
+      builder: () => ({ creator: true, apps: [config.getProdWorkspaceId()] }),
+    },
+    {
+      role: "a grandfathered Creator",
+      builder: () => ({ creator: true, allWorkspaces: true }),
+    },
+  ])("rejects plugin management for $role", async ({ builder }) => {
+    const creator = await config.createUser({ builder: builder() })
 
     await config.withUser(creator, () =>
       request.get("/api/plugin").set(config.defaultHeaders()).expect(403)

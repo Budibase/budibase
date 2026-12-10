@@ -63,6 +63,12 @@ const userSchema = object(
           description: "Grants permission to create workspaces.",
           type: "boolean",
         },
+        allWorkspaces: {
+          description:
+            "Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
+          type: "boolean",
+          readOnly: true,
+        },
         apps: {
           description: "Workspace IDs where the user has builder access.",
           type: "array",

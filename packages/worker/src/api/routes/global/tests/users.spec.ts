@@ -838,6 +838,44 @@ describe("/api/global/users", () => {
       expect(events.user.permissionAdminAssigned).toHaveBeenCalledTimes(1)
     })
 
+    it("rejects all-workspace builder access for a new user", async () => {
+      await config.api.users.saveUser(
+        structures.users.user({
+          builder: { creator: true, allWorkspaces: true },
+        }),
+        403
+      )
+    })
+
+    it("preserves grandfathered Creator access on updates and revokes it on demotion", async () => {
+      const user = await config.createUser({
+        builder: { creator: true },
+      })
+      await config.doInTenant(() =>
+        context.getGlobalDB().put({
+          ...user,
+          builder: { creator: true, allWorkspaces: true },
+        })
+      )
+      const current = (await config.api.users.getUser(user._id!)).body
+      await config.api.users.saveUser({
+        ...current,
+        builder: { creator: true },
+      })
+      const updated = (await config.api.users.getUser(user._id!)).body
+      expect(updated.builder).toMatchObject({
+        creator: true,
+        allWorkspaces: true,
+      })
+
+      await config.api.users.saveUser({
+        ...updated,
+        builder: { creator: false },
+      })
+      const demoted = (await config.api.users.getUser(user._id!)).body
+      expect(demoted.builder).toEqual({ creator: false })
+    })
+
     it("should be able to create a builder user", async () => {
       const user = structures.users.builderUser()
 
@@ -1461,6 +1499,29 @@ describe("/api/global/users", () => {
 
       expect(response.body.data.map((user: User) => user._id)).toEqual([
         selectedUser._id,
+      ])
+    })
+
+    it("includes a grandfathered Creator in an unassigned workspace", async () => {
+      const user = await config.createUser({
+        roles: {},
+        builder: { creator: true },
+      })
+      await config.doInTenant(() =>
+        context.getGlobalDB().put({
+          ...user,
+          builder: { creator: true, allWorkspaces: true },
+        })
+      )
+
+      const response = await config.api.users.searchUsers({
+        workspaceId: `app_${config.getTenantId()}_future`,
+        workspaceRoleId: "ADMIN",
+        query: { oneOf: { _id: [user._id] } },
+      })
+
+      expect(response.body.data).toMatchObject([
+        { _id: user._id, builder: { creator: true, allWorkspaces: true } },
       ])
     })
 

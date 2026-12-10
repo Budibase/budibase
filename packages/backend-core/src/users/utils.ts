@@ -1,13 +1,36 @@
 import { sdk } from "@budibase/shared-core"
-import { ContextUser, User, UserGroup, UserIdentifier } from "@budibase/types"
+import {
+  ContextUser,
+  User,
+  UserGroup,
+  UserIdentifier,
+  type UserAdminInfo,
+  type UserBuilderInfo,
+} from "@budibase/types"
 import * as accountSdk from "../accounts"
 import * as context from "../context"
 import env from "../environment"
 import { EmailUnavailableError } from "../errors"
+import { isUserInWorkspaceTenant } from "../tenancy/tenancy"
 import { getExistingAccounts, getFirstPlatformUser } from "./lookup"
 
+export const isBuilder = (
+  user?: UserBuilderInfo & UserAdminInfo & { tenantId?: string },
+  workspaceId?: string
+): boolean => {
+  if (
+    workspaceId &&
+    user?.builder?.allWorkspaces &&
+    !sdk.users.isAdmin(user) &&
+    env.MULTI_TENANCY &&
+    !isUserInWorkspaceTenant(workspaceId, user)
+  ) {
+    return false
+  }
+  return sdk.users.isBuilder(user, workspaceId)
+}
+
 // extract from shared-core to make easily accessible from backend-core
-export const isBuilder = sdk.users.isBuilder
 export const isAdmin = sdk.users.isAdmin
 export const hasAdminPermissions = sdk.users.hasAdminPermissions
 export const hasBuilderPermissions = sdk.users.hasBuilderPermissions

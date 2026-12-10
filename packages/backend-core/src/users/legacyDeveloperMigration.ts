@@ -14,10 +14,8 @@ const MIGRATION_ID = "migrate-legacy-developers"
 const MIGRATION_DOC_ID = `migration_${MIGRATION_ID}`
 const BATCH_SIZE = 100
 
-interface LegacyPermissions {
-  admin?: { global?: boolean }
+interface LegacyUser extends User {
   builder?: NonNullable<User["builder"]> & { global?: boolean }
-  roles?: User["roles"]
 }
 
 interface MigrationState extends Document {
@@ -41,37 +39,6 @@ async function migrateTenant() {
     const { rev } = await db.put(state)
     state._rev = rev
   }
-  const migratePermissions = async ({
-    admin,
-    builder,
-    roles,
-  }: LegacyPermissions) => {
-    if (!builder || !("global" in builder)) {
-      return
-    }
-
-    const { global, ...scopedBuilder } = builder
-    if (!global || admin?.global) {
-      return { builder: scopedBuilder, roles }
-    }
-
-    if (!state.workspaceIds) {
-      const ids = await getAllWorkspaces({ idsOnly: true })
-      state.workspaceIds = Array.from(new Set(ids.map(getProdWorkspaceID)))
-      await checkpoint()
-    }
-    const apps = Array.from(
-      new Set([...state.workspaceIds, ...(scopedBuilder.apps || [])])
-    )
-    return {
-      builder: { creator: true, apps },
-      roles: {
-        ...roles,
-        ...Object.fromEntries(apps.map(id => [id, "CREATOR"])),
-      },
-    }
-  }
-
   const finishBatch = async () => {
     const userIds = state.pendingUserIds
     if (!userIds?.length) {
@@ -95,7 +62,7 @@ async function migrateTenant() {
   const userParams = getGlobalUserParams(null, { include_docs: true })
   let lastUserId: string | undefined
   while (true) {
-    const { rows } = await db.allDocs<User & LegacyPermissions>({
+    const { rows } = await db.allDocs<LegacyUser>({
       ...userParams,
       ...(lastUserId ? { startkey: lastUserId } : {}),
       limit: BATCH_SIZE + 1,
@@ -111,13 +78,13 @@ async function migrateTenant() {
       if (!user?.builder || !("global" in user.builder)) {
         continue
       }
-      const permissions = await migratePermissions(user)
-      updates.push({
-        ...user,
-        ...permissions,
-        roles: permissions?.roles ?? user.roles,
-      })
-      if (user.builder.global) {
+      const { global, ...builder } = user.builder
+      if (global && !user.admin?.global) {
+        builder.creator = true
+        builder.allWorkspaces = true
+      }
+      updates.push({ ...user, builder })
+      if (global) {
         syncIds.push(user._id!)
       }
     }
@@ -139,11 +106,31 @@ async function migrateTenant() {
   }
 
   await migrateInvitePermissions(async info => {
-    const permissions = await migratePermissions({ ...info, roles: info.apps })
-    if (!permissions) {
+    if (!info.builder || !("global" in info.builder)) {
       return info
     }
-    return { ...info, builder: permissions.builder, apps: permissions.roles }
+
+    const { global, ...builder } = info.builder
+    if (!global || info.admin?.global) {
+      return { ...info, builder }
+    }
+
+    if (!state.workspaceIds) {
+      const ids = await getAllWorkspaces({ idsOnly: true })
+      state.workspaceIds = Array.from(new Set(ids.map(getProdWorkspaceID)))
+      await checkpoint()
+    }
+    const apps = Array.from(
+      new Set([...state.workspaceIds, ...(builder.apps || [])])
+    )
+    return {
+      ...info,
+      builder: { creator: true, apps },
+      apps: {
+        ...info.apps,
+        ...Object.fromEntries(apps.map(id => [id, "CREATOR"])),
+      },
+    }
   })
   state.complete = true
   delete state.workspaceIds

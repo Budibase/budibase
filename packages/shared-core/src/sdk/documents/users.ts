@@ -17,6 +17,7 @@ export function isBuilder(
 ): boolean {
   return (
     isAdmin(user) ||
+    user?.builder?.allWorkspaces === true ||
     !!(
       workspaceId &&
       user?.builder?.apps?.includes(getProdWorkspaceID(workspaceId))
@@ -35,7 +36,7 @@ export function isAdmin(user?: UserAdminInfo): boolean {
 export function hasAppBuilderPermissions(
   user?: UserBuilderInfo & UserAdminInfo
 ): boolean {
-  return !isAdmin(user) && !!user?.builder?.apps?.length
+  return !isBuilder(user) && !!user?.builder?.apps?.length
 }
 
 function hasAppCreatorPermissions(user?: Partial<UserRoleInfo>): boolean {
@@ -53,7 +54,7 @@ export function hasBuilderPermissions(
     return false
   }
   return (
-    isAdmin(user) ||
+    isBuilder(user) ||
     hasAppBuilderPermissions(user) ||
     hasCreatorPermissions(user)
   )
@@ -80,12 +81,7 @@ export function isCreator(
   if (!user) {
     return false
   }
-  return (
-    hasAdminPermissions(user) ||
-    hasCreatorPermissions(user) ||
-    hasAppBuilderPermissions(user) ||
-    hasAppCreatorPermissions(user)
-  )
+  return hasBuilderPermissions(user) || hasAppCreatorPermissions(user)
 }
 
 export function getGlobalUserID(userId?: string): string | undefined {

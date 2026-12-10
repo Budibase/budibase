@@ -170,6 +170,7 @@ export function publicApiUserValidator() {
       builder: Joi.object({
         apps: Joi.array().items(Joi.string()).optional(),
         creator: Joi.boolean().optional(),
+        allWorkspaces: Joi.boolean().optional(),
       }).optional(),
     }).unknown(true)
   )

@@ -95,6 +95,7 @@ const projectSearchUser = (user: User): User => ({
     ? {
         apps: user.builder.apps,
         creator: user.builder.creator,
+        allWorkspaces: user.builder.allWorkspaces,
       }
     : undefined,
   status: user.status,
@@ -525,7 +526,7 @@ const getGlobalPermissionUsers = async () => {
         _id: {
           $regex: `^${db.DocumentType.USER}${db.SEPARATOR}`,
         },
-        "admin.global": true,
+        $or: [{ "admin.global": true }, { "builder.allWorkspaces": true }],
       },
       limit: GLOBAL_PERMISSION_USER_PAGE_LIMIT,
       ...(bookmark ? { bookmark } : {}),

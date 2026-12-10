@@ -139,6 +139,17 @@ describe("public users API", () => {
         expect(newUser.admin?.global).toBe(true)
       })
 
+      it("rejects attempts to grant all-workspace builder access", async () => {
+        await config.api.public.user.create(
+          {
+            email: generator.email({ domain: "example.com" }),
+            roles: {},
+            builder: { creator: true, allWorkspaces: true },
+          },
+          { status: 403 }
+        )
+      })
+
       it("rejects the retired global builder field on create", async () => {
         await config
           .request!.post("/api/public/v1/users")
@@ -261,6 +272,19 @@ describe("public users API", () => {
         )
         .send({ email: user.email, builder: { global: true } })
         .expect(400)
+    })
+
+    it("requires an Organisation admin to revoke grandfathered Creator access", async () => {
+      const creator = await config.globalUser({
+        builder: { creator: true, allWorkspaces: true },
+      })
+      nock.cleanAll()
+      mockWorkerUserAPI(globalUser, creator)
+
+      await config.api.public.user.update(
+        { ...creator, builder: { creator: false } },
+        { status: 403 }
+      )
     })
 
     it("allows app builders to update roles for their workspace", async () => {

@@ -171,7 +171,7 @@
   const isAdmin = $derived(sdk.users.isAdmin($auth.user))
   const isScim = $derived(user?.scimInfo?.isSync)
   const readonly = $derived(!isAdmin || isScim)
-  const privileged = $derived(user ? sdk.users.isAdmin(user) : false)
+  const privileged = $derived(sdk.users.isBuilder(user))
   const nameLabel = $derived(getNameLabel(user))
   const filteredGroups = $derived(
     getFilteredGroups(internalGroups || [], searchTerm)
@@ -438,7 +438,7 @@
       <Heading size="S">Workspaces</Heading>
       {#if privileged}
         <Banner showCloseButton={false}>
-          This user's role grants admin access to all workspaces
+          This user has builder access to all workspaces
         </Banner>
       {:else}
         <Table

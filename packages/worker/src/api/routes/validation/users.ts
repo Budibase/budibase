@@ -11,6 +11,7 @@ let schema: any = {
   lastName: OPTIONAL_STRING,
   builder: Joi.object({
     creator: Joi.boolean().optional(),
+    allWorkspaces: Joi.boolean().optional(),
     apps: Joi.array().items(Joi.string()).optional(),
   }).optional(),
   // maps appId -> roleId for the user
