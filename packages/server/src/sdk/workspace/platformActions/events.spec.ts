@@ -9,22 +9,20 @@ import type {
   PlatformActionSourceType,
 } from "@budibase/types"
 import { DocumentType, SEPARATOR } from "@budibase/types"
-import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../tests/utilities/WorkspaceFixture"
 import { fetchSessionEvents, fetchSessionEventsSummary } from "./events"
 import { encodeKeysetBookmark } from "./pagination"
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5))
 
 describe("platformActions events", () => {
-  const config = new TestConfiguration()
+  const workspace = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await workspace.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(workspace.destroy)
 
   async function createSession({
     environment = "prod",
@@ -37,7 +35,7 @@ describe("platformActions events", () => {
     sourceId: string
     status?: PlatformActionSessionStatus
   }) {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await withContext(async () => {
       const database = events.platformActions.getActionsDB()
       const _id = events.platformActions.getPlatformActionSessionId({
         environment,
@@ -79,7 +77,7 @@ describe("platformActions events", () => {
       await createSession({ environment, sourceType, sourceId })
     }
     const timestamp = new Date().toISOString()
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await withContext(async () => {
       const doc: PlatformActionEvent = {
         _id: [DocumentType.PLATFORM_ACTION_EVENT, utils.newid()].join(
           SEPARATOR
@@ -97,7 +95,7 @@ describe("platformActions events", () => {
   }
 
   async function withContext<T>(fn: () => Promise<T>): Promise<T> {
-    return config.doInContext(config.getProdWorkspaceId(), fn)
+    return workspace.doInContext({ task: fn })
   }
 
   describe("fetchSessionEvents", () => {

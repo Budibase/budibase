@@ -1,11 +1,11 @@
 import { db, events } from "@budibase/backend-core"
-import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../tests/utilities/WorkspaceFixture"
 import { fetchSessions, fetchSessionsSummary } from "./sessions"
 import { fetchSessionEvents, fetchSessionEventsSummary } from "./events"
 import { createSessionsByUpdatedAtView } from "./views"
 
 describe("Actions views during workspace deletion", () => {
-  const config = new TestConfiguration()
+  const config = new WorkspaceFixture()
   const session = {
     environment: "prod" as const,
     sourceType: "agent_session" as const,
@@ -13,10 +13,10 @@ describe("Actions views during workspace deletion", () => {
   }
 
   beforeEach(async () => {
-    await config.newTenant()
+    await config.create()
   })
 
-  afterAll(() => config.end())
+  afterEach(config.destroy)
 
   const deleteDatabases = async () => {
     for (const name of [
@@ -56,7 +56,7 @@ describe("Actions views during workspace deletion", () => {
           },
         })
       await lockAcquired
-      const reading = config.doInContext(workspaceId, async () => read())
+      const reading = config.doInProd(async () => read())
       release()
 
       await Promise.all([
@@ -89,7 +89,7 @@ describe("Actions views during workspace deletion", () => {
       })
 
     try {
-      const creation = config.doInContext(workspaceId, () =>
+      const creation = config.doInProd(() =>
         createSessionsByUpdatedAtView(events.platformActions.getActionsDB())
       )
       await putStarted

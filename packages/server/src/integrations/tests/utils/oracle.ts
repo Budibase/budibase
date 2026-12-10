@@ -126,11 +126,15 @@ export async function getDatasource(): Promise<Datasource> {
 
   const newUser = "a" + generator.guid().replaceAll("-", "")
   const client = await knexClient(datasource)
-  await client.raw(`CREATE USER ${newUser} IDENTIFIED BY password`)
-  await client.raw(
-    `GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE SESSION TO ${newUser}`
-  )
-  await client.raw(`GRANT UNLIMITED TABLESPACE TO ${newUser}`)
+  try {
+    await client.raw(`CREATE USER ${newUser} IDENTIFIED BY password`)
+    await client.raw(
+      `GRANT CONNECT, RESOURCE, CREATE VIEW, CREATE SESSION TO ${newUser}`
+    )
+    await client.raw(`GRANT UNLIMITED TABLESPACE TO ${newUser}`)
+  } finally {
+    await client.destroy()
+  }
   datasource.config!.user = newUser
 
   return datasource

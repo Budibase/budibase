@@ -10,6 +10,21 @@ import {
 } from "@budibase/backend-core"
 import nock from "nock"
 
+jest.mock("@budibase/backend-core", () => {
+  const core = jest.requireActual<typeof import("@budibase/backend-core")>(
+    "@budibase/backend-core"
+  )
+  return {
+    ...core,
+    // Keep startup's background scans from enumerating the shared test database.
+    db: {
+      ...core.db,
+      getAllWorkspaces: jest.fn().mockResolvedValue([]),
+      getDevWorkspaceIDs: jest.fn().mockResolvedValue([]),
+    },
+  }
+})
+
 describe("check BB_ADMIN environment variables", () => {
   const config = new TestConfiguration()
   beforeAll(async () => {

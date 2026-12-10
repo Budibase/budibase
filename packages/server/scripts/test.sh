@@ -7,8 +7,12 @@ export NODE_OPTIONS="--no-node-snapshot --experimental-vm-modules $NODE_OPTIONS"
 if [[ -n $CI ]]
 then
   export NODE_OPTIONS="--max-old-space-size=4096 $NODE_OPTIONS"
-  jest --maxWorkers="${JEST_MAX_WORKERS:-4}" --forceExit --workerIdleMemoryLimit=2000MB --bail "$@"
+  worker_idle_memory_limit=2000MB
+  if [[ "$DATASOURCE" == "none" ]]; then
+    worker_idle_memory_limit=1000MB
+  fi
+  jest --maxWorkers="${JEST_MAX_WORKERS:-4}" --workerIdleMemoryLimit="$worker_idle_memory_limit" --bail "$@"
 else
-  # --maxWorkers performs better in development
-  jest --coverage --maxWorkers=2 --forceExit "$@"
+  # Pass --coverage when you need a coverage report.
+  jest --maxWorkers=2 "$@"
 fi

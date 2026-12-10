@@ -25,10 +25,12 @@ import { zip } from "lodash"
 
 async function init(db = SelectableDatabase.DEFAULT): Promise<Redis | Cluster> {
   return await tracer.trace("Redis.init", async span => {
-    // testing uses a single in memory client
     if (env.MOCK_REDIS) {
       span.addTags({ mock: true })
-      return new MockRedis(getRedisOptions())
+      const client = new MockRedis(getRedisOptions())
+      // Server startup opens 15 clients that share this mock emitter.
+      client.context.modifiedKeyEvents.setMaxListeners(20)
+      return client
     }
 
     let client: Redis | Cluster

@@ -1,9 +1,20 @@
-import env from "../environment"
 import { resetHttpMocking } from "./jestEnv"
+import { settlePlatformActions } from "./settlePlatformActions"
 import * as matchers from "jest-extended"
-import { env as coreEnv, timers } from "@budibase/backend-core"
-import { testContainerUtils } from "@budibase/backend-core/tests"
+import { timers } from "@budibase/backend-core"
 import nock from "nock"
+import type { Server } from "node:http"
+
+declare global {
+  var budibaseRestoreNock: (() => void) | undefined
+  var budibaseTestServers: Set<Server> | undefined
+}
+
+jest.mock("../app", () => {
+  const app = jest.requireActual<typeof import("../app")>("../app")
+  globalThis.budibaseTestServers?.add(app.getServer())
+  return app
+})
 
 expect.extend(matchers)
 if (!process.env.CI) {
@@ -21,10 +32,13 @@ nock.enableNetConnect(host => {
     host.includes("::1")
   )
 })
-
-testContainerUtils.setupEnv(env, coreEnv)
+globalThis.budibaseRestoreNock = () => nock.restore()
 
 afterAll(async () => {
-  timers.cleanup()
-  await resetHttpMocking()
+  try {
+    await settlePlatformActions()
+  } finally {
+    timers.cleanup()
+    await resetHttpMocking()
+  }
 })

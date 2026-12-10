@@ -6,11 +6,7 @@ import {
   StringFieldSubType,
 } from "@budibase/types"
 import { generator } from "@budibase/backend-core/tests"
-import {
-  DatabaseName,
-  datasourceDescribe,
-  knexClient,
-} from "../integrations/tests/utils"
+import { DatabaseName, datasourceDescribe } from "../integrations/tests/utils"
 import { Knex } from "knex"
 
 const mainDescriptions = datasourceDescribe({
@@ -423,20 +419,17 @@ if (mainDescriptions.length) {
 
         beforeEach(async () => {
           const ds = await dsProvider()
-          datasource = ds.datasource!
           const rawDatasource = ds.rawDatasource!
+          client = ds.client!
 
           schema1 = generator.guid().replaceAll("-", "")
           schema2 = generator.guid().replaceAll("-", "")
-
-          client = await knexClient(rawDatasource)
 
           await client.schema.createSchema(schema1)
           await client.schema.createSchema(schema2)
 
           rawDatasource.config!.schema = `${schema1}, ${schema2}`
 
-          client = await knexClient(rawDatasource)
           datasource = await config.api.datasource.create(rawDatasource)
         })
 

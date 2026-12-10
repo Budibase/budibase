@@ -13,6 +13,7 @@ export async function getDatasource(): Promise<Datasource> {
       new GenericContainer(ELASTICSEARCH_IMAGE)
         .withExposedPorts(9200)
         .withEnvironment({
+          ES_JAVA_OPTS: "-Xms512m -Xmx512m",
           // We need to set the discovery type to single-node to avoid the
           // cluster waiting for other nodes to join before starting up.
           "discovery.type": "single-node",

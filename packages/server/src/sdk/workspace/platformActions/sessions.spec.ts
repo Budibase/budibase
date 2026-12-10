@@ -8,7 +8,7 @@ import type {
   PlatformActionSessionIndexDoc,
   PlatformActionSourceType,
 } from "@budibase/types"
-import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../tests/utilities/WorkspaceFixture"
 import { fetchSessions, fetchSessionsSummary } from "./sessions"
 import { encodeKeysetBookmark } from "./pagination"
 import { clearOldHistory } from "./cleanup"
@@ -41,15 +41,13 @@ function buildSessionId({
 }
 
 describe("platformActions sessions", () => {
-  const config = new TestConfiguration()
+  const workspace = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await workspace.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(workspace.destroy)
 
   async function createSession({
     sourceType = "agent_session",
@@ -65,7 +63,7 @@ describe("platformActions sessions", () => {
     extra?: Partial<PlatformActionSessionIndexDoc>
   }) {
     const timestamp = new Date().toISOString()
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    await withContext(async () => {
       const doc: PlatformActionSessionIndexDoc = {
         _id: buildSessionId({ environment, sourceType, sourceId }),
         sourceType,
@@ -83,7 +81,7 @@ describe("platformActions sessions", () => {
   }
 
   async function withContext<T>(fn: () => Promise<T>): Promise<T> {
-    return config.doInContext(config.getProdWorkspaceId(), fn)
+    return workspace.doInContext({ task: fn })
   }
 
   describe("fetchSessions", () => {
@@ -284,27 +282,28 @@ describe("platformActions sessions", () => {
     it("isolates sessions between different workspaces", async () => {
       await createSession({ sourceId: "workspace-1-session" })
 
-      const otherConfig = new TestConfiguration()
-      await otherConfig.newTenant()
+      const otherWorkspace = new WorkspaceFixture()
       try {
-        await otherConfig.doInContext(otherConfig.getProdWorkspaceId(), () =>
-          events.platformActions
-            .getActionsDB()
-            .put<PlatformActionSessionIndexDoc>({
-              _id: buildSessionId({
-                environment: "prod",
+        await otherWorkspace.create()
+        await otherWorkspace.doInContext({
+          task: () =>
+            events.platformActions
+              .getActionsDB()
+              .put<PlatformActionSessionIndexDoc>({
+                _id: buildSessionId({
+                  environment: "prod",
+                  sourceType: "agent_session",
+                  sourceId: "workspace-2-session",
+                }),
                 sourceType: "agent_session",
                 sourceId: "workspace-2-session",
+                environment: "prod",
+                status: "active",
+                actionCount: 1,
+                startedAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
               }),
-              sourceType: "agent_session",
-              sourceId: "workspace-2-session",
-              environment: "prod",
-              status: "active",
-              actionCount: 1,
-              startedAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            })
-        )
+        })
 
         const { sessions } = await withContext(() =>
           fetchSessions({ limit: 10 })
@@ -312,7 +311,7 @@ describe("platformActions sessions", () => {
 
         expect(sessions.map(s => s.sourceId)).toEqual(["workspace-1-session"])
       } finally {
-        otherConfig.end()
+        await otherWorkspace.destroy()
       }
     })
 

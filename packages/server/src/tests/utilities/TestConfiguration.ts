@@ -1,6 +1,5 @@
-import { generator, mocks, structures } from "@budibase/backend-core/tests"
+import { generator, structures } from "@budibase/backend-core/tests"
 
-// init the licensing mock
 import {
   cache,
   constants,
@@ -14,7 +13,6 @@ import {
   utils,
 } from "@budibase/backend-core"
 import * as pro from "@budibase/pro"
-import { init as dbInit } from "../../db"
 import env from "../../environment"
 import {
   automation as automationController,
@@ -71,18 +69,11 @@ import { generateUserMetadataID } from "../../db/utils"
 import { startup } from "../../startup"
 import { cleanup } from "../../utilities/fileSystem"
 
-import { Server } from "http"
 import jwt, { Secret } from "jsonwebtoken"
 import API from "./api"
+import "./setupWorkspaceFixtures"
 
 const newid = utils.newid
-
-mocks.licenses.init(pro)
-
-// use unlimited license by default
-mocks.licenses.useUnlimited()
-
-dbInit()
 
 export interface TableToBuild extends Omit<Table, "sourceId" | "sourceType"> {
   sourceId?: string
@@ -90,7 +81,6 @@ export interface TableToBuild extends Omit<Table, "sourceId" | "sourceType"> {
 }
 
 export default class TestConfiguration {
-  server?: Server
   request?: supertest.SuperTest<supertest.Test>
   started: boolean
   devWorkspaceId?: string
@@ -114,9 +104,9 @@ export default class TestConfiguration {
     if (openServer) {
       // use a random port because it doesn't matter
       env.PORT = "0"
-      this.server = require("../../app").getServer()
+      const { getServer }: typeof import("../../app") = require("../../app")
       // we need the request for logging in, involves cookies, hard to fake
-      this.request = supertest(this.server)
+      this.request = supertest(getServer())
       this.started = true
     } else {
       this.started = false
@@ -242,19 +232,8 @@ export default class TestConfiguration {
     return this.newTenant(appName)
   }
 
-  end() {
-    if (!this) {
-      return
-    }
-
-    if (this.server) {
-      this.server.close()
-    } else {
-      require("../../app").getServer().close()
-    }
-    if (this.allWorkspaces) {
-      cleanup(this.allWorkspaces.map(app => app.appId))
-    }
+  end = () => {
+    cleanup(this.allWorkspaces.map(app => app.appId))
   }
 
   async withUser<T>(user: User, f: () => Promise<T>): Promise<T> {

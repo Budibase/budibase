@@ -7,7 +7,7 @@ import {
   SortOrder,
 } from "@budibase/types"
 import type { AgentRequest, EscalationContextDoc } from "@budibase/types"
-import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../../tests/utilities/WorkspaceFixture"
 import migration from "../../../../workspaceMigrations/migrations/20261015162044_move_agent_requests_to_tenant_db"
 import { fetchRequestsForUser, findRequestForUser } from "./requestInbox"
 
@@ -18,19 +18,13 @@ const PENDING_APPROVER = `${prefixed(DocumentType.USER)}pending`
 const OUTSIDER = `${prefixed(DocumentType.USER)}outsider`
 
 describe("request inbox", () => {
-  const config = new TestConfiguration()
-
-  beforeAll(async () => {
-    await config.init()
-  })
+  const config = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await config.create()
   })
 
-  afterAll(() => {
-    config.end()
-  })
+  afterEach(config.destroy)
 
   const seedLegacyRequest = async (
     id: string,
@@ -135,7 +129,7 @@ describe("request inbox", () => {
 
   describe("fetchRequestsForUser", () => {
     it("shows a requester only their own requests, needs input first", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedInbox()
 
         const { requests, hasNextPage } = await list(REQUESTER)
@@ -167,7 +161,7 @@ describe("request inbox", () => {
     })
 
     it("shows an approver every request they approve on, with the ones awaiting them first", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedInbox()
 
         const { requests } = await list(PENDING_APPROVER)
@@ -191,7 +185,7 @@ describe("request inbox", () => {
     })
 
     it("filters by awaitingMe, awaitingOthers, responded and isRequester", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedInbox()
 
         const ids = async (user: string, filters: Parameters<typeof list>[1]) =>
@@ -219,7 +213,7 @@ describe("request inbox", () => {
     })
 
     it("marks a channel-only escalation as awaiting others for its requester only", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedLegacyRequest("channel", {
           status: "needs_input",
           createdAt: "2026-10-04T10:00:00.000Z",
@@ -245,7 +239,7 @@ describe("request inbox", () => {
     })
 
     it("returns nothing for a user who is neither requester nor approver", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedInbox()
 
         expect(await list(OUTSIDER)).toEqual({
@@ -257,7 +251,7 @@ describe("request inbox", () => {
     })
 
     it("pages with a next-page flag", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedInbox()
 
         const first = await list(REQUESTER, {}, { limit: 1 })
@@ -273,7 +267,7 @@ describe("request inbox", () => {
 
   describe("findRequestForUser", () => {
     it("returns the detail with escalations for someone involved", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedInbox()
 
         const detail = await findRequestForUser({
@@ -306,7 +300,7 @@ describe("request inbox", () => {
     })
 
     it("hides the request from anyone not involved", async () => {
-      await config.doInContext(config.getProdWorkspaceId(), async () => {
+      await config.doInProd(async () => {
         await seedInbox()
 
         expect(

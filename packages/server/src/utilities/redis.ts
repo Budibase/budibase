@@ -22,19 +22,30 @@ let socketSubClient: Redis | Cluster
 // We init this as we want to keep the connection open all the time
 // reduces the performance hit
 export async function init() {
+  const clients = await Promise.all([
+    redis.Client.init(redis.utils.Databases.DEV_LOCKS),
+    redis.Client.init(redis.utils.Databases.DEBOUNCE),
+    redis.Client.init(redis.utils.Databases.FLAGS),
+    redis.Client.init(redis.utils.Databases.RECAPTCHA_SESSION),
+    redis.clients.getSocketClient(),
+  ])
+  const previousClients = [
+    devAppClient,
+    debounceClient,
+    flagClient,
+    recaptchaClient,
+  ]
+  const previousSocketSubClient = socketSubClient
   ;[devAppClient, debounceClient, flagClient, recaptchaClient, socketClient] =
-    await Promise.all([
-      redis.Client.init(redis.utils.Databases.DEV_LOCKS),
-      redis.Client.init(redis.utils.Databases.DEBOUNCE),
-      redis.Client.init(redis.utils.Databases.FLAGS),
-      redis.Client.init(redis.utils.Databases.RECAPTCHA_SESSION),
-      redis.clients.getSocketClient(),
-    ])
+    clients
 
   // Duplicate the socket client for pub/sub
   if (!env.isTest()) {
     socketSubClient = socketClient.client.duplicate()
   }
+
+  previousSocketSubClient?.disconnect()
+  await Promise.all(previousClients.map(client => client?.finish()))
 }
 
 export async function shutdown() {

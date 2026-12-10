@@ -81,7 +81,11 @@ async function datasourceWithImage({
 
   const database = generator.guid().replaceAll("-", "")
   const client = await knexClient(datasource)
-  await client.raw(`CREATE DATABASE "${database}"`)
+  try {
+    await client.raw(`CREATE DATABASE "${database}"`)
+  } finally {
+    await client.destroy()
+  }
   datasource.config!.database = database
 
   return datasource

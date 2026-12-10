@@ -8,7 +8,7 @@ import type {
   PlatformActionSessionIndexDoc,
 } from "@budibase/types"
 import { DocumentType, SEPARATOR } from "@budibase/types"
-import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import WorkspaceFixture from "../../../tests/utilities/WorkspaceFixture"
 import { clearOldHistory, clearOldHistoryOnSessionEnd } from "./cleanup"
 import {
   createEventsBySessionView,
@@ -18,24 +18,21 @@ import {
 const ONE_DAY_MILLIS = 1000 * 60 * 60 * 24
 
 describe("platformActions cleanup", () => {
-  const config = new TestConfiguration()
+  const workspace = new WorkspaceFixture()
 
   beforeEach(async () => {
-    await config.newTenant()
+    await workspace.create()
     mocks.licenses.setPlatformActionsRetentionQuota(30)
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     tk.reset()
     mocks.licenses.useUnlimited()
-  })
-
-  afterAll(() => {
-    config.end()
+    await workspace.destroy()
   })
 
   async function withContext<T>(fn: () => Promise<T>): Promise<T> {
-    return config.doInContext(config.getProdWorkspaceId(), fn)
+    return workspace.doInContext({ task: fn })
   }
 
   async function atDaysAgo<T>(daysAgo: number, fn: () => Promise<T>) {
@@ -319,7 +316,7 @@ describe("platformActions cleanup", () => {
   })
 
   it("does not create a missing Actions database", async () => {
-    const workspaceId = config.getProdWorkspaceId()
+    const workspaceId = workspace.getProdWorkspaceId()
     const actionsDbName = events.platformActions.getActionsDbName(workspaceId)
 
     await clear()
@@ -485,7 +482,9 @@ describe("platformActions cleanup", () => {
 
   it("does nothing once the workspace has been deleted", async () => {
     await createSession({ sourceId: "expired", daysAgo: 40 })
-    await db.getDB(config.getDevWorkspaceId(), { skip_setup: true }).destroy()
+    await db
+      .getDB(workspace.getDevWorkspaceId(), { skip_setup: true })
+      .destroy()
 
     await clear()
 
@@ -493,12 +492,11 @@ describe("platformActions cleanup", () => {
       sessions: ["expired"],
       events: ["expired"],
     })
-    expect(await db.dbExists(config.getDevWorkspaceId())).toBe(false)
+    expect(await db.dbExists(workspace.getDevWorkspaceId())).toBe(false)
   })
 
   it("rechecks candidates after waiting for a concurrent resume to finish", async () => {
     await createSession({ sourceId: "resumed", daysAgo: 40 })
-    const workspaceId = config.getProdWorkspaceId()
     // Creating a missing view takes the lock this test holds
     await withContext(async () => {
       const workspaceDb = events.platformActions.getActionsDB()
@@ -511,7 +509,7 @@ describe("platformActions cleanup", () => {
 
     try {
       let cleaning: Promise<void> | undefined
-      await config.doInContext(workspaceId, () =>
+      await withContext(() =>
         events.platformActions.doWithExistingActionsWorkspace(async () => {
           cleaning = clear()
           while (querySpy.mock.calls.length < QUERIES_BEFORE_LOCK) {
@@ -535,7 +533,7 @@ describe("platformActions cleanup", () => {
   describe("clearOldHistoryOnSessionEnd", () => {
     const sessionEnd = (signal: PlatformActionSessionStatus | undefined) =>
       clearOldHistoryOnSessionEnd({
-        workspaceId: config.getProdWorkspaceId(),
+        workspaceId: workspace.getProdWorkspaceId(),
         environment: "prod",
         sourceType: "agent_session",
         sourceId: "ending",

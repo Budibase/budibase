@@ -24,10 +24,16 @@ jest.mock("../sync", () => {
 
 const config = new TestConfiguration()
 let group: UserGroup, groupUser: User
+let userSyncQueue: typeof UserSyncProcessor.queue
 
 beforeAll(async () => {
   await utils.queue.useRealQueues()
+  userSyncQueue = UserSyncProcessor.queue
   await config.init("syncWorkspace")
+})
+
+afterAll(async () => {
+  await userSyncQueue?.close()
 })
 
 async function createUser(user?: Partial<User>) {
@@ -71,7 +77,7 @@ async function getMetadata(
   workspaceId = config.devWorkspaceId!
 ) {
   await utils.queue.processMessages(events.asyncEventQueue.getBullQueue())
-  await utils.queue.processMessages(UserSyncProcessor.queue.getBullQueue())
+  await utils.queue.processMessages(userSyncQueue.getBullQueue())
 
   const metadata: UserMetadata[] = await context.doInContext(workspaceId, () =>
     rawUserMetadata()

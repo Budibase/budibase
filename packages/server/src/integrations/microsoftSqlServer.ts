@@ -259,7 +259,6 @@ class SqlServerIntegration
 {
   private readonly config: MSSQLConfig
   private index = 0
-  private client?: sqlServer.ConnectionPool
 
   MASTER_TABLES = [
     "spt_fallback_db",
@@ -288,7 +287,8 @@ class SqlServerIntegration
       connected: false,
     }
     try {
-      await this.connect()
+      const pool = await this.connect()
+      await pool.close()
       response.connected = true
     } catch (e: any) {
       response.error = e.message
@@ -304,7 +304,7 @@ class SqlServerIntegration
     return `concat(${parts.join(", ")})`
   }
 
-  async connect() {
+  private async connect() {
     try {
       // if encrypt is undefined, then default is to encrypt
       const encrypt = this.config.encrypt === undefined || this.config.encrypt
@@ -397,7 +397,7 @@ class SqlServerIntegration
 
       const pool = new sqlServer.ConnectionPool(clientCfg)
 
-      this.client = await pool.connect()
+      return await pool.connect()
     } catch (err: any) {
       if (err?.originalError?.errors?.length) {
         const messages = []
@@ -412,12 +412,26 @@ class SqlServerIntegration
     }
   }
 
-  async internalQuery(
-    query: SqlQuery,
-    operation: string | undefined = undefined,
-    transaction?: sqlServer.Transaction
+  private async withPool<T>(
+    run: (pool: sqlServer.ConnectionPool) => Promise<T>
   ) {
-    const client = transaction ?? this.client!
+    const pool = await this.connect()
+    try {
+      return await run(pool)
+    } finally {
+      await pool.close()
+    }
+  }
+
+  private async internalQuery({
+    query,
+    client,
+    operation,
+  }: {
+    query: SqlQuery
+    client: sqlServer.ConnectionPool | sqlServer.Transaction
+    operation?: Operation
+  }) {
     const request = client.request()
     this.index = 0
     try {
@@ -490,8 +504,16 @@ class SqlServerIntegration
     }
   }
 
-  async runSQL(query: SqlQuery | string) {
-    return (await this.internalQuery(getSqlQuery(query))).recordset
+  private async runSQL({
+    query,
+    pool,
+  }: {
+    query: SqlQuery | string
+    pool: sqlServer.ConnectionPool
+  }) {
+    return (
+      await this.internalQuery({ query: getSqlQuery(query), client: pool })
+    ).recordset
   }
 
   /**
@@ -503,8 +525,24 @@ class SqlServerIntegration
     datasourceId: string,
     entities: Record<string, Table>
   ): Promise<Schema> {
-    await this.connect()
-    let tableInfo: MSSQLTablesResponse[] = await this.runSQL(this.TABLES_SQL)
+    return this.withPool(pool =>
+      this.describeSchema({ datasourceId, entities, pool })
+    )
+  }
+
+  private async describeSchema({
+    datasourceId,
+    entities,
+    pool,
+  }: {
+    datasourceId: string
+    entities: Record<string, Table>
+    pool: sqlServer.ConnectionPool
+  }): Promise<Schema> {
+    const tableInfo: MSSQLTablesResponse[] = await this.runSQL({
+      query: this.TABLES_SQL,
+      pool,
+    })
     if (tableInfo == null || !Array.isArray(tableInfo)) {
       throw "Unable to get list of tables in database"
     }
@@ -521,17 +559,20 @@ class SqlServerIntegration
     const tables: Record<string, Table> = {}
     for (let tableName of tableNames) {
       // get the column definition (type)
-      const definition = await this.runSQL(
-        this.getDefinitionSQL(tableName, schemaName)
-      )
+      const definition = await this.runSQL({
+        query: this.getDefinitionSQL(tableName, schemaName),
+        pool,
+      })
       // find primary key constraints
-      const constraints = await this.runSQL(
-        this.getConstraintsSQL(tableName, schemaName)
-      )
+      const constraints = await this.runSQL({
+        query: this.getConstraintsSQL(tableName, schemaName),
+        pool,
+      })
       // find the computed and identity columns (auto columns)
-      const columns: MSSQLColumn[] = await this.runSQL(
-        this.getAutoColumnsSQL(tableName, schemaName)
-      )
+      const columns: MSSQLColumn[] = await this.runSQL({
+        query: this.getAutoColumnsSQL(tableName, schemaName),
+        pool,
+      })
       const primaryKeys = constraints
         .filter(
           (constraint: any) => constraint.CONSTRAINT_TYPE === "PRIMARY KEY"
@@ -581,57 +622,49 @@ class SqlServerIntegration
     }
   }
 
-  async queryTableNames() {
-    let tableInfo: MSSQLTablesResponse[] = await this.runSQL(this.TABLES_SQL)
-    const schema = this.config.schema || DEFAULT_SCHEMA
-    return tableInfo
-      .filter(
-        record => record.TABLE_SCHEMA === schema && record.TEMPORAL_TYPE !== 1
-      )
-      .map((record: any) => record.TABLE_NAME)
-      .filter((name: string) => this.MASTER_TABLES.indexOf(name) === -1)
-  }
-
   async getTableNames() {
-    await this.connect()
-    return this.queryTableNames()
+    return this.withPool(async pool => {
+      const tableInfo: MSSQLTablesResponse[] = await this.runSQL({
+        query: this.TABLES_SQL,
+        pool,
+      })
+      const schema = this.config.schema || DEFAULT_SCHEMA
+      return tableInfo
+        .filter(
+          record => record.TABLE_SCHEMA === schema && record.TEMPORAL_TYPE !== 1
+        )
+        .map(record => record.TABLE_NAME)
+        .filter(name => this.MASTER_TABLES.indexOf(name) === -1)
+    })
   }
 
   async read(query: SqlQuery | string) {
-    await this.connect()
-    const response = await this.internalQuery(getSqlQuery(query))
-    return response.recordset
+    return this.withPool(pool => this.runSQL({ query, pool }))
   }
 
   async create(query: SqlQuery | string) {
-    await this.connect()
-    const response = await this.internalQuery(getSqlQuery(query))
-    return response.recordset || [{ created: true }]
+    return (await this.read(query)) || [{ created: true }]
   }
 
   async update(query: SqlQuery | string) {
-    await this.connect()
-    const response = await this.internalQuery(getSqlQuery(query))
-    return response.recordset || [{ updated: true }]
+    return (await this.read(query)) || [{ updated: true }]
   }
 
   async delete(query: SqlQuery | string) {
-    await this.connect()
-    const response = await this.internalQuery(getSqlQuery(query))
-    return response.recordset || [{ deleted: true }]
+    return (await this.read(query)) || [{ deleted: true }]
   }
 
   async transaction<T>(
     run: (query: TransactionQuery) => Promise<T>
   ): Promise<T> {
-    await this.connect()
-    const transaction = this.client!.transaction()
+    const pool = await this.connect()
+    const transaction = pool.transaction()
     return runTransaction({
       begin: () => transaction.begin(),
       run: () => run(json => this.query(json, transaction)),
       commit: () => transaction.commit(),
       rollback: () => transaction.rollback(),
-      close: () => this.client!.close(),
+      close: () => pool.close(),
     })
   }
 
@@ -639,27 +672,27 @@ class SqlServerIntegration
     json: EnrichedQueryJson,
     transaction?: sqlServer.Transaction
   ): Promise<DatasourcePlusQueryResponse> {
-    const schema = this.config.schema
-    if (!transaction) {
-      await this.connect()
-    }
-    if (schema && schema !== DEFAULT_SCHEMA) {
-      json.schema = schema
-    }
-    const operation = this._operation(json)
-    const queryFn = (query: SqlQuery | SqlQuery[], op: Operation) =>
-      this.internalQuery(query as SqlQuery, op, transaction)
-    const processFn = (result: any) => {
-      if (result.recordset) {
-        return this.convertJsonStringColumns(
-          json.table,
-          result.recordset,
-          json.tableAliases
-        )
+    const run = (client: sqlServer.ConnectionPool | sqlServer.Transaction) => {
+      const schema = this.config.schema
+      if (schema && schema !== DEFAULT_SCHEMA) {
+        json.schema = schema
       }
-      return [{ [operation]: true }]
+      const operation = this._operation(json)
+      const queryFn = (query: SqlQuery | SqlQuery[], op: Operation) =>
+        this.internalQuery({ query: query as SqlQuery, operation: op, client })
+      const processFn = (result: any) => {
+        if (result.recordset) {
+          return this.convertJsonStringColumns(
+            json.table,
+            result.recordset,
+            json.tableAliases
+          )
+        }
+        return [{ [operation]: true }]
+      }
+      return this.queryWithReturning(json, queryFn, processFn)
     }
-    return this.queryWithReturning(json, queryFn, processFn)
+    return transaction ? run(transaction) : this.withPool(run)
   }
 
   private async getColumnDefinitions(): Promise<MSSQLColumnDefinition[]> {
@@ -686,13 +719,8 @@ class SqlServerIntegration
     t.name, c.column_id
 `
 
-    await this.connect()
-
-    const result = await this.internalQuery({
-      sql: query,
-    })
-
-    return result.recordset as MSSQLColumnDefinition[]
+    const rows = await this.read(query)
+    return rows as MSSQLColumnDefinition[]
   }
 
   private getDataType(columnDef: MSSQLColumnDefinition): string {
