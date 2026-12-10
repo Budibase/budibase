@@ -1,6 +1,6 @@
 import { resetHttpMocking } from "./jestEnv"
 import * as matchers from "jest-extended"
-import * as timers from "@budibase/backend-core/src/timers"
+import { timers } from "@budibase/backend-core"
 import nock from "nock"
 
 declare global {
