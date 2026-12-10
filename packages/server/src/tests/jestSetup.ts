@@ -1,9 +1,11 @@
-import env from "../environment"
 import { resetHttpMocking } from "./jestEnv"
 import * as matchers from "jest-extended"
-import { env as coreEnv, timers } from "@budibase/backend-core"
-import { testContainerUtils } from "@budibase/backend-core/tests"
+import * as timers from "@budibase/backend-core/src/timers"
 import nock from "nock"
+
+declare global {
+  var budibaseRestoreNock: (() => void) | undefined
+}
 
 expect.extend(matchers)
 if (!process.env.CI) {
@@ -21,8 +23,7 @@ nock.enableNetConnect(host => {
     host.includes("::1")
   )
 })
-
-testContainerUtils.setupEnv(env, coreEnv)
+globalThis.budibaseRestoreNock = () => nock.restore()
 
 afterAll(async () => {
   timers.cleanup()

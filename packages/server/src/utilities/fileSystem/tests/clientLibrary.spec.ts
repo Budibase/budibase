@@ -22,13 +22,18 @@ jest.mock("@budibase/backend-core", () => {
   }
 })
 
-jest.mock("fs", () => ({
-  createReadStream: jest.fn(),
-  promises: {
-    readFile: jest.fn(),
-  },
-  readdirSync: jest.fn(),
-}))
+jest.mock("fs", () => {
+  const actual = jest.requireActual<typeof import("fs")>("fs")
+  return {
+    ...actual,
+    createReadStream: jest.fn(),
+    promises: {
+      ...actual.promises,
+      readFile: jest.fn(),
+    },
+    readdirSync: jest.fn(actual.readdirSync),
+  }
+})
 
 jest.mock("../../../environment", () => ({
   isDev: jest.fn(),

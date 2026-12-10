@@ -112,9 +112,7 @@ export default async function setup() {
         ).withStartupTimeout(20000)
       )
 
-    const minio = new GenericContainer(
-      "budibase/minio:final"
-    )
+    const minio = new GenericContainer("budibase/minio:final")
       .withName("minio_testcontainer")
       .withExposedPorts(9000)
       .withCommand(["server", "/data"])
@@ -129,7 +127,15 @@ export default async function setup() {
         Wait.forHttp("/minio/health/ready", 9000).withStartupTimeout(10000)
       )
 
-    await Promise.all([couchdb.start(), minio.start()])
+    const [startedCouchDb, startedMinio] = await Promise.all([
+      couchdb.start(),
+      minio.start(),
+    ])
+    const couchDbPort = startedCouchDb.getMappedPort(5984)
+    process.env.COUCH_DB_PORT = String(couchDbPort)
+    process.env.COUCH_DB_URL = `http://budibase:budibase@127.0.0.1:${couchDbPort}`
+    process.env.COUCH_DB_SQL_URL = `http://127.0.0.1:${startedCouchDb.getMappedPort(4984)}`
+    process.env.MINIO_URL = `http://127.0.0.1:${startedMinio.getMappedPort(9000)}`
   } finally {
     lockfile.unlockSync(lockPath)
   }
