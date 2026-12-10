@@ -2,7 +2,12 @@ import { Document, LockName, LockType, User } from "@budibase/types"
 import { TTL, withCache } from "../cache/generic"
 import { migrateInvitePermissions } from "../cache/invite"
 import { invalidateUsers } from "../cache/user"
-import { doInTenant, getGlobalDB } from "../context"
+import {
+  doInTenant,
+  getCurrentContext,
+  getGlobalDB,
+  getTenantId,
+} from "../context"
 import { getAllWorkspaces } from "../db/utils"
 import { getProdWorkspaceID } from "../docIds/conversions"
 import { getGlobalUserParams } from "../docIds/params"
@@ -138,6 +143,11 @@ async function migrateTenant() {
 }
 
 export const migrateLegacyDevelopers = async (tenantId: string) => {
+  // The workspace migration processor runs the backfill before locking context.
+  if (getCurrentContext()?.isMigrating && getTenantId() === tenantId) {
+    return
+  }
+
   await doInTenant(tenantId, () =>
     withCache(MIGRATION_ID, TTL.ONE_DAY, async () => {
       const state = await getGlobalDB().tryGet<MigrationState>(MIGRATION_DOC_ID)
