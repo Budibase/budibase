@@ -2124,13 +2124,13 @@
     to-gfm-code-block "^0.1.1"
     uuid "^9.0.1"
 
-"@budibase/nano@10.1.6":
-  version "10.1.6"
-  resolved "https://registry.yarnpkg.com/@budibase/nano/-/nano-10.1.6.tgz#c847e5a363f0080790e4bd59d815d724bb2d1d2e"
-  integrity sha512-xT9SFsThxbDg+hy8iHzXXfpTXiAZd2VIcYp8BjcEEl+SY9c3xZjaJbyWungiM0hXWJX71Ec3f7aPMx75q+axOg==
+"@budibase/nano@10.1.7":
+  version "10.1.7"
+  resolved "https://registry.yarnpkg.com/@budibase/nano/-/nano-10.1.7.tgz#6ef34efdec2d0e862a366d6e148d738f1d7dd16f"
+  integrity sha512-2TsLE4x96nktL3aLtZFRJ4Iho99BLMv5PVlJ7YMsf1UJRIi8uqIkTbVK3/A1JZCwKF3otqvA1VfcswKCZ3KxPg==
   dependencies:
     "@types/tough-cookie" "^4.0.2"
-    axios "1.15.2"
+    axios "^1.22.0"
     http-cookie-agent "^4.0.2"
     node-abort-controller "^3.0.1"
     qs "^6.11.0"
@@ -8368,7 +8368,7 @@ aws-ssl-profiles@^1.1.2:
   resolved "https://registry.yarnpkg.com/aws-ssl-profiles/-/aws-ssl-profiles-1.1.2.tgz#157dd77e9f19b1d123678e93f120e6f193022641"
   integrity sha512-NZKeq9AfyQvEeNlN0zSYAaWrmBffJh3IELMZfRpJVWgrpEbtEpnjvzqBPf+mxoI287JohRDoa+/nsfqqiZmF6g==
 
-axios@1.15.2, axios@1.22.0, axios@^0.21.1, axios@^1.15.0, axios@^1.15.1, axios@^1.15.2, axios@^1.4.0, axios@^1.6.2:
+axios@1.22.0, axios@^0.21.1, axios@^1.15.0, axios@^1.15.1, axios@^1.15.2, axios@^1.22.0, axios@^1.4.0, axios@^1.6.2:
   version "1.22.0"
   resolved "https://registry.npmjs.org/axios/-/axios-1.22.0.tgz#eeeb6dac0acfb33ad66680b68ab443f7a9b47f47"
   integrity sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==

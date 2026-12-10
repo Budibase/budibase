@@ -125,7 +125,6 @@
     ]
   },
   "resolutions": {
-    "**/@budibase/nano/axios": "1.22.0",
     "**/openapi-validator/axios": "1.22.0",
     "**/engine.io-client/ws": "8.23.2",
     "**/knex/esm": "npm:esm-wallaby@3.2.35"

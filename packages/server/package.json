@@ -53,7 +53,7 @@
     "@budibase/backend-core": "*",
     "@budibase/client": "*",
     "@budibase/frontend-core": "*",
-    "@budibase/nano": "10.1.6",
+    "@budibase/nano": "10.1.7",
     "@budibase/pro": "*",
     "@budibase/shared-core": "*",
     "@budibase/string-templates": "*",
