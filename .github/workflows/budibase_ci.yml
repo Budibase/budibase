@@ -152,10 +152,8 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - uses: ./.github/actions/setup-yarn
-
       - name: Verify LiteLLM versions are synchronized
-        run: yarn check:litellm-version
+        run: node scripts/syncLiteLLMVersion.js --check
 
   build:
     runs-on: ubuntu-24.04
