@@ -21,6 +21,9 @@
   let rowAnchor = $state<HTMLElement | undefined>(undefined)
   let showColumnUnitMenu = $state(false)
   let showRowUnitMenu = $state(false)
+  const inputIdBase = `gap-control-${Math.random().toString(36).slice(2, 9)}`
+  const columnGapInputId = `${inputIdBase}-column`
+  const rowGapInputId = `${inputIdBase}-row`
 
   let isCustom = $derived(typeof value === "object")
   let mode = $derived(isCustom ? "custom" : value)
@@ -43,7 +46,9 @@
     if (!val || val === "") {
       return { number: "", unit: "rem" }
     }
-    const match = val.match(/^([\d.]+)(.*)$/)
+    const match = val.match(
+      /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(.*)$/
+    )
     if (match) {
       return {
         number: match[1],
@@ -117,11 +122,12 @@
     <!-- Column Gap Input -->
     <div class="gap-row">
       <div class="gap-input-wrapper">
-        <div class="gap-label">Column-Gap</div>
+        <label class="gap-label" for={columnGapInputId}>Column gap</label>
         <div class="icon-box">
           <Icon name="split-horizontal" />
         </div>
         <input
+          id={columnGapInputId}
           type="number"
           class="gap-number-input"
           value={columnNumeric}
@@ -166,11 +172,12 @@
     <!-- Row Gap Input -->
     <div class="gap-row">
       <div class="gap-input-wrapper">
-        <div class="gap-label">Row-Gap</div>
+        <label class="gap-label" for={rowGapInputId}>Row gap</label>
         <div class="icon-box">
           <Icon name="split-vertical" />
         </div>
         <input
+          id={rowGapInputId}
           type="number"
           class="gap-number-input"
           value={rowNumeric}

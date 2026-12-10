@@ -222,6 +222,10 @@
   .control-contents {
     display: contents;
   }
+
+  .control-contents :global(.custom-gaps) {
+    grid-column: 1 / -1;
+  }
   .text {
     font-size: var(--spectrum-global-dimension-font-size-75);
     color: var(--spectrum-global-color-gray-700);
