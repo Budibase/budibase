@@ -31,7 +31,19 @@ const hbsInstance = create()
 registerAll(hbsInstance)
 const helperNames = Object.keys(hbsInstance.helpers)
 const hbsInstanceNoHelpers = create()
-registerMinimum(hbsInstanceNoHelpers)
+registerMinimum(hbsInstanceNoHelpers, { includeJS: false })
+const hbsInstanceSafeSearch = create()
+// Search filters may use sandboxed JS and default, but not external helpers that traverse prototypes.
+registerMinimum(hbsInstanceSafeSearch)
+hbsInstanceSafeSearch.registerHelper("default", hbsInstance.helpers.default)
+// Missing zero-argument helpers otherwise resolve to undefined without throwing.
+for (const name of helperNames) {
+  if (!hbsInstanceSafeSearch.helpers[name]) {
+    hbsInstanceSafeSearch.registerHelper(name, () => {
+      throw new Error(`Helper "${name}" is not available in search filters`)
+    })
+  }
+}
 const defaultOpts: ProcessOptions = {
   noHelpers: false,
   cacheTemplates: false,
@@ -107,7 +119,12 @@ function createTemplate(
 
   // This does not throw an error when template can't be fulfilled,
   // have to try correct beforehand
-  const instance = opts.noHelpers ? hbsInstanceNoHelpers : hbsInstance
+  let instance = hbsInstance
+  if (opts.noHelpers) {
+    instance = hbsInstanceNoHelpers
+  } else if (opts.safeSearchHelpers) {
+    instance = hbsInstanceSafeSearch
+  }
 
   const template = instance.compile(string, {
     strict: false,
@@ -325,13 +342,14 @@ const quoteRawJsonBindings = (template: string) => {
     }
 
     if (char === "{" && template[i + 1] === "{") {
-      const end = template.indexOf("}}", i + 2)
+      const closing = template[i + 2] === "{" ? "}}}" : "}}"
+      const end = template.indexOf(closing, i + closing.length)
       if (end !== -1) {
-        const block = template.slice(i, end + 2)
+        const block = template.slice(i, end + closing.length)
         const token = `${RAW_JSON_BINDING_PREFIX}${bindings.length}__`
         bindings.push({ token, block })
         output += JSON.stringify(token)
-        i = end + 1
+        i = end + closing.length - 1
         continue
       }
     }
@@ -374,13 +392,83 @@ const processJsonTemplateValue = (
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([key, child]) => [
-        key,
+        processJsonTemplateString(key, context, opts),
         processJsonTemplateValue(child, bindings, context, opts),
       ])
     )
   }
 
   return value
+}
+
+// Multi-object Mongo templates (`{filter} {update}`) aren't valid single JSON;
+// process each object via the binding-safe path instead of raw string substitution.
+// Handlebars `{{ ... }}` blocks must not be treated as JSON objects.
+const splitTopLevelJsonObjects = (template: string): string[] | null => {
+  const documents: string[] = []
+  let openCount = 0
+  let inQuotes = false
+  let escaped = false
+  let startIndex = -1
+
+  for (let i = 0; i < template.length; i++) {
+    const char = template[i]
+
+    if (inQuotes) {
+      if (escaped) {
+        escaped = false
+      } else if (char === "\\") {
+        escaped = true
+      } else if (char === '"') {
+        inQuotes = false
+      }
+      continue
+    }
+
+    if (char === '"') {
+      inQuotes = true
+      continue
+    }
+
+    if (char === "{" && template[i + 1] === "{") {
+      const closing = template[i + 2] === "{" ? "}}}" : "}}"
+      const end = template.indexOf(closing, i + closing.length)
+      if (end === -1) {
+        return null
+      }
+      i = end + closing.length - 1
+      continue
+    }
+
+    if (char === "{") {
+      if (openCount === 0) {
+        startIndex = i
+      }
+      openCount++
+      continue
+    }
+
+    if (char === "}") {
+      if (openCount === 0) {
+        return null
+      }
+      openCount--
+      if (openCount === 0 && startIndex !== -1) {
+        documents.push(template.slice(startIndex, i + 1))
+        startIndex = -1
+      }
+      continue
+    }
+
+    if (openCount === 0 && !/\s/.test(char)) {
+      return null
+    }
+  }
+
+  if (openCount !== 0 || documents.length < 2) {
+    return null
+  }
+  return documents
 }
 
 export function processJsonStringSync(
@@ -393,7 +481,32 @@ export function processJsonStringSync(
     const parsed = JSON.parse(prepared.template) as JsonTemplateValue
     return processJsonTemplateValue(parsed, prepared.bindings, context, opts)
   } catch (_err) {
-    return processStringSync(template, context, opts)
+    const documents = splitTopLevelJsonObjects(template)
+    if (!documents) {
+      return processStringSync(template, context, opts)
+    }
+    // Fail closed: each object must be strict JSON so bindings are applied to
+    // the parsed tree. Do not fall back to raw string substitution here — that
+    // reopens quote-breaking operator injection for multi-object templates.
+    try {
+      return documents
+        .map(document => {
+          const preparedDocument = quoteRawJsonBindings(document)
+          const parsed = JSON.parse(
+            preparedDocument.template
+          ) as JsonTemplateValue
+          return processJsonTemplateValue(
+            parsed,
+            preparedDocument.bindings,
+            context,
+            opts
+          )
+        })
+        .map(value => JSON.stringify(value))
+        .join(" ")
+    } catch {
+      throw new Error("Multi-object JSON templates must be valid JSON objects")
+    }
   }
 }
 
@@ -420,6 +533,9 @@ export function processStringWithLogsSync(
  * this function will find any double braces and switch to triple.
  * @param string the string to have double HBS statements converted to triple.
  */
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
 export function disableEscaping(string: string) {
   const matches = findDoubleHbsInstances(string)
   if (matches == null) {
@@ -430,7 +546,7 @@ export function disableEscaping(string: string) {
   const unique = [...new Set(matches)]
   for (let match of unique) {
     // add a negative lookahead to exclude any already
-    const regex = new RegExp(`${match}(?!})`, "g")
+    const regex = new RegExp(`${escapeRegExp(match)}(?!})`, "g")
     string = string.replace(regex, `{${match}}`)
   }
   return string
@@ -585,6 +701,73 @@ export function findHBSBlocks(string: string): string[] {
     return []
   }
   return matches
+}
+
+const ENV_VAR_PREFIX = "env."
+const ENV_VAR_REFERENCE_PATTERN = new RegExp(
+  `(?:^|[^A-Za-z0-9_.-])${ENV_VAR_PREFIX.replace(".", "\\.")}`
+)
+const ENV_VAR_BINDING_PATTERN =
+  /^(?:{{\s*env\.[A-Za-z0-9_.-]+\s*}}|{{{\s*env\.[A-Za-z0-9_.-]+\s*}}})$/
+const QUOTE_CHARACTERS = new Set(['"', "'", "`"])
+
+const withoutQuotedContent = (value: string) => {
+  let quote: string | undefined
+  let escaped = false
+
+  return Array.from(value, character => {
+    if (!quote) {
+      if (QUOTE_CHARACTERS.has(character)) {
+        quote = character
+        return " "
+      }
+      return character
+    }
+
+    if (escaped) {
+      escaped = false
+    } else if (character === "\\") {
+      escaped = true
+    } else if (character === quote) {
+      quote = undefined
+    }
+    return " "
+  }).join("")
+}
+
+const isHbsComment = (value: string) =>
+  value
+    .slice(value.startsWith("{{{") ? 3 : 2)
+    .trimStart()
+    .startsWith("!")
+
+export const containsEnvVarBinding = (str: unknown) => {
+  if (typeof str !== "string") {
+    return false
+  }
+  return findHBSBlocks(str).some(
+    block =>
+      !isHbsComment(block) &&
+      ENV_VAR_REFERENCE_PATTERN.test(withoutQuotedContent(block))
+  )
+}
+
+export const isEnvVarBinding = (str: unknown) => {
+  if (typeof str !== "string") {
+    return false
+  }
+  const blocks = findHBSBlocks(str)
+  if (
+    !blocks.length ||
+    blocks.some(block => !ENV_VAR_BINDING_PATTERN.test(block))
+  ) {
+    return false
+  }
+  const remaining = blocks.reduce(
+    (value, block) => value.replace(block, ""),
+    str
+  )
+  return !remaining.trim()
 }
 
 /**

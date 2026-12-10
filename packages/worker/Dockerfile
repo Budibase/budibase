@@ -1,10 +1,13 @@
-FROM node:22-alpine
+FROM node:26.13.1-alpine
 
 LABEL com.centurylinklabs.watchtower.lifecycle.pre-check="scripts/watchtower-hooks/pre-check.sh"
 LABEL com.centurylinklabs.watchtower.lifecycle.pre-update="scripts/watchtower-hooks/pre-update.sh"
 LABEL com.centurylinklabs.watchtower.lifecycle.post-update="scripts/watchtower-hooks/post-update.sh"
 LABEL com.centurylinklabs.watchtower.lifecycle.post-check="scripts/watchtower-hooks/post-check.sh"
 
+
+# pull latest Alpine security patches
+RUN apk update && apk upgrade --no-cache
 
 # handle node-gyp
 RUN apk add --no-cache --virtual .gyp python3 make g++ \
@@ -21,7 +24,7 @@ RUN apk add --no-cache --virtual .gyp python3 make g++ \
         less \
         coreutils \
         tzdata
-RUN yarn global add pm2
+RUN npm install --global yarn@1.22.22 pm2
 
 WORKDIR /
 

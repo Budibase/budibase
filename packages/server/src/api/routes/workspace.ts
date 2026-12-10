@@ -1,8 +1,14 @@
 import { skipMigrationRedirect } from "../../middleware/workspaceMigrations"
+import { ensureUserBelongsToWorkspaceTenant } from "../../middleware/ensureUserBelongsToWorkspaceTenant"
 import * as deploymentController from "../controllers/deploy"
 import * as controller from "../controllers/workspace"
 import { builderRoutes, creatorRoutes, publicRoutes } from "./endpointGroups"
 import { applicationValidator } from "./utils/validators"
+import {
+  UserCtx,
+  CreateWorkspaceRequest,
+  CreateWorkspaceResponse,
+} from "@budibase/types"
 
 builderRoutes
   .post("/api/applications/:appId/sync", controller.sync)
@@ -27,14 +33,22 @@ builderRoutes
 creatorRoutes.post(
   "/api/applications",
   applicationValidator(),
-  controller.create
+  (ctx: UserCtx<CreateWorkspaceRequest, CreateWorkspaceResponse, any>) =>
+    controller.create(ctx)
 )
 
 // Client only endpoints
 publicRoutes
   .get("/api/client/applications", controller.fetchClientApps)
-  .get("/api/client/chatapps", controller.fetchClientChatApps)
-  .get("/api/applications/:appId/definition", controller.fetchAppDefinition)
+  .get(
+    "/api/applications/:appId/definition",
+    ensureUserBelongsToWorkspaceTenant,
+    controller.fetchAppDefinition
+  )
   .get("/api/applications", controller.fetch)
   .get("/api/microfrontend/bootstrap", controller.fetchMicrofrontendBootstrap)
-  .get("/api/applications/:appId/appPackage", controller.fetchAppPackage)
+  .get(
+    "/api/applications/:appId/appPackage",
+    ensureUserBelongsToWorkspaceTenant,
+    controller.fetchAppPackage
+  )

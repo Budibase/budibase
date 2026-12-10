@@ -1,14 +1,17 @@
-import { context, roles } from "@budibase/backend-core"
+import { context, HTTPError, permissions, roles } from "@budibase/backend-core"
 import {
   getTableIdFromViewId,
   isTableIdOrExternalTableId,
   isViewId,
+  isQueryId,
 } from "@budibase/shared-core"
 import {
   Database,
   PermissionLevel,
   PermissionSource,
+  PermissionType,
   Role,
+  SourceName,
   VirtualDocumentType,
 } from "@budibase/types"
 import sdk from "../.."
@@ -96,6 +99,38 @@ export async function getResourcePerms(
   return { ...basePermissions, ...mergeablePermissions }
 }
 
+export async function canRoleAccessResource({
+  roleId,
+  resourceId,
+  permissionType,
+  permissionLevel,
+}: {
+  roleId: string
+  resourceId: string
+  permissionType: PermissionType
+  permissionLevel: PermissionLevel
+}): Promise<boolean> {
+  const userRoles = await roles.getUserRoleHierarchy(roleId)
+  const resourcePermissions = await getResourcePerms(resourceId)
+  const allowedRole = resourcePermissions[permissionLevel]?.role
+
+  if (allowedRole === roles.BUILTIN_ROLE_IDS.PUBLIC) {
+    return true
+  }
+
+  if (allowedRole) {
+    return userRoles.some(
+      role => role._id && roles.roleIDsAreEqual(role._id, allowedRole)
+    )
+  }
+
+  return permissions.doesHaveBasePermission(
+    permissionType,
+    permissionLevel,
+    userRoles
+  )
+}
+
 export async function getDependantResources(
   resourceId: string
 ): Promise<Record<string, number> | undefined> {
@@ -143,6 +178,25 @@ export async function updatePermissionOnRole(
   const dbRoleId = roles.getDBRoleID(roleId)
   const dbRoles = await getAllDBRoles(db)
   const docUpdates: Role[] = []
+
+  if (
+    !remove &&
+    dbRoleId === roles.getDBRoleID(roles.BUILTIN_ROLE_IDS.PUBLIC) &&
+    isQueryId(resourceId)
+  ) {
+    const existingPermissions = dbRoles.find(role => role._id === dbRoleId)
+      ?.permissions?.[resourceId]
+    if (!existingPermissions?.includes(level)) {
+      const query = await sdk.queries.find(resourceId)
+      const datasource = await sdk.datasources.get(query.datasourceId)
+      if (datasource.source === SourceName.MONGODB) {
+        throw new HTTPError(
+          "MongoDB queries cannot be granted public access",
+          400
+        )
+      }
+    }
+  }
 
   // the permission is for a built in, make sure it exists
   if (isABuiltin && !dbRoles.some(role => role._id === dbRoleId)) {

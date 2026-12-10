@@ -1,5 +1,6 @@
 import {
   cache,
+  BadRequestError,
   context,
   HTTPError,
   objectStore,
@@ -33,12 +34,16 @@ import { InternalTables } from "../../db/utils"
 import { isExternalTableID } from "../../integrations/utils"
 import sdk from "../../sdk"
 import {
+  fetchUserReferences,
+  getBBReferenceIds,
   processInputBBReference,
   processInputBBReferences,
   processOutputBBReference,
   processOutputBBReferences,
+  UserReferenceMap,
 } from "./bbReferenceProcessor"
 import { allocateAutoColumnValues } from "./autoColumnState"
+import { isWorkspaceAttachmentKey } from "./attachmentKey"
 import { TYPE_TRANSFORM_MAP } from "./map"
 import { fixAutoColumnSubType, processFormulas } from "./utils"
 import { getUserFullName } from "../users"
@@ -137,7 +142,7 @@ export async function processAutoColumn(
   }
 }
 
-async function processDefaultValues(table: Table, row: Row) {
+export async function processDefaultValues(table: Table, row: Row) {
   type UserDefaultsContext = User & { fullName?: string }
   const ctx: {
     ["Current User"]?: UserDefaultsContext
@@ -254,6 +259,11 @@ export async function inputProcessing(
       const attachments = clonedRow[key]
       if (attachments?.length) {
         attachments.forEach((attachment: RowAttachment) => {
+          if (attachment.key && !isWorkspaceAttachmentKey(attachment.key)) {
+            throw new BadRequestError(
+              "Attachment key is outside this workspace"
+            )
+          }
           delete attachment.url
         })
       }
@@ -262,6 +272,9 @@ export async function inputProcessing(
       field.type === FieldType.SIGNATURE_SINGLE
     ) {
       const attachment = clonedRow[key]
+      if (attachment?.key && !isWorkspaceAttachmentKey(attachment.key)) {
+        throw new BadRequestError("Attachment key is outside this workspace")
+      }
       if (attachment?.url) {
         delete clonedRow[key].url
       }
@@ -373,6 +386,23 @@ export async function coreOutputProcessing(
     table = source
   }
 
+  let userReferences: UserReferenceMap = {}
+  if (!opts.skipBBReferences) {
+    const referencedIds: string[] = []
+    for (const [property, column] of Object.entries(table.schema)) {
+      if (
+        column.type !== FieldType.BB_REFERENCE &&
+        column.type !== FieldType.BB_REFERENCE_SINGLE
+      ) {
+        continue
+      }
+      for (const row of rows) {
+        referencedIds.push(...getBBReferenceIds(row[property]))
+      }
+    }
+    userReferences = await fetchUserReferences(referencedIds)
+  }
+
   // process complex types: attachments, bb references...
   for (const [property, column] of Object.entries(table.schema)) {
     if (
@@ -386,7 +416,11 @@ export async function coreOutputProcessing(
         }
         const process = async (attachment: RowAttachment) => {
           if (attachment.key) {
-            attachment.url = await objectStore.getAppFileUrl(attachment.key)
+            if (isWorkspaceAttachmentKey(attachment.key)) {
+              attachment.url = await objectStore.getAppFileUrl(attachment.key)
+            } else {
+              delete attachment.url
+            }
           }
           return attachment
         }
@@ -408,9 +442,10 @@ export async function coreOutputProcessing(
       column.type == FieldType.BB_REFERENCE
     ) {
       for (const row of rows) {
-        row[property] = await processOutputBBReferences(
+        row[property] = processOutputBBReferences(
           row[property],
-          column.subtype
+          column.subtype,
+          userReferences
         )
       }
     } else if (
@@ -418,9 +453,10 @@ export async function coreOutputProcessing(
       column.type == FieldType.BB_REFERENCE_SINGLE
     ) {
       for (const row of rows) {
-        row[property] = await processOutputBBReference(
+        row[property] = processOutputBBReference(
           row[property],
-          column.subtype
+          column.subtype,
+          userReferences
         )
       }
     } else if (column.type === FieldType.DATETIME && column.timeOnly) {

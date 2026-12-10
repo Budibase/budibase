@@ -7,22 +7,24 @@ import {
   ConnectAgentSharePointSiteRequest,
   ConnectAgentSharePointSiteResponse,
   CreateAgentRequest,
+  CreateAgentSlackAppRequest,
+  CreateAgentSlackAppResponse,
   DisconnectAgentSharePointSiteResponse,
   FetchAgentKnowledgeIndexResponse,
   FetchAgentKnowledgeResponse,
   FetchAgentKnowledgeSourceEntriesResponse,
   FetchAgentKnowledgeSourceOptionsResponse,
   KnowledgeBaseFileStatus,
+  AgentKnowledgeSourceSyncRunStatus,
+  AgentKnowledgeConfiguration,
   SharePointKnowledgeSourceSnapshot,
   ProvisionAgentSlackChannelRequest,
   ProvisionAgentSlackChannelResponse,
-  ProvisionAgentTelegramChannelRequest,
-  ProvisionAgentTelegramChannelResponse,
   ProvisionAgentMSTeamsChannelRequest,
   ProvisionAgentMSTeamsChannelResponse,
-  SyncAgentDiscordCommandsRequest,
-  SyncAgentDiscordCommandsResponse,
   SyncAgentKnowledgeSourcesResponse,
+  SaveSlackAppConfigRequest,
+  SlackAppConfigResponse,
   ToolMetadata,
   UpdateAgentSharePointSiteRequest,
   UpdateAgentSharePointSiteResponse,
@@ -32,6 +34,7 @@ import {
   type KnowledgeBaseFile,
 } from "@budibase/types"
 import { derived, get } from "svelte/store"
+import { getErrorMessage } from "@/helpers/errors"
 import { createOperationKnowledgePollingController } from "./operationKnowledgePolling"
 
 const KNOWLEDGE_POLL_INTERVAL_MS = 1000
@@ -48,8 +51,26 @@ export interface OperationKnowledgePendingUpload {
   createdAt: string
 }
 
+interface QueuedUpload {
+  file: File
+  tempId: string
+  createdAt: string
+}
+
+export interface OperationKnowledgeRejectedUpload {
+  tempId: string
+  file: File
+  filename: string
+  size: number
+  mimetype?: string
+  reason: string
+  retryable: boolean
+  createdAt: string
+}
+
 export interface OperationKnowledgeUploadState {
   pendingUploads: OperationKnowledgePendingUpload[]
+  rejectedUploads: OperationKnowledgeRejectedUpload[]
   uploading: boolean
   progress: string
 }
@@ -65,6 +86,9 @@ interface AgentStoreState {
   agents: Agent[]
   currentAgentId?: string
   tools: ToolMetadata[]
+  toolsLoading: boolean
+  toolsLoaded: boolean
+  toolsLoadFailed: boolean
   agentsLoaded: boolean
   knowledgeByOperation: Record<
     string,
@@ -75,6 +99,7 @@ interface AgentStoreState {
   >
   knowledgeUploadByOperation: Record<string, OperationKnowledgeUploadState>
   knowledgeLoadingByOperation: Record<string, boolean>
+  knowledgeConfiguration?: AgentKnowledgeConfiguration
 }
 
 const getOperationKnowledgeCacheKey = (agentId: string, operationId: string) =>
@@ -82,6 +107,7 @@ const getOperationKnowledgeCacheKey = (agentId: string, operationId: string) =>
 
 const emptyUploadState = (): OperationKnowledgeUploadState => ({
   pendingUploads: [],
+  rejectedUploads: [],
   uploading: false,
   progress: "",
 })
@@ -89,6 +115,7 @@ const emptyUploadState = (): OperationKnowledgeUploadState => ({
 export class AgentsStore extends BudiStore<AgentStoreState> {
   private knowledgeRefreshByAgent = new Map<string, Promise<void>>()
   private knowledgeLoadByKey = new Map<string, Promise<void>>()
+  private fetchToolsRequestId = 0
   private knowledgePolling = createOperationKnowledgePollingController({
     intervalMs: KNOWLEDGE_POLL_INTERVAL_MS,
     onPoll: agentId => this.refreshOperationKnowledge(agentId),
@@ -101,10 +128,14 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     super({
       agents: [],
       tools: [],
+      toolsLoading: false,
+      toolsLoaded: false,
+      toolsLoadFailed: false,
       agentsLoaded: false,
       knowledgeByOperation: {},
       knowledgeUploadByOperation: {},
       knowledgeLoadingByOperation: {},
+      knowledgeConfiguration: undefined,
     })
   }
 
@@ -176,16 +207,26 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
         const hasProcessingFiles = knowledge.files.some(
           file => file.status === KnowledgeBaseFileStatus.PROCESSING
         )
-        const hasUnsyncedSharePointSites = knowledge.sharePointSources.some(
-          source => !source.lastRunAt
+        const hasActiveSharePointSync = knowledge.sharePointSources.some(
+          source =>
+            source.runStatus === AgentKnowledgeSourceSyncRunStatus.QUEUED ||
+            source.runStatus === AgentKnowledgeSourceSyncRunStatus.RUNNING
         )
-        return hasProcessingFiles || hasUnsyncedSharePointSites
+        return hasProcessingFiles || hasActiveSharePointSync
       })
 
     this.knowledgePolling.setContinuous(agentId, needsPolling)
   }
 
   init = async () => {
+    this.fetchToolsRequestId += 1
+    this.update(state => {
+      state.tools = []
+      state.toolsLoaded = false
+      state.toolsLoading = false
+      state.toolsLoadFailed = false
+      return state
+    })
     await this.fetchAgents()
   }
 
@@ -214,13 +255,40 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     })
   }
 
-  fetchTools = async (aiconfigId?: string) => {
-    const tools = await API.fetchTools(aiconfigId)
+  fetchTools = async () => {
+    const requestId = ++this.fetchToolsRequestId
+
     this.update(state => {
-      state.tools = tools
+      state.toolsLoading = true
+      state.toolsLoadFailed = false
       return state
     })
-    return tools
+
+    try {
+      const tools = await API.fetchTools()
+      if (requestId !== this.fetchToolsRequestId) {
+        return tools
+      }
+
+      this.update(state => {
+        state.tools = tools
+        state.toolsLoaded = true
+        state.toolsLoading = false
+        state.toolsLoadFailed = false
+        return state
+      })
+      return tools
+    } catch (error) {
+      if (requestId === this.fetchToolsRequestId) {
+        this.update(state => {
+          state.toolsLoading = false
+          state.toolsLoadFailed = true
+          return state
+        })
+      }
+      console.error("Failed to fetch agent tools", error)
+      return []
+    }
   }
 
   createAgent = async (agent: CreateAgentRequest) => {
@@ -266,50 +334,6 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     return this.replaceAgentInStore(updated)
   }
 
-  syncAgentOperations = async (
-    agentId: string,
-    currentOperations: AgentOperation[] | undefined,
-    draftOperations: AgentOperation[]
-  ) => {
-    const current = currentOperations ?? []
-    const draftIds = new Set(draftOperations.map(operation => operation.id))
-    const currentIds = new Set(current.map(operation => operation.id))
-
-    let latestAgent: Agent | undefined
-
-    for (const operation of current) {
-      if (!draftIds.has(operation.id)) {
-        latestAgent = await this.deleteAgentOperation(agentId, operation.id)
-      }
-    }
-
-    for (const operation of draftOperations) {
-      const payload: UpdateAgentOperationRequest = {
-        name: operation.name,
-        live: operation.live,
-        promptInstructions: operation.promptInstructions,
-        enabledTools: operation.enabledTools,
-        allowKnowledgeSourceDownload: operation.allowKnowledgeSourceDownload,
-        escalation: operation.escalation,
-      }
-
-      latestAgent = currentIds.has(operation.id)
-        ? await this.updateAgentOperation(agentId, operation.id, payload)
-        : await this.createAgentOperation(agentId, {
-            id: operation.id,
-            name: operation.name,
-            live: operation.live,
-            promptInstructions: operation.promptInstructions,
-            enabledTools: operation.enabledTools,
-            allowKnowledgeSourceDownload:
-              operation.allowKnowledgeSourceDownload,
-            escalation: operation.escalation,
-          })
-    }
-
-    return latestAgent
-  }
-
   getAgentOperation = (
     agentId: string,
     operationId: string
@@ -350,14 +374,6 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     return result
   }
 
-  syncDiscordCommands = async (
-    agentId: string,
-    body?: SyncAgentDiscordCommandsRequest
-  ): Promise<SyncAgentDiscordCommandsResponse> =>
-    await this.runAndRefreshAgents(() =>
-      API.syncAgentDiscordCommands(agentId, body)
-    )
-
   provisionMSTeamsChannel = async (
     agentId: string,
     body?: ProvisionAgentMSTeamsChannelRequest
@@ -365,6 +381,9 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     await this.runAndRefreshAgents(() =>
       API.provisionAgentMSTeamsChannel(agentId, body)
     )
+
+  downloadMSTeamsPackage = async (agentId: string): Promise<Response> =>
+    await API.downloadAgentMSTeamsPackage(agentId)
 
   provisionSlackChannel = async (
     agentId: string,
@@ -374,18 +393,26 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
       API.provisionAgentSlackChannel(agentId, body)
     )
 
-  provisionTelegramChannel = async (
-    agentId: string,
-    body?: ProvisionAgentTelegramChannelRequest
-  ): Promise<ProvisionAgentTelegramChannelResponse> =>
+  downloadSlackManifest = async (agentId: string): Promise<string> =>
     await this.runAndRefreshAgents(() =>
-      API.provisionAgentTelegramChannel(agentId, body)
+      API.downloadAgentSlackManifest(agentId)
     )
 
-  toggleDiscordDeployment = async (agentId: string, enabled: boolean) =>
-    await this.runAndRefreshAgents(() =>
-      API.toggleAgentDiscordDeployment(agentId, enabled)
-    )
+  createSlackApp = async (
+    agentId: string,
+    body?: CreateAgentSlackAppRequest
+  ): Promise<CreateAgentSlackAppResponse> =>
+    await this.runAndRefreshAgents(() => API.createAgentSlackApp(agentId, body))
+
+  fetchSlackAppConfig = async (): Promise<SlackAppConfigResponse> =>
+    await API.fetchSlackAppConfig()
+
+  saveSlackAppConfig = async (
+    body: SaveSlackAppConfigRequest
+  ): Promise<SlackAppConfigResponse> => await API.saveSlackAppConfig(body)
+
+  deleteSlackAppConfig = async (): Promise<SlackAppConfigResponse> =>
+    await API.deleteSlackAppConfig()
 
   toggleMSTeamsDeployment = async (agentId: string, enabled: boolean) =>
     await this.runAndRefreshAgents(() =>
@@ -395,11 +422,6 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
   toggleSlackDeployment = async (agentId: string, enabled: boolean) =>
     await this.runAndRefreshAgents(() =>
       API.toggleAgentSlackDeployment(agentId, enabled)
-    )
-
-  toggleTelegramDeployment = async (agentId: string, enabled: boolean) =>
-    await this.runAndRefreshAgents(() =>
-      API.toggleAgentTelegramDeployment(agentId, enabled)
     )
 
   fetchAgentKnowledge = async (
@@ -421,6 +443,7 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
           getOperationKnowledgeCacheKey(agentId, operationId)
         ] = knowledge
       }
+      state.knowledgeConfiguration = response.configuration
       return state
     })
 
@@ -465,14 +488,12 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
 
     this.setKnowledgeLoading(cacheKey, true)
 
-    const promise = this.fetchAgentKnowledge(agentId)
-      .then(() => undefined)
-      .finally(() => {
-        if (this.knowledgeLoadByKey.get(cacheKey) === promise) {
-          this.knowledgeLoadByKey.delete(cacheKey)
-        }
-        this.setKnowledgeLoading(cacheKey, false)
-      })
+    const promise = this.refreshOperationKnowledge(agentId).finally(() => {
+      if (this.knowledgeLoadByKey.get(cacheKey) === promise) {
+        this.knowledgeLoadByKey.delete(cacheKey)
+      }
+      this.setKnowledgeLoading(cacheKey, false)
+    })
 
     this.knowledgeLoadByKey.set(cacheKey, promise)
     return await promise
@@ -489,6 +510,8 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     get(this.store).knowledgeByOperation[
       getOperationKnowledgeCacheKey(agentId, operationId)
     ]
+
+  getKnowledgeConfiguration = () => get(this.store).knowledgeConfiguration
 
   isOperationKnowledgeLoading = (
     agentId: string,
@@ -564,7 +587,7 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     selectedFiles: File[]
   ): Promise<OperationKnowledgeUploadResult> => {
     const cacheKey = getOperationKnowledgeCacheKey(agentId, operationId)
-    const uploads = selectedFiles.map((file, index) => ({
+    const uploads: QueuedUpload[] = selectedFiles.map((file, index) => ({
       file,
       tempId: `pending-upload-${Date.now()}-${index}`,
       createdAt: new Date().toISOString(),
@@ -590,6 +613,35 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     const failedUploads: string[] = []
     const oversizedUploads: string[] = []
 
+    const rejectUpload = ({
+      upload,
+      reason,
+      retryable,
+    }: {
+      upload: QueuedUpload
+      reason: string
+      retryable: boolean
+    }) =>
+      this.setOperationUploadState(cacheKey, current => ({
+        ...current,
+        pendingUploads: current.pendingUploads.filter(
+          pending => pending.tempId !== upload.tempId
+        ),
+        rejectedUploads: [
+          ...current.rejectedUploads,
+          {
+            tempId: upload.tempId,
+            file: upload.file,
+            filename: upload.file.name,
+            size: upload.file.size,
+            mimetype: upload.file.type || undefined,
+            reason,
+            retryable,
+            createdAt: upload.createdAt,
+          },
+        ],
+      }))
+
     try {
       for (const [index, upload] of uploads.entries()) {
         this.setOperationUploadState(cacheKey, current => ({
@@ -599,12 +651,11 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
 
         if (upload.file.size > MAX_OPERATION_KNOWLEDGE_FILE_SIZE_BYTES) {
           oversizedUploads.push(upload.file.name)
-          this.setOperationUploadState(cacheKey, current => ({
-            ...current,
-            pendingUploads: current.pendingUploads.filter(
-              pending => pending.tempId !== upload.tempId
-            ),
-          }))
+          rejectUpload({
+            upload,
+            reason: `File exceeds the ${MAX_OPERATION_KNOWLEDGE_FILE_SIZE_LABEL} limit`,
+            retryable: false,
+          })
           continue
         }
 
@@ -624,12 +675,17 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
         } catch (error) {
           console.error("Error uploading file:", error)
           failedUploads.push(upload.file.name)
-          this.setOperationUploadState(cacheKey, current => ({
-            ...current,
-            pendingUploads: current.pendingUploads.filter(
-              pending => pending.tempId !== upload.tempId
+          rejectUpload({
+            upload,
+            reason: getErrorMessage(error),
+            retryable: !(
+              error &&
+              typeof error === "object" &&
+              "status" in error &&
+              typeof error.status === "number" &&
+              [400, 413, 415, 422].includes(error.status)
             ),
-          }))
+          })
         }
       }
 
@@ -653,6 +709,66 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     }
   }
 
+  dismissRejectedUpload = ({
+    agentId,
+    operationId,
+    tempId,
+  }: {
+    agentId: string
+    operationId: string
+    tempId: string
+  }): OperationKnowledgeRejectedUpload | undefined => {
+    const cacheKey = getOperationKnowledgeCacheKey(agentId, operationId)
+    const rejected = get(this.store).knowledgeUploadByOperation[
+      cacheKey
+    ]?.rejectedUploads.find(upload => upload.tempId === tempId)
+    this.setOperationUploadState(cacheKey, current => ({
+      ...current,
+      rejectedUploads: current.rejectedUploads.filter(
+        upload => upload.tempId !== tempId
+      ),
+    }))
+    return rejected
+  }
+
+  retryRejectedUpload = async ({
+    agentId,
+    operationId,
+    tempId,
+  }: {
+    agentId: string
+    operationId: string
+    tempId: string
+  }): Promise<OperationKnowledgeUploadResult> => {
+    const rejected = this.dismissRejectedUpload({
+      agentId,
+      operationId,
+      tempId,
+    })
+    return await this.uploadOperationFiles(
+      agentId,
+      operationId,
+      rejected ? [rejected.file] : []
+    )
+  }
+
+  retryOperationKnowledgeFile = async ({
+    agentId,
+    operationId,
+    fileId,
+  }: {
+    agentId: string
+    operationId: string
+    fileId: string
+  }) => {
+    const { file } = await API.retryOperationFile({
+      agentId,
+      operationId,
+      fileId,
+    })
+    this.upsertOperationKnowledgeFile(agentId, operationId, file)
+  }
+
   removeOperationKnowledgeFile = async (
     agentId: string,
     operationId: string,
@@ -673,15 +789,21 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     )
   }
 
-  fetchOperationKnowledgeSourceAllEntries = async (
+  fetchOperationKnowledgeSourceEntries = async (
     agentId: string,
     operationId: string,
-    siteId: string
+    siteId: string,
+    options?: {
+      driveId?: string
+      parentItemId?: string
+      parentPath?: string
+    }
   ): Promise<FetchAgentKnowledgeSourceEntriesResponse> => {
-    return await API.fetchOperationKnowledgeSourceAllEntries(
+    return await API.fetchOperationKnowledgeSourceEntries(
       agentId,
       operationId,
-      siteId
+      siteId,
+      options
     )
   }
 
@@ -714,7 +836,7 @@ export class AgentsStore extends BudiStore<AgentStoreState> {
     )
   }
 
-  applyOperationSharePointSiteFilters = async (
+  applyOperationSharePointSiteScope = async (
     agentId: string,
     operationId: string,
     siteId: string,

@@ -1,12 +1,16 @@
-import { events, roles } from "@budibase/backend-core"
+import { events, roles, tenancy } from "@budibase/backend-core"
 import { structures } from "@budibase/backend-core/tests"
 import {
   BuiltinPermissionID,
+  Plugin,
+  PluginSource,
+  PluginType,
   Role,
   Screen,
   SourceType,
   UsageInScreensResponse,
 } from "@budibase/types"
+import sdk from "../../../sdk"
 import { basicDatasourcePlus } from "../../../tests/utilities/structures"
 import * as setup from "./utilities"
 import { checkBuilderEndpoint } from "./utilities/TestFunctions"
@@ -204,6 +208,34 @@ describe("/screens", () => {
       expect(events.screen.deleted).toHaveBeenCalledTimes(1)
     })
 
+    it("restores a deleted screen with its full children when undoing deletion", async () => {
+      const [{ _id: workspaceAppId }] = (await config.api.workspaceApp.fetch())
+        .workspaceApps
+      const baseScreen = { ...basicScreen(), workspaceAppId }
+      const component = {
+        _id: "component_restored",
+        _component: "@budibase/standard-components/heading",
+        _instanceName: "Restored heading",
+        _styles: { normal: {}, hover: {}, active: {}, selected: {} },
+        _children: [],
+        text: "Restored content",
+      }
+      const savedScreen = await config.api.screen.save({
+        ...baseScreen,
+        props: { ...baseScreen.props, _children: [component] },
+      })
+      await config.api.screen.destroy(savedScreen._id!, savedScreen._rev!)
+      const { _rev: _deletedRevision, ...screenToRestore } = savedScreen
+
+      const restored = await config.api.screen.save(screenToRestore)
+
+      expect(restored).toMatchObject({
+        _id: savedScreen._id,
+        props: { _children: [component] },
+      })
+      expect(await config.api.screen.list()).toContainEqual(restored)
+    })
+
     it("should apply authorization to endpoint", async () => {
       await checkBuilderEndpoint({
         config,
@@ -322,6 +354,160 @@ describe("/screens", () => {
       const usage = await config.api.screen.usage(query._id!)
       expect(usage.sourceType).toEqual(SourceType.QUERY)
       confirmScreen(usage, screen)
+    })
+  })
+
+  describe("used plugins management", () => {
+    const pluginDoc: Plugin = {
+      _id: "plg_custom-component",
+      name: "custom-component",
+      version: "1.0.0",
+      description: "",
+      source: PluginSource.FILE,
+      package: {},
+      hash: "123",
+      schema: {
+        type: PluginType.COMPONENT,
+        metadata: {
+          svelteMajor: 5,
+        },
+      },
+    }
+
+    const createPluginScreen = (route = "/plugin-screen") => {
+      const screen = basicScreen(route)
+      screen.props._children = [
+        {
+          _id: "comp-1",
+          _component: "plugin/custom-component",
+          _instanceName: "CustomComponent",
+          _styles: { normal: {}, custom: {}, selected: {} },
+          _children: [],
+        },
+      ]
+      return screen
+    }
+
+    beforeEach(async () => {
+      await config.doInTenant(async () => {
+        const globalDB = tenancy.getGlobalDB()
+        try {
+          await globalDB.put(pluginDoc)
+        } catch (e) {
+          // Ignore if exists
+        }
+      })
+    })
+
+    it("should add used plugin when screen contains a plugin component", async () => {
+      await config.api.screen.save(createPluginScreen("/plugin-screen"))
+
+      await config.doInContext(config.devWorkspaceId!, async () => {
+        const app = await sdk.workspaces.metadata.get()
+        expect(app.usedPlugins?.length).toEqual(1)
+        expect(app.usedPlugins?.[0].name).toEqual("custom-component")
+      })
+    })
+
+    it("should prune unused plugin on publish when plugin component is removed from screen", async () => {
+      const screen = await config.api.screen.save(
+        createPluginScreen("/plugin-screen")
+      )
+
+      await config.publish()
+
+      await config.doInContext(config.prodWorkspaceId!, async () => {
+        const prodApp = await sdk.workspaces.metadata.get()
+        expect(prodApp.usedPlugins?.length).toEqual(1)
+      })
+
+      screen.props._children = []
+      await config.api.screen.save(screen)
+
+      // On screen save, fast addition behavior preserves dev usedPlugins until publish
+      await config.publish()
+
+      await config.doInContext(config.prodWorkspaceId!, async () => {
+        const prodApp = await sdk.workspaces.metadata.get()
+        expect(prodApp.usedPlugins?.length).toEqual(0)
+      })
+    })
+
+    it("should prune unused plugin on publish when screen containing it is deleted", async () => {
+      const screen = await config.api.screen.save(
+        createPluginScreen("/plugin-screen")
+      )
+
+      await config.publish()
+
+      await config.doInContext(config.prodWorkspaceId!, async () => {
+        const prodApp = await sdk.workspaces.metadata.get()
+        expect(prodApp.usedPlugins?.length).toEqual(1)
+      })
+
+      await config.api.screen.destroy(screen._id!, screen._rev!)
+
+      await config.publish()
+
+      await config.doInContext(config.prodWorkspaceId!, async () => {
+        const prodApp = await sdk.workspaces.metadata.get()
+        expect(prodApp.usedPlugins?.length).toEqual(0)
+      })
+    })
+
+    it("should retain plugin on publish if at least one screen is still using it", async () => {
+      const screen1 = await config.api.screen.save(
+        createPluginScreen("/plugin-screen-1")
+      )
+      const screen2 = await config.api.screen.save(
+        createPluginScreen("/plugin-screen-2")
+      )
+
+      await config.publish()
+
+      await config.doInContext(config.prodWorkspaceId!, async () => {
+        const prodApp = await sdk.workspaces.metadata.get()
+        expect(prodApp.usedPlugins?.length).toEqual(1)
+      })
+
+      await config.api.screen.destroy(screen2._id!, screen2._rev!)
+      await config.publish()
+
+      await config.doInContext(config.prodWorkspaceId!, async () => {
+        const prodApp = await sdk.workspaces.metadata.get()
+        expect(prodApp.usedPlugins?.length).toEqual(1)
+      })
+
+      await config.api.screen.destroy(screen1._id!, screen1._rev!)
+      await config.publish()
+
+      await config.doInContext(config.prodWorkspaceId!, async () => {
+        const prodApp = await sdk.workspaces.metadata.get()
+        expect(prodApp.usedPlugins?.length).toEqual(0)
+      })
+    })
+
+    it("should filter out missing plugin references in filterExistingUsedPlugins", async () => {
+      await config.doInTenant(async () => {
+        const filtered = await sdk.plugins.filterExistingUsedPlugins([
+          pluginDoc,
+          {
+            _id: "plg_nonexistent",
+            name: "nonexistent",
+            version: "1.0.0",
+            description: "",
+            source: PluginSource.FILE,
+            package: {},
+            hash: "456",
+            schema: {
+              type: PluginType.COMPONENT,
+            },
+          },
+        ])
+
+        expect(filtered.length).toEqual(1)
+        expect(filtered[0]._id).toEqual("plg_custom-component")
+      })
     })
   })
 })

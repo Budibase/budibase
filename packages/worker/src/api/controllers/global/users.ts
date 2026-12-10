@@ -1,11 +1,13 @@
 import {
   utils as backendCoreUtils,
   cache,
+  constants,
   context,
   db,
   events,
   locks,
   platform,
+  roles,
   tenancy,
   users,
 } from "@budibase/backend-core"
@@ -75,6 +77,51 @@ const stripUsers = (users: (User | StrippedUser)[]): StrippedUser[] => {
   }))
 }
 
+type FullSearchUsersResponse = Omit<SearchUsersResponse, "data"> & {
+  data: User[]
+}
+
+const projectSearchUser = (user: User): User => ({
+  _id: user._id,
+  _rev: user._rev,
+  tenantId: user.tenantId,
+  email: user.email,
+  userId: user.userId,
+  firstName: user.firstName,
+  lastName: user.lastName,
+  roles: user.roles,
+  admin: user.admin ? { global: user.admin.global } : undefined,
+  builder: user.builder
+    ? {
+        global: user.builder.global,
+        apps: user.builder.apps,
+        creator: user.builder.creator,
+      }
+    : undefined,
+  status: user.status,
+  createdAt: user.createdAt,
+  updatedAt: user.updatedAt,
+  userGroups: user.userGroups,
+  budibaseAccess: user.budibaseAccess,
+  accountPortalAccess: user.accountPortalAccess,
+  scimInfo: user.scimInfo ? { isSync: user.scimInfo.isSync } : undefined,
+})
+
+const sanitizeSearchResponse = ({
+  response,
+  canViewUsers,
+}: {
+  response: FullSearchUsersResponse
+  canViewUsers: boolean
+}): SearchUsersResponse => {
+  return {
+    ...response,
+    data: canViewUsers
+      ? response.data.map(projectSearchUser)
+      : stripUsers(response.data),
+  }
+}
+
 export const save = async (ctx: UserCtx<UnsavedUser, SaveUserResponse>) => {
   try {
     const currentUserId = ctx.user?._id
@@ -94,7 +141,13 @@ export const save = async (ctx: UserCtx<UnsavedUser, SaveUserResponse>) => {
       }
     }
 
-    const user = await userSdk.db.save(requestUser, { currentUserId })
+    const user = await userSdk.save({
+      user: requestUser,
+      options: {
+        currentUserId,
+        skipPasswordRegexValidation: requestUser.forceResetPassword === true,
+      },
+    })
 
     ctx.body = {
       _id: user._id!,
@@ -192,7 +245,21 @@ const bulkCreate = async (users: User[], groupIds: string[]) => {
       "Max limit for upload is 1000 users. Please reduce file size and try again."
     )
   }
-  return await userSdk.db.bulkCreate(users, groupIds)
+  const userGroups = await userSdk.getInitialUserGroups({
+    userGroups: groupIds,
+  })
+  const changes = await userSdk.validateGroupChanges({
+    userGroups,
+    isDefaultAssignment: !groupIds?.length,
+  })
+  const created = await userSdk.db.bulkCreate(users, userGroups, {
+    assignDefaultGroup: false,
+  })
+  await userSdk.recordGroupChanges({
+    changes,
+    userIds: created.successful.map(user => user._id!),
+  })
+  return created
 }
 
 export const bulkUpdate = async (
@@ -228,6 +295,19 @@ export const adminUser = async (
 ) => {
   const { email, password, tenantId, ssoId, givenName, familyName } =
     ctx.request.body
+
+  if (
+    context.isMultiTenant() ||
+    (tenantId && tenantId !== constants.DEFAULT_TENANT_ID)
+  ) {
+    const apiKey = ctx.request.headers[constants.Header.API_KEY]
+    if (
+      typeof apiKey !== "string" ||
+      !backendCoreUtils.isValidInternalAPIKey(apiKey)
+    ) {
+      ctx.throw(403, "Unauthorized")
+    }
+  }
 
   await tenancy.doInTenant(tenantId, async () => {
     // account portal sends a pre-hashed password - honour param to prevent double hashing
@@ -324,17 +404,25 @@ export const search = async (
 
   const hasWorkspaceId =
     body && Object.prototype.hasOwnProperty.call(body, "workspaceId")
+  const hasGroupFilter = !!body.groupIds?.length
+  const hasWorkspaceRoleFilter = !!body.workspaceRoleId
 
-  if (hasWorkspaceId) {
-    let response = await searchWorkspaceUsers(body)
-    if (!users.hasBuilderPermissions(ctx.user)) {
-      response.data = stripUsers(response.data)
-    }
-    ctx.body = response
+  if (hasWorkspaceRoleFilter && !body.workspaceId) {
+    ctx.throw(400, "Workspace role filters require a workspace ID")
+  }
+
+  if (hasWorkspaceId || hasGroupFilter || hasWorkspaceRoleFilter) {
+    let response = hasWorkspaceId
+      ? await searchWorkspaceUsers(body)
+      : await searchGroupUsers(body)
+    ctx.body = sanitizeSearchResponse({
+      response,
+      canViewUsers: users.hasBuilderPermissions(ctx.user),
+    })
     return
   }
 
-  let response: SearchUsersResponse = { data: [] }
+  let response: FullSearchUsersResponse = { data: [] }
 
   if (body.paginate === false) {
     response.data = await userSdk.db.getUsersByAppAccess({
@@ -356,15 +444,78 @@ export const search = async (
     }
   }
 
-  if (!users.hasBuilderPermissions(ctx.user)) {
-    response.data = stripUsers(response.data)
-  }
-
-  ctx.body = response
+  ctx.body = sanitizeSearchResponse({
+    response,
+    canViewUsers: users.hasBuilderPermissions(ctx.user),
+  })
 }
 
 const DEFAULT_USER_LIMIT = 8
 const GLOBAL_PERMISSION_USER_PAGE_LIMIT = 1000
+
+const filterAndPaginateUsers = ({
+  userList,
+  body,
+}: {
+  userList: User[]
+  body: SearchUsersRequest
+}): FullSearchUsersResponse => {
+  const query = body.query
+  const limit = body.limit ?? DEFAULT_USER_LIMIT
+  let filtered = userList
+
+  if (query) {
+    filtered = dataFilters.search(filtered, { query }).rows
+  }
+
+  const getBookmarkValue = (user: User) => {
+    if (query?.string?.email && user.email) {
+      return user.email.toLowerCase()
+    }
+    return user._id
+  }
+
+  filtered.sort((userA, userB) => {
+    if (query?.string?.email) {
+      const emailA = userA.email?.toLowerCase() || ""
+      const emailB = userB.email?.toLowerCase() || ""
+      if (emailA !== emailB) {
+        return emailA.localeCompare(emailB)
+      }
+    }
+    return (userA._id || "").localeCompare(userB._id || "")
+  })
+
+  const bookmark = body.bookmark
+  const pagedUsers = bookmark
+    ? filtered.filter(user => (getBookmarkValue(user) || "") >= bookmark)
+    : filtered
+  const { data, hasNextPage, nextPage } = db.pagination(pagedUsers, limit, {
+    paginate: true,
+    property: "_id",
+    getKey: getBookmarkValue,
+  })
+
+  for (let user of data) {
+    delete user.password
+  }
+
+  return {
+    data,
+    hasNextPage,
+    nextPage: hasNextPage ? nextPage : undefined,
+  }
+}
+
+const searchGroupUsers = async (
+  body: SearchUsersRequest
+): Promise<FullSearchUsersResponse> => {
+  const groupIds = [...new Set(body.groupIds || [])]
+  const userIds = await proDb.groups.getUserIdsFromGroups(groupIds)
+  const groupUsers = userIds.length ? await userSdk.db.bulkGet(userIds) : []
+
+  return filterAndPaginateUsers({ userList: groupUsers, body })
+}
 
 const getGlobalPermissionUsers = async () => {
   const globalDb = context.getGlobalDB()
@@ -405,15 +556,13 @@ const getGlobalPermissionUsers = async () => {
 
 const searchWorkspaceUsers = async (
   body: SearchUsersRequest
-): Promise<SearchUsersResponse> => {
+): Promise<FullSearchUsersResponse> => {
   const workspaceId = body.workspaceId
   if (!workspaceId) {
     return { data: [], hasNextPage: false }
   }
 
   const prodWorkspaceId = db.getProdWorkspaceID(workspaceId)
-  const limit = body.limit ?? DEFAULT_USER_LIMIT
-  const query = body.query
   const globalDb = context.getGlobalDB()
 
   const [workspaceUsers, globalPermissionUsers, workspaceGroups] =
@@ -443,31 +592,18 @@ const searchWorkspaceUsers = async (
 
   const workspaceGroupIds = workspaceGroups.map(group => group._id!)
   const workspaceGroupIdSet = new Set(workspaceGroupIds)
+  const selectedGroupUserIds = body.groupIds?.length
+    ? await proDb.groups.getUserIdsFromGroups(body.groupIds)
+    : []
 
   let groupUsers: User[] = []
   if (workspaceGroupIds.length) {
-    const usersByGroup = await Promise.all(
-      workspaceGroupIds.map(groupId => proDb.groups.getGroupUsers(groupId))
-    )
-    const groupUserIds = [
-      ...new Set(
-        usersByGroup
-          .flat()
-          .map(user => user._id)
-          .filter(Boolean)
-      ),
-    ] as string[]
+    const groupUserIds =
+      await proDb.groups.getUserIdsFromGroups(workspaceGroupIds)
 
     if (groupUserIds.length) {
       groupUsers = await userSdk.db.bulkGet(groupUserIds)
     }
-  }
-
-  const getBookmarkValue = (user: User) => {
-    if (query?.string?.email && user.email) {
-      return user.email.toLowerCase()
-    }
-    return user._id
   }
 
   const hasWorkspaceAccess = (user: User) => {
@@ -495,41 +631,59 @@ const searchWorkspaceUsers = async (
 
   let filtered = [...dedupedUsers.values()].filter(hasWorkspaceAccess)
 
-  if (query) {
-    filtered = dataFilters.search(filtered, { query }).rows
+  if (body.groupIds?.length) {
+    const selectedGroupUserIdSet = new Set(selectedGroupUserIds)
+    filtered = filtered.filter(user => selectedGroupUserIdSet.has(user._id))
   }
 
-  filtered.sort((userA, userB) => {
-    if (query?.string?.email) {
-      const emailA = userA.email?.toLowerCase() || ""
-      const emailB = userB.email?.toLowerCase() || ""
-      if (emailA !== emailB) {
-        return emailA.localeCompare(emailB)
+  if (body.workspaceRoleId) {
+    const groupRoles = workspaceGroups
+      .map(group => group.roles?.[prodWorkspaceId])
+      .filter((roleId): roleId is string => !!roleId)
+    const rolePriorities = new Map(
+      await context.doInWorkspaceContext(workspaceId, async () =>
+        Promise.all(
+          [...new Set(groupRoles)].map(
+            async roleId => [roleId, await roles.roleToNumber(roleId)] as const
+          )
+        )
+      )
+    )
+    const groupsById = new Map(
+      workspaceGroups.map(group => [group._id!, group] as const)
+    )
+
+    filtered = filtered.filter(user => {
+      if (users.isAdminOrBuilder(user, workspaceId)) {
+        return body.workspaceRoleId === roles.BUILTIN_ROLE_IDS.ADMIN
       }
-    }
-    return (userA._id || "").localeCompare(userB._id || "")
-  })
+      const directRole = user.roles?.[prodWorkspaceId]
+      if (directRole) {
+        return directRole === body.workspaceRoleId
+      }
 
-  const bookmark = body.bookmark
-  const pagedUsers = bookmark
-    ? filtered.filter(user => (getBookmarkValue(user) || "") >= bookmark)
-    : filtered
-  const pageData = pagedUsers.slice(0, limit + 1)
-  const hasNextPage = pageData.length > limit
-  const data = hasNextPage ? pageData.slice(0, limit) : pageData
-  const nextPage = hasNextPage ? getBookmarkValue(pageData[limit]) : undefined
-
-  for (let user of data) {
-    if (user) {
-      delete user.password
-    }
+      let effectiveGroupRole: string | undefined
+      let effectiveGroupRolePriority: number | undefined
+      for (const groupId of user.userGroups || []) {
+        const groupRole = groupsById.get(groupId)?.roles?.[prodWorkspaceId]
+        if (!groupRole) {
+          continue
+        }
+        const priority = rolePriorities.get(groupRole)
+        if (
+          priority != null &&
+          (effectiveGroupRolePriority == null ||
+            priority > effectiveGroupRolePriority)
+        ) {
+          effectiveGroupRole = groupRole
+          effectiveGroupRolePriority = priority
+        }
+      }
+      return effectiveGroupRole === body.workspaceRoleId
+    })
   }
 
-  return {
-    data,
-    hasNextPage,
-    nextPage: hasNextPage ? nextPage : undefined,
-  }
+  return filterAndPaginateUsers({ userList: filtered, body })
 }
 
 // called internally by app server user fetch
@@ -668,6 +822,9 @@ export const addWorkspaceIdToInvite = async (
   ctx: UserCtx<void, UpdateInviteResponse, { code: string; role: string }>
 ) => {
   const { code, role } = ctx.params
+  if (role === "CREATOR" && !users.isAdmin(ctx.user)) {
+    ctx.throw(403, "Only global admins can assign creator permissions")
+  }
 
   const workspaceId = await backendCoreUtils.getWorkspaceIdFromCtx(ctx)
   if (!workspaceId) {
@@ -737,55 +894,16 @@ export const inviteAccept = async (
           resolvedTenantId
         )
         const user = await tenancy.doInTenant(info.tenantId, async () => {
-          const appRoles = info.apps || {}
-          const creatorAppsFromRoles = Object.keys(appRoles).filter(
-            appId => appRoles[appId] === "CREATOR"
-          )
-
-          const builderApps = [
-            ...(info?.builder?.apps || []),
-            ...creatorAppsFromRoles,
-          ]
-          const uniqueBuilderApps = [...new Set(builderApps)]
-          const hasCreatorPerms =
-            !!info?.builder?.creator || creatorAppsFromRoles.length > 0
-
-          let request: any = {
+          const request: any = {
             firstName,
             lastName,
             password,
             email,
-            admin: { global: info?.admin?.global || false },
-            roles: appRoles,
             tenantId: info.tenantId,
-          }
-          const builder: {
-            global: boolean
-            creator?: boolean
-            apps?: string[]
-          } = {
-            global: info?.builder?.global || false,
+            ...users.deriveUserFieldsFromInvite(info),
           }
 
-          if (hasCreatorPerms) {
-            builder.creator = true
-          }
-          if (uniqueBuilderApps.length) {
-            builder.apps = uniqueBuilderApps
-          }
-
-          const cleanedInviteInfo = { ...info }
-          delete cleanedInviteInfo.apps
-          delete cleanedInviteInfo.builder
-          request = {
-            ...request,
-            ...cleanedInviteInfo,
-          }
-          if (info?.builder || hasCreatorPerms || uniqueBuilderApps.length) {
-            request.builder = builder
-          }
-
-          const saved = await userSdk.db.save(request)
+          const saved = await userSdk.save({ user: request })
           await events.user.inviteAccepted(saved)
           return saved
         })
@@ -839,6 +957,9 @@ async function handleUserWorkspacePermission(
   userId: string,
   role: string | undefined
 ) {
+  if (role === "CREATOR" && !users.isAdmin(ctx.user)) {
+    ctx.throw(403, "Only global admins can assign creator permissions")
+  }
   const { _rev } = ctx.request.body
   if (!_rev) {
     ctx.throw(400, "rev is required")

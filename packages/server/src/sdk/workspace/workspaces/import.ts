@@ -15,6 +15,10 @@ import {
 import { getWorkspaceMigrationCacheKey } from "../../../workspaceMigrations"
 import { processMigrations } from "../../../workspaceMigrations/migrationsProcessor"
 import backups from "../backups"
+import {
+  USER_METDATA_PREFIX,
+  LINK_USER_METADATA_PREFIX,
+} from "../../../db/utils"
 
 export type FileAttributes = {
   type: string
@@ -25,6 +29,8 @@ const DESIGN_DOCUMENTS_TO_IMPORT = [
   DesignDocuments.SQLITE,
   DesignDocuments.MIGRATIONS,
 ]
+
+const IMPORT_BATCH_SIZE = 1000
 
 async function getNewWorkspaceMetadata(
   tempDb: Database,
@@ -57,15 +63,20 @@ async function getNewWorkspaceMetadata(
   }
 }
 
-function mergeUpdateAndDeleteDocuments(
-  updateDocs: Document[],
-  deleteDocs: Document[],
+function mergeUpdateAndDeleteDocuments({
+  updateDocs,
+  deleteDocs,
+  metadata,
+}: {
+  updateDocs: Document[]
+  deleteDocs: Document[]
   metadata: Workspace
-) {
+}) {
   // compress the documents to create and to delete (if same ID, then just update the rev)
+  const updatesById = new Map(updateDocs.map(doc => [doc._id, doc]))
   const finalToDelete = []
   for (let deleteDoc of deleteDocs) {
-    const found = updateDocs.find(doc => doc._id === deleteDoc._id)
+    const found = updatesById.get(deleteDoc._id)
     if (found) {
       found._rev = deleteDoc._rev
     } else {
@@ -86,10 +97,17 @@ async function removeImportableDocuments(db: Database) {
   let documentRefs: { _id: string; _rev: string }[] = []
   for (let response of await Promise.all(docPromises)) {
     documentRefs = documentRefs.concat(
-      response.rows.map(row => ({
-        _id: row.id,
-        _rev: (row.value as RowValue).rev,
-      }))
+      response.rows
+        // never delete/replace user-metadata rows or their relationship links
+        .filter(
+          row =>
+            !row.id.startsWith(USER_METDATA_PREFIX) &&
+            !row.id.startsWith(LINK_USER_METADATA_PREFIX)
+        )
+        .map(row => ({
+          _id: row.id,
+          _rev: (row.value as RowValue).rev,
+        }))
     )
   }
 
@@ -125,7 +143,16 @@ async function getImportableDocuments(db: Database) {
   // map the responses to the document itself
   let documents: Document[] = []
   for (let response of await Promise.all(docPromises)) {
-    documents = documents.concat(response.rows.map(row => row.doc!))
+    documents = documents.concat(
+      response.rows
+        // never import user-metadata rows or their relationship links
+        .filter(
+          row =>
+            !row.id.startsWith(USER_METDATA_PREFIX) &&
+            !row.id.startsWith(LINK_USER_METADATA_PREFIX)
+        )
+        .map(row => row.doc!)
+    )
   }
 
   const designDocs = await db.getMultiple(DESIGN_DOCUMENTS_TO_IMPORT, {
@@ -162,23 +189,82 @@ export async function updateWithExport(
     }
 
     await backups.importApp(devId, tempDb, template, {
-      updateAttachmentColumns: false,
+      updateAttachmentColumns: true,
     })
     const newMetadata = await getNewWorkspaceMetadata(tempDb, workspaceDb)
     // get the documents to copy
     const toUpdate = await getImportableDocuments(tempDb)
     // clear out the old documents
     const toDelete = await removeImportableDocuments(workspaceDb)
-    // now bulk update documents - add new ones, delete old ones and update common ones
-    const updateDocsResult = await workspaceDb.bulkDocs(
-      mergeUpdateAndDeleteDocuments(toUpdate, toDelete, newMetadata)
+
+    // get existing tables to ensure we only import rows for newly created tables
+    const existingTablesRes = await workspaceDb.allDocs(
+      dbCore.getDocParams(DocumentType.TABLE)
     )
-    if (updateDocsResult.some(r => r.error)) {
+    const existingTableIds = new Set(existingTablesRes.rows.map(row => row.id))
+
+    const getTableIdFromRowId = (rowId: string) => {
+      // rowId format: ro_<tableId>_<uuid> where tableId is like ta_123
+      const parts = rowId.split("_")
+      if (parts.length >= 3) {
+        return `${parts[1]}_${parts[2]}`
+      }
+      return null
+    }
+
+    const isRowOfExistingTable = (docId?: string) => {
+      if (!docId || !docId.startsWith("ro_")) {
+        return false
+      }
+      const tableId = getTableIdFromRowId(docId)
+      return tableId ? existingTableIds.has(tableId) : false
+    }
+
+    const filteredUpdate = toUpdate.filter(
+      doc => !isRowOfExistingTable(doc._id)
+    )
+    const filteredDelete = toDelete.filter(
+      doc => !isRowOfExistingTable(doc._id)
+    )
+
+    // now bulk update documents - add new ones, delete old ones and update common ones
+    const documents = mergeUpdateAndDeleteDocuments({
+      updateDocs: filteredUpdate,
+      deleteDocs: filteredDelete,
+      metadata: newMetadata,
+    })
+    const rowDocs: Document[] = []
+    const workspaceDocs: Document[] = []
+    for (const doc of documents) {
+      if (doc._id?.startsWith(`${DocumentType.ROW}_`)) {
+        rowDocs.push(doc)
+      } else {
+        workspaceDocs.push(doc)
+      }
+    }
+    const results = await workspaceDb.bulkDocs(workspaceDocs)
+    if (results.some(r => r.error)) {
       throw new HTTPError("Error importing documents", 500)
+    }
+
+    let partialImport = false
+    for (let offset = 0; offset < rowDocs.length; offset += IMPORT_BATCH_SIZE) {
+      try {
+        const results = await workspaceDb.bulkDocs(
+          rowDocs.slice(offset, offset + IMPORT_BATCH_SIZE)
+        )
+        if (results.some(r => r.error)) {
+          partialImport = true
+        }
+      } catch (err) {
+        console.log("Error importing workspace table rows", err)
+        partialImport = true
+      }
     }
 
     await cache.destroy(getWorkspaceMigrationCacheKey(devId))
     await processMigrations(devId)
+    return { partialImport }
   } finally {
     await tempDb.destroy()
   }

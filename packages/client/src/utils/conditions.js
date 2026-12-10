@@ -59,11 +59,34 @@ export const reduceConditionActions = conditions => {
     } else if (condition.action === "hide") {
       visible = false
     } else if (condition.setting) {
-      settingUpdates[condition.setting] = condition.settingValue
+      settingUpdates[condition.setting] = mergeColumnSettings({
+        previous: settingUpdates[condition.setting],
+        next: condition.settingValue,
+      })
     }
   })
 
   return { settingUpdates, visible }
+}
+
+const isColumnConfig = value =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every(col => col?.field != null && col.active !== undefined)
+
+// Multiple conditions updating the same column config combine additively:
+// a column is shown if any active condition shows it.
+const mergeColumnSettings = ({ previous, next }) => {
+  if (!isColumnConfig(previous) || !isColumnConfig(next)) {
+    return next
+  }
+  const previouslyActive = new Set(
+    previous.filter(col => col.active).map(col => col.field)
+  )
+  return next.map(col => ({
+    ...col,
+    active: !!col.active || previouslyActive.has(col.field),
+  }))
 }
 
 export const enrichGridConditions = (conditions, context) => {

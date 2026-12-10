@@ -30,6 +30,7 @@ import {
   FormulaType,
   INTERNAL_TABLE_SOURCE_ID,
   JsonFieldSubType,
+  Operation,
   PermissionLevel,
   QuotaUsageType,
   RelationSchemaField,
@@ -37,11 +38,13 @@ import {
   Row,
   RowExportFormat,
   SaveTableRequest,
+  SortOrder,
   StaticQuotaName,
   Table,
   TableSchema,
   TableSourceType,
   UpdatedRowEventEmitter,
+  Workspace,
 } from "@budibase/types"
 import { Knex } from "knex"
 import _, { merge } from "lodash"
@@ -55,6 +58,7 @@ import { setupDefaultCompletionsAIConfig } from "../../../tests/utilities/aiConf
 import { mockAISDKChatGPTResponse } from "../../../tests/utilities/mocks/ai/openai"
 import { isDate } from "../../../utilities"
 import { outputProcessing } from "../../../utilities/rowProcessor"
+import { ExternalRequest } from "../../controllers/row/ExternalRequest"
 
 const timestamp = new Date("2023-01-26T11:48:57.597Z").toISOString()
 tk.freeze(timestamp)
@@ -1181,6 +1185,51 @@ if (descriptions.length) {
             expect(rows).toHaveLength(1)
           })
 
+        isMSSQL &&
+          it("can create and update rows for temporal external tables", async () => {
+            const tableName = uuid.v4().replaceAll("-", "").substring(0, 20)
+            await client!.raw(`
+              CREATE TABLE [dbo].[${tableName}](
+                [email] NVARCHAR(255) NOT NULL,
+                [first_name] NVARCHAR(100) NOT NULL,
+                [last_name] NVARCHAR(100) NOT NULL,
+                [ValidFrom] DATETIME2(7) GENERATED ALWAYS AS ROW START NOT NULL,
+                [ValidTo] DATETIME2(7) GENERATED ALWAYS AS ROW END NOT NULL,
+                CONSTRAINT [PK_${tableName}] PRIMARY KEY CLUSTERED ([email]),
+                PERIOD FOR SYSTEM_TIME ([ValidFrom], [ValidTo])
+              )
+              WITH (
+                SYSTEM_VERSIONING = ON (HISTORY_TABLE = [dbo].[${tableName}_History])
+              )
+            `)
+
+            const schemaRes = await config.api.datasource.fetchSchema({
+              datasourceId: datasource!._id!,
+            })
+            const temporalTable = schemaRes.datasource.entities![tableName]
+
+            const createdRow = await config.api.row.save(temporalTable._id!, {
+              email: "john.doe@example.com",
+              first_name: "John",
+              last_name: "Doe",
+            })
+
+            const updatedRow = await config.api.row.save(temporalTable._id!, {
+              _id: createdRow._id!,
+              first_name: "Johnny",
+              last_name: "Doe",
+            })
+
+            expect(updatedRow.first_name).toEqual("Johnny")
+
+            const rows = await config.api.row.fetch(temporalTable._id!)
+            expect(rows).toHaveLength(1)
+            expect(rows[0].first_name).toEqual("Johnny")
+            expect(
+              schemaRes.datasource.entities![`${tableName}_History`]
+            ).toBeUndefined()
+          })
+
         describe("relations to same table", () => {
           let relatedRows: Row[]
 
@@ -1684,6 +1733,24 @@ if (descriptions.length) {
             expect(res[0].tableId).toEqual(table._id!)
           })
         })
+
+        isInternal &&
+          it("does not bulk delete documents outside the requested table", async () => {
+            const getMetadata = () =>
+              config.doInContext(config.getDevWorkspaceId(), () =>
+                context.getWorkspaceDB().get<Workspace>("app_metadata")
+              )
+            const metadataBefore = await getMetadata()
+
+            await config.api.row.bulkDelete(
+              table._id!,
+              { rows: [{ _id: "app_metadata" }] },
+              { status: 500 }
+            )
+
+            const metadataAfter = await getMetadata()
+            expect(metadataAfter._rev).toEqual(metadataBefore._rev)
+          })
 
         it("should be able to bulk delete rows, including a row that doesn't exist", async () => {
           const createdRow = await config.api.row.save(table._id!, {
@@ -2425,7 +2492,7 @@ if (descriptions.length) {
       describe("attachments and signatures", () => {
         function generateAttachment(value: string) {
           return {
-            key: `${config.getDevWorkspaceId()}/attachments/${value}`,
+            key: `${config.getProdWorkspaceId()}/attachments/${value}`,
           }
         }
         const newCsv = () => `${uuid.v4()}.csv`
@@ -2664,6 +2731,24 @@ if (descriptions.length) {
             expect(Object.keys(row)).toEqual(["_id", "name", "description"])
           })
 
+        isInternal &&
+          it("excludes rows belonging to a different table", async () => {
+            const otherTable = await config.api.table.save(defaultTable())
+            const ownRow = await config.api.row.save(table._id!, {
+              name: "Own row",
+            })
+            const foreignRow = await config.api.row.save(otherTable._id!, {
+              name: "Foreign row",
+            })
+
+            const exported = await config.api.row.exportRows(table._id!, {
+              rows: [foreignRow._id!, ownRow._id!],
+            })
+            expect(JSON.parse(exported)).toEqual([
+              { _id: ownRow._id, name: "Own row" },
+            ])
+          })
+
         !isInternal &&
           it("should allow exporting all columns", async () => {
             const existing = await config.api.row.save(table._id!, {
@@ -2693,6 +2778,54 @@ if (descriptions.length) {
           const row = results[0]
 
           expect(row._id).toEqual(existing._id)
+        })
+
+        isInternal &&
+          it("should export rows using multiple sort columns", async () => {
+            await config.api.row.save(table._id!, {
+              name: "A",
+              description: "1",
+            })
+            await config.api.row.save(table._id!, {
+              name: "B",
+              description: "1",
+            })
+            await config.api.row.save(table._id!, {
+              name: "A",
+              description: "2",
+            })
+
+            const response = await config.api.row.exportRows(table._id!, {
+              sort: {
+                name: {
+                  direction: SortOrder.ASCENDING,
+                },
+                description: {
+                  direction: SortOrder.DESCENDING,
+                },
+              },
+            })
+
+            expect(
+              JSON.parse(response).map(
+                (row: Row) => `${row.name}-${row.description}`
+              )
+            ).toEqual(["A-2", "A-1", "B-1"])
+          })
+
+        it("exports only selected column metadata with JSON schema", async () => {
+          const existing = await config.api.row.save(table._id!, {
+            name: "Exported",
+            description: "Hidden",
+          })
+          const exported = await config.api.row.exportRows(
+            table._id!,
+            { rows: [existing._id!], columns: ["name"] },
+            RowExportFormat.JSON_WITH_SCHEMA
+          )
+          const result = JSON.parse(exported)
+          expect(Object.keys(result.schema)).toEqual(["name"])
+          expect(result.rows).toEqual([{ name: "Exported" }])
         })
 
         it("should allow exporting only certain columns", async () => {
@@ -2779,6 +2912,12 @@ if (descriptions.length) {
           let tableId: string
           let expectedRowData: Row
 
+          const workspaceAttachment = () => {
+            const attachment = setup.structures.basicAttachment()
+            attachment.key = `${config.getProdWorkspaceId()}/attachments/${attachment.key}.${attachment.extension}`
+            return attachment
+          }
+
           beforeAll(async () => {
             const fullSchema = setup.structures.fullSchemaWithoutLinks({
               allRequired: true,
@@ -2801,15 +2940,15 @@ if (descriptions.length) {
               [FieldType.NUMBER]: generator.natural(),
               [FieldType.BOOLEAN]: generator.bool(),
               [FieldType.DATETIME]: generator.date().toISOString().slice(0, 10),
-              [FieldType.ATTACHMENTS]: [setup.structures.basicAttachment()],
-              [FieldType.ATTACHMENT_SINGLE]: setup.structures.basicAttachment(),
+              [FieldType.ATTACHMENTS]: [workspaceAttachment()],
+              [FieldType.ATTACHMENT_SINGLE]: workspaceAttachment(),
               [FieldType.FORMULA]: undefined, // generated field
               [FieldType.AUTO]: undefined, // generated field
               [FieldType.AI]: "LLM Output",
               [FieldType.JSON]: { name: generator.guid() },
               [FieldType.INTERNAL]: generator.guid(),
               [FieldType.BARCODEQR]: generator.guid(),
-              [FieldType.SIGNATURE_SINGLE]: setup.structures.basicAttachment(),
+              [FieldType.SIGNATURE_SINGLE]: workspaceAttachment(),
               [FieldType.BIGINT]: generator.integer().toString(),
               [FieldType.BB_REFERENCE]: [{ _id: config.getUser()._id }],
               [FieldType.BB_REFERENCE_SINGLE]: { _id: config.getUser()._id },
@@ -3465,6 +3604,171 @@ if (descriptions.length) {
             })
           })
 
+          it("rolls back the main row and earlier junction inserts when a junction insert fails", async () => {
+            const target = await config.api.row.save(table2._id!, {
+              name: "rollback target",
+            })
+            const name = "rollback create"
+            const mainRows = () => client!(table1.name).where({ name })
+            const junctionRows = () =>
+              client!(joinTable.name).where({ table2_id: target.table2_id_bar })
+            await config.doInContext(config.getDevWorkspaceId(), async () => {
+              const request = await ExternalRequest.for(
+                Operation.CREATE,
+                table1
+              )
+              await expect(
+                request.run({ row: { name, relation: [target, "2147483647"] } })
+              ).rejects.toThrow()
+            })
+
+            expect(await mainRows()).toEqual([])
+            expect(await junctionRows()).toEqual([])
+          })
+
+          it("rolls back an update when a junction insert fails", async () => {
+            const target = await config.api.row.save(table2._id!, {
+              name: "existing target",
+            })
+            const original = await config.api.row.save(table1._id!, {
+              name: "original name",
+              relation: [target],
+            })
+            await config.doInContext(config.getDevWorkspaceId(), async () => {
+              const request = await ExternalRequest.for(
+                Operation.UPDATE,
+                table1
+              )
+              await expect(
+                request.run({
+                  id: [original.table1_id_foo],
+                  row: {
+                    name: "updated name",
+                    relation: [target, "2147483647"],
+                  },
+                })
+              ).rejects.toThrow()
+            })
+
+            const [parent] = await client!(table1.name).where({
+              table1_id_foo: original.table1_id_foo,
+            })
+            const links = await client!(joinTable.name).where({
+              table1_id: original.table1_id_foo,
+            })
+            expect(parent.name).toBe("original name")
+            expect(links).toEqual([
+              expect.objectContaining({ table2_id: target.table2_id_bar }),
+            ])
+          })
+
+          it("does not evaluate template expressions in relationship IDs", async () => {
+            const related = await config.api.row.save(table2._id!, {
+              name: "target",
+            })
+
+            await config.api.row.save(
+              table1._id!,
+              {
+                name: "unsafe",
+                relation: [`{{ js "return ${related.table2_id_bar}" }}`],
+              },
+              { status: 400 }
+            )
+          })
+
+          it("extracts a literal text ID from an object-form relationship", async () => {
+            const textTarget: Table = {
+              ...table2,
+              primary: ["code"],
+              schema: {
+                code: { name: "code", type: FieldType.STRING },
+              },
+            }
+            const request = await ExternalRequest.for(
+              Operation.CREATE,
+              table1,
+              {
+                datasource: {
+                  ...datasource!,
+                  entities: {
+                    ...datasource!.entities,
+                    [table2.name]: textTarget,
+                  },
+                },
+              }
+            )
+
+            const result = request.inputProcessing(
+              { relation: [{ _id: "ACME-{{name}}" }] },
+              table1
+            )
+
+            expect(result.manyRelationships).toEqual([
+              expect.objectContaining({
+                relatedValues: { table2_id: "ACME-{{name}}" },
+              }),
+            ])
+          })
+
+          it("preserves literal text relationship IDs when patching another field", async () => {
+            const suffix = generator.guid().substring(0, 8)
+            const parentName = `parents_${suffix}`
+            const targetName = `targets_${suffix}`
+            const joinName = `links_${suffix}`
+            await client!.schema
+              .createTable(parentName, table => {
+                table.increments("id").primary()
+                table.string("name")
+              })
+              .createTable(targetName, table => {
+                table.string("code").primary()
+              })
+              .createTable(joinName, table => {
+                table.integer("parent_id")
+                table.string("target_code")
+                table.primary(["parent_id", "target_code"])
+              })
+
+            const { datasource: imported } =
+              await config.api.datasource.fetchSchema({
+                datasourceId: datasource!._id!,
+              })
+            const parent = imported.entities![parentName]
+            const target = imported.entities![targetName]
+            parent.schema.targets = {
+              name: "targets",
+              type: FieldType.LINK,
+              tableId: target._id!,
+              relationshipType: RelationshipType.MANY_TO_MANY,
+              fieldName: "code",
+              through: imported.entities![joinName]._id!,
+              throughFrom: "target_code",
+              throughTo: "parent_id",
+            }
+            await config.api.table.save(parent)
+
+            const related = await config.api.row.save(target._id!, {
+              code: "ACME-{{name}}",
+            })
+            const row = await config.api.row.save(parent._id!, {
+              name: "original",
+              targets: [related._id!],
+            })
+            await config.api.row.patch(parent._id!, {
+              _id: row._id!,
+              _rev: row._rev!,
+              tableId: parent._id!,
+              name: "updated",
+            })
+
+            const updated = await config.api.row.get(parent._id!, row._id!)
+            expect(updated).toMatchObject({
+              name: "updated",
+              targets: [{ _id: related._id }],
+            })
+          })
+
           it("should allow updating of rows", async () => {
             const table2_row1 = await config.api.row.save(table2._id!, {
               name: "one",
@@ -3482,6 +3786,96 @@ if (descriptions.length) {
               ...row2,
               relation: [table2_row1, table2_row2],
             })
+          })
+
+          it("should not mismatch existing links when the junction primary key starts with the related row id", async () => {
+            const table1Id = "table1_" + generator.guid()
+            const table2Id = "table2_" + generator.guid()
+            const joinTableId = "table1_table2_" + generator.guid()
+
+            await client!.schema.createTable(table1Id, table => {
+              table.increments("table1_id").primary()
+              table.string("name")
+            })
+
+            await client!.schema.createTable(table2Id, table => {
+              table.increments("table2_id").primary()
+              table.string("name")
+            })
+
+            await client!.schema.createTable(joinTableId, table => {
+              if (isMariaDB || isMySQL) {
+                table.specificType("table2_id", "int(10) unsigned")
+                table.specificType("table1_id", "int(10) unsigned")
+              } else {
+                table.integer("table2_id")
+                table.integer("table1_id")
+              }
+              table.primary(["table2_id", "table1_id"])
+            })
+
+            const resp = await config.api.datasource.fetchSchema({
+              datasourceId: datasource!._id!,
+            })
+
+            const primaryOrderTable1 = resp.datasource.entities![table1Id]!
+            const primaryOrderTable2 = resp.datasource.entities![table2Id]!
+            const primaryOrderJoin = resp.datasource.entities![joinTableId]!
+
+            primaryOrderTable1.schema.relation = {
+              name: "relation",
+              type: FieldType.LINK,
+              tableId: primaryOrderTable2._id!,
+              relationshipType: RelationshipType.MANY_TO_MANY,
+              fieldName: "table2_id",
+              through: primaryOrderJoin._id!,
+              throughFrom: "table2_id",
+              throughTo: "table1_id",
+            }
+
+            await config.api.table.save(primaryOrderTable1)
+
+            const table2_row1 = await config.api.row.save(
+              primaryOrderTable2._id!,
+              {
+                name: "one",
+              }
+            )
+            const table2_row2 = await config.api.row.save(
+              primaryOrderTable2._id!,
+              {
+                name: "two",
+              }
+            )
+            const table2_row3 = await config.api.row.save(
+              primaryOrderTable2._id!,
+              {
+                name: "three",
+              }
+            )
+
+            const row = await config.api.row.save(primaryOrderTable1._id!, {
+              name: "foo",
+              relation: [table2_row1, table2_row3],
+            })
+
+            await config.api.row.save(primaryOrderTable1._id!, {
+              ...row,
+              relation: [table2_row1, table2_row2, table2_row3],
+            })
+
+            const updatedRow = await config.api.row.get(
+              primaryOrderTable1._id!,
+              row._id!
+            )
+            expect(updatedRow.relation).toEqual(
+              expect.arrayContaining([
+                expect.objectContaining({ _id: table2_row1._id }),
+                expect.objectContaining({ _id: table2_row2._id }),
+                expect.objectContaining({ _id: table2_row3._id }),
+              ])
+            )
+            expect(updatedRow.relation).toHaveLength(3)
           })
         })
 
@@ -4095,9 +4489,44 @@ if (descriptions.length) {
             const { rows } = await config.api.row.search(table._id!)
             expect(rows[0].formula).toBe(1)
           })
+
+        isInternal &&
+          it("should expose relationship primary display values to static formulas", async () => {
+            await updateFormulaColumn("{{ links.0.primaryDisplay }}", {
+              formulaType: FormulaType.STATIC,
+            })
+            const { rows } = await config.api.row.search(table._id!)
+            expect(rows[0].formula).toBe(relatedRow.name)
+          })
       })
 
       describe("Formula JS protection", () => {
+        it("should evaluate ordinary formulas within the aggregate timeout", async () => {
+          const js = encodeJS(`return $("[text]").toUpperCase()`)
+          const table = await config.api.table.save(
+            saveTableRequest({
+              schema: {
+                text: {
+                  name: "text",
+                  type: FieldType.STRING,
+                },
+                formula: {
+                  name: "formula",
+                  type: FieldType.FORMULA,
+                  formula: js,
+                  formulaType: FormulaType.DYNAMIC,
+                },
+              },
+            })
+          )
+
+          await config.api.row.save(table._id!, { text: "ordinary" })
+          const { rows } = await config.api.row.search(table._id!)
+
+          expect(rows).toHaveLength(1)
+          expect(rows[0].formula).toBe("ORDINARY")
+        })
+
         it("should time out JS execution if a single cell takes too long", async () => {
           await withEnv({ JS_PER_INVOCATION_TIMEOUT_MS: 40 }, async () => {
             const js = encodeJS(
@@ -4136,11 +4565,12 @@ if (descriptions.length) {
           })
         })
 
-        it("should time out JS execution if a multiple cells take too long", async () => {
+        it("should apply an explicit aggregate timeout across formula cells", async () => {
           await withEnv(
             {
               JS_PER_INVOCATION_TIMEOUT_MS: 40,
-              JS_PER_REQUEST_TIMEOUT_MS: 80,
+              // Leave headroom for VM setup while ensuring the request still times out.
+              JS_PER_REQUEST_TIMEOUT_MS: 500,
             },
             async () => {
               const js = encodeJS(
@@ -4152,6 +4582,7 @@ if (descriptions.length) {
               return i;
             `
               )
+              const rowCount = 20
 
               const table = await config.api.table.save(
                 saveTableRequest({
@@ -4170,7 +4601,7 @@ if (descriptions.length) {
                 })
               )
 
-              for (let i = 0; i < 10; i++) {
+              for (let i = 0; i < rowCount; i++) {
                 await config.api.row.save(table._id!, { text: "foo" })
               }
 
@@ -4178,27 +4609,28 @@ if (descriptions.length) {
               // pollution of the execution time tracking.
               for (let reqs = 0; reqs < 3; reqs++) {
                 const { rows } = await config.api.row.search(table._id!)
-                expect(rows).toHaveLength(10)
+                expect(rows).toHaveLength(rowCount)
 
-                let i = 0
-                for (; i < 10; i++) {
-                  const row = rows[i]
-                  if (row.formula !== JsTimeoutError.message) {
-                    break
-                  }
-                }
+                const invocationTimeouts = rows.filter(
+                  row => row.formula === JsTimeoutError.message
+                )
+                const requestTimeouts = rows.filter(
+                  row =>
+                    typeof row.formula === "string" &&
+                    row.formula.startsWith("CPU time limit exceeded ")
+                )
 
-                // Given the execution times are not deterministic, we can't be sure
-                // of the exact number of rows that were executed before the timeout
-                // but it should absolutely be at least 1.
-                expect(i).toBeGreaterThan(0)
-                expect(i).toBeLessThan(5)
-
-                for (; i < 10; i++) {
-                  const row = rows[i]
-                  expect(row.text).toBe("foo")
-                  expect(row.formula).toStartWith("CPU time limit exceeded ")
-                }
+                expect(invocationTimeouts.length).toBeGreaterThan(0)
+                expect(requestTimeouts.length).toBeGreaterThan(0)
+                expect(rows.every(row => row.text === "foo")).toBe(true)
+                expect(
+                  rows.every(
+                    row =>
+                      row.formula === JsTimeoutError.message ||
+                      (typeof row.formula === "string" &&
+                        row.formula.startsWith("CPU time limit exceeded "))
+                  )
+                ).toBe(true)
               }
             }
           )

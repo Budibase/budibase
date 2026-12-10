@@ -15,6 +15,8 @@ import {
   BasicOperator,
   ArrayOperator,
   RangeOperator,
+  DocumentType,
+  prefixed,
 } from "@budibase/types"
 import Joi, { CustomValidator } from "joi"
 import { ValidSnippetNameRegex, helpers } from "@budibase/shared-core"
@@ -26,6 +28,18 @@ const OPTIONAL_STRING = Joi.string().optional().allow(null).allow("")
 const OPTIONAL_NUMBER = Joi.number().optional().allow(null)
 const OPTIONAL_BOOLEAN = Joi.boolean().optional().allow(null)
 const APP_NAME_REGEX = /^[\w\s]+$/
+
+const sortJsonValidator = Joi.object().pattern(
+  Joi.string(),
+  Joi.object({
+    direction: Joi.string()
+      .valid(...Object.values(SortOrder))
+      .required(),
+    type: Joi.string()
+      .valid(...Object.values(SortType))
+      .optional(),
+  })
+)
 
 const validateViewSchemas: CustomValidator<Table> = (table, joiHelpers) => {
   if (!table.views || Object.keys(table.views).length === 0) {
@@ -109,6 +123,16 @@ function searchUIFilterValidator() {
   })
 }
 
+const viewSortValidator = Joi.object({
+  field: Joi.string().required(),
+  order: Joi.string()
+    .optional()
+    .valid(...Object.values(SortOrder)),
+  type: Joi.string()
+    .optional()
+    .valid(...Object.values(SortType)),
+})
+
 export function viewValidator() {
   return auth.joiValidator.body(
     Joi.object({
@@ -119,15 +143,9 @@ export function viewValidator() {
       primaryDisplay: OPTIONAL_STRING,
       schema: Joi.object().required(),
       query: searchUIFilterValidator().optional(),
-      sort: Joi.object({
-        field: Joi.string().required(),
-        order: Joi.string()
-          .optional()
-          .valid(...Object.values(SortOrder)),
-        type: Joi.string()
-          .optional()
-          .valid(...Object.values(SortType)),
-      }).optional(),
+      sort: Joi.alternatives()
+        .try(viewSortValidator, Joi.array().items(viewSortValidator))
+        .optional(),
     })
   )
 }
@@ -137,6 +155,24 @@ export function nameValidator() {
     Joi.object({
       name: OPTIONAL_STRING,
     })
+  )
+}
+
+export function publicApiUserValidator() {
+  return auth.joiValidator.body(
+    Joi.object({
+      userGroups: Joi.array()
+        .items(
+          Joi.string().pattern(new RegExp(`^${prefixed(DocumentType.GROUP)}`))
+        )
+        .unique()
+        .optional(),
+      builder: Joi.object({
+        global: Joi.boolean().optional(),
+        apps: Joi.array().items(Joi.string()).optional(),
+        creator: Joi.boolean().optional(),
+      }).optional(),
+    }).unknown(true)
   )
 }
 
@@ -201,7 +237,9 @@ export function internalSearchValidator() {
       tableId: OPTIONAL_STRING,
       query: filterObject(),
       limit: OPTIONAL_NUMBER,
-      sort: OPTIONAL_STRING,
+      sort: Joi.alternatives()
+        .try(OPTIONAL_STRING, sortJsonValidator)
+        .optional(),
       sortOrder: OPTIONAL_STRING,
       sortType: OPTIONAL_STRING,
       paginate: Joi.boolean(),
@@ -330,8 +368,8 @@ function generateStepSchema(allowStepTypes: string[]) {
   const branchSchema = Joi.object({
     id: Joi.string().required(),
     name: Joi.string().required(),
-    condition: filterObject({ unknown: false }).required().min(1),
-    conditionUI: Joi.object(),
+    condition: filterObject({ unknown: false }).required(),
+    conditionUI: Joi.object().allow(null),
   })
 
   return Joi.object({

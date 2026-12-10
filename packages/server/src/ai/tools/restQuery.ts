@@ -1,5 +1,12 @@
 import { context } from "@budibase/backend-core"
-import { Query, ToolType } from "@budibase/types"
+import { getQueryToolBindings, type QueryToolType } from "@budibase/shared-core"
+import {
+  PermissionLevel,
+  PermissionType,
+  ToolExecutionPrincipal,
+  ToolType,
+} from "@budibase/types"
+import type { Query } from "@budibase/types"
 import { tool } from "ai"
 import { z } from "zod"
 import { type AiToolDefinition } from "."
@@ -13,11 +20,10 @@ export interface RestQueryToolsConfig {
 
 interface QueryToolOptions {
   query: Query
-  sourceType: ToolType
+  sourceType: QueryToolType
   sourceLabel?: string
   sourceIconType?: string
   description: string
-  namePrefix: "rest" | "ds"
 }
 
 type RestQueryToolResult =
@@ -31,27 +37,9 @@ type RestQueryToolResult =
       error: string
     }
 
-const sanitiseNameSegment = (name: string, maxLength: number): string => {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "_")
-    .replace(/_+/g, "_")
-    .replace(/^_|_$/g, "")
-    .substring(0, maxLength)
-}
-
-const buildScopedToolName = (
-  query: Query,
-  datasourceName: string | undefined,
-  prefix: QueryToolOptions["namePrefix"]
-): string => {
-  const datasourceSegment =
-    sanitiseNameSegment(datasourceName || "datasource", 20) || "datasource"
-  const querySegment = sanitiseNameSegment(query.name || "query", 24) || "query"
-  return `${prefix}_${datasourceSegment}_${querySegment}`
-}
-
-const buildParametersSchema = (query: Query) => {
+export const buildParametersSchema = (query: {
+  parameters?: Query["parameters"]
+}) => {
   const schemaFields: Record<string, z.ZodTypeAny> = {}
 
   for (const param of query.parameters || []) {
@@ -61,7 +49,7 @@ const buildParametersSchema = (query: Query) => {
       .describe(`Parameter: ${param.name}`)
   }
 
-  return z.object(schemaFields)
+  return z.object(schemaFields).strict()
 }
 
 const createQueryTool = ({
@@ -70,18 +58,35 @@ const createQueryTool = ({
   sourceLabel,
   sourceIconType,
   description,
-  namePrefix,
 }: QueryToolOptions): AiToolDefinition => {
-  const toolName = buildScopedToolName(query, sourceLabel, namePrefix)
+  if (!query._id) {
+    throw new Error("Cannot create a query tool without a query ID")
+  }
+  const { runtimeBinding: toolName } = getQueryToolBindings({
+    sourceType,
+    sourceLabel,
+    queryName: query.name,
+    queryId: query._id,
+  })
   const parametersSchema = buildParametersSchema(query)
 
   return {
     name: toolName,
     readableName: query.name,
+    sourceId: query._id,
     description,
     sourceType,
     sourceLabel,
     sourceIconType,
+    executionPolicy: {
+      mode: "configurable",
+      defaultPrincipal: ToolExecutionPrincipal.REQUESTER,
+    },
+    authorization: {
+      permissionType: PermissionType.QUERY,
+      permissionLevel: PermissionLevel.WRITE,
+      resourceId: query._id,
+    },
     tool: tool({
       description,
       inputSchema: parametersSchema,
@@ -129,7 +134,6 @@ export const createRestQueryTool = (
     description,
     sourceType: ToolType.REST_QUERY,
     sourceLabel: datasourceName || "API",
-    namePrefix: "rest",
   })
 }
 
@@ -144,6 +148,5 @@ export const createDatasourceQueryTool = (
     sourceType: ToolType.DATASOURCE_QUERY,
     sourceLabel: datasourceName || "Datasource",
     sourceIconType,
-    namePrefix: "ds",
   })
 }

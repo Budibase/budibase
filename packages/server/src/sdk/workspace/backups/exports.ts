@@ -4,19 +4,11 @@ import { tracer } from "dd-trace"
 import fs from "fs"
 import fsp from "fs/promises"
 import { join } from "path"
-import * as tar from "tar"
-import { v4 as uuid } from "uuid"
+import { tarFilesToTmp } from "./tar"
 import { ObjectStoreBuckets } from "../../../constants"
-import {
-  AGENT_LOG_SESSION_PREFIX,
-  AUTOMATION_LOG_PREFIX,
-  LINK_USER_METADATA_PREFIX,
-  TABLE_ROW_PREFIX,
-  USER_METDATA_PREFIX,
-} from "../../../db/utils"
-import { budibaseTempDir } from "../../../utilities/budibaseDir"
 import { streamFile } from "../../../utilities/fileSystem"
 import { ATTACHMENT_DIRECTORY, DB_EXPORT_FILE } from "./constants"
+import { createWorkspaceExportFilter } from "./filters"
 
 const MemoryStream = require("memorystream")
 
@@ -29,21 +21,6 @@ export interface ExportOpts extends DBDumpOpts {
   tar?: boolean
   excludeRows?: boolean
   encryptPassword?: string
-}
-
-async function tarFilesToTmp(tmpDir: string, files: string[]) {
-  const fileName = `${uuid()}.tar.gz`
-  const exportFile = join(budibaseTempDir(), fileName)
-  await tar.create(
-    {
-      gzip: true,
-      file: exportFile,
-      noDirRecurse: false,
-      cwd: tmpDir,
-    },
-    files
-  )
-  return exportFile
 }
 
 /**
@@ -81,21 +58,6 @@ export async function exportDB(
       return workspaceString
     }
   })
-}
-
-function defineFilter(excludeRows?: boolean) {
-  const ids = [
-    USER_METDATA_PREFIX,
-    LINK_USER_METADATA_PREFIX,
-    AUTOMATION_LOG_PREFIX,
-    // agent execution logs must not carry over on duplicate/export-import
-    AGENT_LOG_SESSION_PREFIX,
-  ]
-  if (excludeRows) {
-    ids.push(TABLE_ROW_PREFIX)
-  }
-  return (doc: any) =>
-    !ids.map(key => doc._id.includes(key)).reduce((prev, curr) => prev || curr)
 }
 
 /**
@@ -148,7 +110,7 @@ export const exportWorkspace: ExportWorkspaceFn = async (
     // enforce an export of workspace DB to the tmp path
     const dbPath = join(tmpPath, DB_EXPORT_FILE)
     await exportDB(workspaceId, {
-      filter: defineFilter(config?.excludeRows),
+      filter: createWorkspaceExportFilter(config?.excludeRows),
       exportPath: dbPath,
     })
 
@@ -182,7 +144,10 @@ export const exportWorkspace: ExportWorkspaceFn = async (
     // if tar requested, return where the tarball is
     if (config?.tar) {
       // now the tmpPath contains both the DB export and attachments, tar this
-      const tarPath = await tarFilesToTmp(tmpPath, await fsp.readdir(tmpPath))
+      const tarPath = await tarFilesToTmp({
+        tmpDir: tmpPath,
+        files: await fsp.readdir(tmpPath),
+      })
       // cleanup the tmp export files as tarball returned
       await fsp.rm(tmpPath, { recursive: true, force: true })
 

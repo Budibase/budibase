@@ -1,8 +1,15 @@
-import * as setup from "../../tests/utilities"
-import { basicTable } from "../../../../tests/utilities/structures"
-import { BasicOperator, Table, UILogicalOperator } from "@budibase/types"
-import { PublicAPIRequest } from "./Request"
+import { roles } from "@budibase/backend-core"
 import { generator } from "@budibase/backend-core/tests"
+import {
+  BasicOperator,
+  PermissionLevel,
+  SortOrder,
+  Table,
+  UILogicalOperator,
+} from "@budibase/types"
+import { basicTable } from "../../../../tests/utilities/structures"
+import * as setup from "../../tests/utilities"
+import { PublicAPIRequest } from "./Request"
 
 describe("check public API security", () => {
   const config = setup.getConfig()
@@ -30,6 +37,29 @@ describe("check public API security", () => {
 
   it("should be able to create a view", async () => {
     await request.views.create(baseView(), { status: 201 })
+  })
+
+  it("should be able to create a view with multiple sorts", async () => {
+    const sort = [
+      {
+        field: "name",
+        order: SortOrder.ASCENDING,
+      },
+      {
+        field: "createdAt",
+        order: SortOrder.DESCENDING,
+      },
+    ]
+
+    const response = await request.views.create(
+      {
+        ...baseView(),
+        sort,
+      },
+      { status: 201 }
+    )
+
+    expect(response.data.sort).toEqual(sort)
   })
 
   it("should be able to update a view", async () => {
@@ -91,5 +121,83 @@ describe("check public API security", () => {
     )
     const results = await request.rows.viewSearch(response.data.id, {})
     expect(results.data.length).toEqual(1)
+  })
+
+  it("rejects non-builder API keys even with view read permission", async () => {
+    const response = await request.views.create(baseView(), { status: 201 })
+    await config.api.permission.add({
+      roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
+      resourceId: response.data.id,
+      level: PermissionLevel.READ,
+    })
+    const user = await config.globalUser({
+      builder: { global: false },
+      roles: {
+        [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
+      },
+    })
+    const restrictedRequest = await PublicAPIRequest.init(config, user)
+
+    const adminUser = await config.globalUser({
+      builder: { global: false },
+      roles: {
+        [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.ADMIN,
+      },
+    })
+    const adminRequest = await PublicAPIRequest.init(config, adminUser)
+    await adminRequest.rows.viewSearch(response.data.id, {}, { status: 403 })
+
+    await restrictedRequest.rows.viewSearch(
+      response.data.id,
+      {},
+      {
+        status: 403,
+      }
+    )
+  })
+
+  it("uses the saved view sort when the request does not specify one", async () => {
+    const prefix = generator.guid()
+    await request.rows.create(
+      table._id!,
+      { name: `${prefix}-a` },
+      { status: 200 }
+    )
+    await request.rows.create(
+      table._id!,
+      { name: `${prefix}-b` },
+      { status: 200 }
+    )
+    const response = await request.views.create(
+      {
+        ...baseView(),
+        sort: {
+          field: "name",
+          order: SortOrder.DESCENDING,
+        },
+        query: {
+          logicalOperator: UILogicalOperator.ALL,
+          groups: [
+            {
+              filters: [
+                {
+                  operator: BasicOperator.STRING,
+                  field: "name",
+                  value: prefix,
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { status: 201 }
+    )
+
+    const results = await request.rows.viewSearch(response.data.id, {})
+
+    expect(results.data.map(row => row.name)).toEqual([
+      `${prefix}-b`,
+      `${prefix}-a`,
+    ])
   })
 })

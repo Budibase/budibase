@@ -1,4 +1,4 @@
-import { Table, Row } from "../documents"
+import { Table, Row, RestQueryFields } from "../documents"
 import { EnrichedQueryJson } from "./search"
 
 export const PASSWORD_REPLACEMENT = "--secret-value--"
@@ -49,7 +49,6 @@ export enum DatasourceFieldType {
 
 export enum SourceName {
   AIRTABLE = "AIRTABLE",
-  ARANGODB = "ARANGODB",
   BUDIBASE = "BUDIBASE",
   COUCHDB = "COUCHDB",
   DYNAMODB = "DYNAMODB",
@@ -171,12 +170,26 @@ export type ConnectionInfo = {
   error?: string
 }
 
+// The unresolved parts of a REST datasource config that the request preview
+// will use
+export interface RestPreviewConfig {
+  url?: string
+  defaultHeaders?: Record<string, string>
+  defaultQueryParameters?: Record<string, string>
+}
+
+export interface IntegrationRequestOpts {
+  includeRequest?: boolean
+  previewFields?: RestQueryFields
+  previewConfig?: RestPreviewConfig
+}
+
 export interface IntegrationBase {
-  create?(query: any): Promise<any[] | any>
-  read?(query: any): Promise<any[] | any>
-  update?(query: any): Promise<any[] | any>
-  delete?(query: any): Promise<any[] | any>
-  patch?(query: any): Promise<any[] | any>
+  create?(query: any, opts?: IntegrationRequestOpts): Promise<any[] | any>
+  read?(query: any, opts?: IntegrationRequestOpts): Promise<any[] | any>
+  update?(query: any, opts?: IntegrationRequestOpts): Promise<any[] | any>
+  delete?(query: any, opts?: IntegrationRequestOpts): Promise<any[] | any>
+  patch?(query: any, opts?: IntegrationRequestOpts): Promise<any[] | any>
   testConnection?(): Promise<ConnectionInfo>
   defineTypeCastingFromSchema?(schema: {
     [key: string]: {
@@ -205,11 +218,14 @@ export type DatasourcePlusQueryResponse =
   | { total: number }[]
   | void
 
-export interface DatasourcePlus extends IntegrationBase {
+export interface SqlDatasource extends IntegrationBase {
   // if the datasource supports the use of bindings directly (to protect against SQL injection)
   // this returns the format of the identifier
-  getBindingIdentifier(): string
-  getStringConcat(parts: string[]): string
+  getBindingIdentifier(): string | Promise<string>
+  getStringConcat(parts: string[]): string | Promise<string>
+}
+
+export interface DatasourcePlus extends IntegrationBase {
   query(json: EnrichedQueryJson): Promise<DatasourcePlusQueryResponse>
   buildSchema(
     datasourceId: string,

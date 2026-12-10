@@ -14,6 +14,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { NodeHttpHandler } from "@smithy/node-http-handler"
 import { utils } from "@budibase/shared-core"
 import { NodeJsClient } from "@smithy/types"
+import { timingSafeEqual } from "crypto"
 import tracer from "dd-trace"
 import fs, { PathLike, ReadStream } from "fs"
 import fsp from "fs/promises"
@@ -22,9 +23,8 @@ import { dirname, join, resolve, sep } from "path"
 import stream, { Readable } from "stream"
 import { pipeline } from "stream/promises"
 import { ReadableStream } from "stream/web"
-import tar from "tar-fs"
 import { v4 } from "uuid"
-import zlib from "zlib"
+import { extractStream } from "../tarExtraction"
 import { WORKSPACE_DEV_PREFIX, WORKSPACE_PREFIX } from "../db"
 import env from "../environment"
 import { fetchWithBlacklist } from "../utils/outboundFetch"
@@ -551,6 +551,71 @@ export async function getPresignedUrl(
   }
 }
 
+const AMZ_DATE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/
+// SigV4 presigned URLs are valid for at most 7 days
+const MAX_PRESIGNED_EXPIRY_SECONDS = 7 * 24 * 60 * 60
+
+const parseAmzDate = (value: string | null): Date | undefined => {
+  const match = value?.match(AMZ_DATE)
+  if (!match) {
+    return undefined
+  }
+  const [, year, month, day, hours, minutes, seconds] = match.map(Number)
+  return new Date(Date.UTC(year, month - 1, day, hours, minutes, seconds))
+}
+
+/**
+ * Resolves a URL produced by getPresignedUrl back to the object it points at,
+ * only if its signature is valid and has not expired. Without this check any
+ * caller could read any object by writing the path themselves.
+ */
+export async function getSignedFileLocation(
+  url: string
+): Promise<{ bucket: string; path: string } | null> {
+  const location = extractBucketAndPath(url)
+  if (!location) {
+    return null
+  }
+  const params = new URL(url, "http://localhost").searchParams
+  const signature = params.get("X-Amz-Signature")
+  const signingDate = parseAmzDate(params.get("X-Amz-Date"))
+  const expiresIn = Number(params.get("X-Amz-Expires"))
+  if (!signature || !signingDate || !Number.isInteger(expiresIn)) {
+    return null
+  }
+  if (
+    expiresIn <= 0 ||
+    expiresIn > MAX_PRESIGNED_EXPIRY_SECONDS ||
+    signingDate.getTime() + expiresIn * 1000 < Date.now()
+  ) {
+    return null
+  }
+
+  let path: string
+  try {
+    path = decodeURIComponent(location.path)
+  } catch {
+    return null
+  }
+  const expectedUrl = await getSignedUrl(
+    ObjectStore({ presigning: true }),
+    new GetObjectCommand({
+      Bucket: sanitizeBucket(location.bucket),
+      Key: sanitizeKey(path),
+    }),
+    { expiresIn, signingDate }
+  )
+  const encoder = new TextEncoder()
+  const expected = encoder.encode(
+    new URL(expectedUrl).searchParams.get("X-Amz-Signature") || ""
+  )
+  const actual = encoder.encode(signature)
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    return null
+  }
+  return { bucket: location.bucket, path }
+}
+
 /**
  * Same as retrieval function but puts to a temporary file.
  */
@@ -597,13 +662,14 @@ export async function retrieveDirectory(
         await tracer.trace("retrieveDirectory.object", async span => {
           const filename = object.Key!
           span.addTags({ filename })
-          const { stream } = await getReadStream(bucketName, filename)
+
           const writeTarget = getSafeRetrieveDirectoryPath(writePath, filename)
           if (!writeTarget) {
             span.addTags({ skippedUnsafePath: true })
             return
           }
 
+          const { stream } = await getReadStream(bucketName, filename)
           if (!fs.existsSync(writeTarget.dir)) {
             await fsp.mkdir(writeTarget.dir, { recursive: true })
           }
@@ -710,6 +776,7 @@ export async function uploadDirectory(
   return await tracer.trace("uploadDirectory", async span => {
     span.addTags({ bucketName, localPath, bucketPath })
     bucketName = sanitizeBucket(bucketName)
+    bucketPath = sanitizeKey(bucketPath)
     const files = await fsp.readdir(localPath, { withFileTypes: true })
     span.addTags({ numFiles: files.length })
     for (const file of files) {
@@ -745,7 +812,7 @@ export async function downloadTarballDirect(
     throw new Error(`unexpected response ${response.statusText}`)
   }
 
-  await pipeline(response.body, zlib.createUnzip(), tar.extract(path))
+  await extractStream(response.body, { cwd: path })
 }
 
 export async function downloadTarball(
@@ -761,7 +828,8 @@ export async function downloadTarball(
   }
 
   const tmpPath = join(budibaseTempDir(), path)
-  await pipeline(response.body, zlib.createUnzip(), tar.extract(tmpPath))
+  await fsp.mkdir(tmpPath, { recursive: true })
+  await extractStream(response.body, { cwd: tmpPath })
   if (!env.isTest() && env.SELF_HOSTED) {
     await uploadDirectory(bucketName, tmpPath, path)
   }

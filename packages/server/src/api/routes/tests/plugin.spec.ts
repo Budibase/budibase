@@ -6,12 +6,22 @@ jest.mock("@budibase/backend-core", () => {
       ...core.objectStore,
       upload: jest.fn(),
       uploadDirectory: jest.fn().mockImplementation(() => {
-        return [{ name: "test.js" }]
+        return [{ name: "plugin.min.js" }]
       }),
       deleteFolder: jest.fn().mockImplementation(),
     },
   }
 })
+
+// The real sockets aren't created in tests, so only the client socket's emit
+// is needed
+const mockClientAppSocketEmit = jest.fn()
+jest.mock("../../../websockets", () => ({
+  initialise: jest.fn(),
+  clientAppSocket: {
+    emit: (...args: unknown[]) => mockClientAppSocketEmit(...args),
+  },
+}))
 
 jest.mock("../../controllers/plugin/github", () => {
   const actual = jest.requireActual("../../controllers/plugin/github")
@@ -43,6 +53,7 @@ const getTempDirsWithPrefix = (prefix: string) =>
 const createDatasourcePluginTarball = async (opts: {
   pluginName: string
   js: string
+  jsFilename?: string
 }) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `${opts.pluginName}-`))
   const pluginDir = path.join(tempDir, "plugin")
@@ -88,7 +99,8 @@ const createDatasourcePluginTarball = async (opts: {
       },
     })
   )
-  fs.writeFileSync(path.join(pluginDir, "test.js"), opts.js)
+  const jsFilename = opts.jsFilename || "plugin.min.js"
+  fs.writeFileSync(path.join(pluginDir, jsFilename), opts.js)
 
   await tar.create(
     {
@@ -96,7 +108,7 @@ const createDatasourcePluginTarball = async (opts: {
       file: tarPath,
       cwd: pluginDir,
     },
-    ["package.json", "schema.json", "test.js"]
+    ["package.json", "schema.json", jsFilename]
   )
 
   return {
@@ -285,6 +297,30 @@ describe("/plugins", () => {
         fs.rmSync(tempDir, { recursive: true, force: true })
       }
     })
+
+    it("should reject a datasource plugin without plugin.min.js", async () => {
+      mockUploadDirectory.mockResolvedValueOnce([{ name: "a.js" }])
+      const { tarPath, tempDir } = await createDatasourcePluginTarball({
+        pluginName: "incorrect-entrypoint-datasource",
+        js: "module.exports = {}\n",
+        jsFilename: "a.js",
+      })
+
+      try {
+        const res = await request
+          .post("/api/plugin/upload")
+          .attach("file", tarPath)
+          .set(config.defaultHeaders())
+          .expect("Content-Type", /json/)
+          .expect(400)
+
+        expect(res.body.message).toContain(
+          "Failed to import plugin: Plugin missing plugin.min.js file."
+        )
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true })
+      }
+    })
   })
 
   describe("fetch", () => {
@@ -311,6 +347,19 @@ describe("/plugins", () => {
       expect(plugins.body).toBeDefined()
       expect(plugins.body.length).toEqual(0)
       expect(events.plugin.deleted).toHaveBeenCalledTimes(1)
+    })
+
+    it("tells open builders that the plugin was deleted", async () => {
+      await createPlugin()
+
+      await request
+        .delete(`/api/plugin/plg_comment-box`)
+        .set(config.defaultHeaders())
+        .expect(200)
+
+      expect(mockClientAppSocketEmit).toHaveBeenCalledWith("plugin-delete", {
+        pluginId: "plg_comment-box",
+      })
     })
 
     it("should handle URL encoded plugin IDs with special characters", async () => {
@@ -340,6 +389,10 @@ describe("/plugins", () => {
 
       expect(res.body.message).toEqual("Failed to delete plugin: Error")
       expect(events.plugin.deleted).toHaveBeenCalledTimes(0)
+      expect(mockClientAppSocketEmit).not.toHaveBeenCalledWith(
+        "plugin-delete",
+        expect.anything()
+      )
       const plugins = await getPlugins()
       expect(plugins.body).toBeDefined()
       expect(plugins.body.length).toEqual(1)
@@ -478,7 +531,7 @@ describe("/plugins", () => {
           BLACKLIST_IPS: "",
         },
         async () => {
-          nock("https://www.someurl.com")
+          nock("https://8.8.8.8")
             .get("/comment-box/comment-box-1.0.2.tar.gz")
             .replyWithFile(
               200,
@@ -487,10 +540,14 @@ describe("/plugins", () => {
 
           const { plugin } = await config.api.plugin.create({
             source: PluginSource.URL,
-            url: "https://www.someurl.com/comment-box/comment-box-1.0.2.tar.gz",
+            url: "https://8.8.8.8/comment-box/comment-box-1.0.2.tar.gz",
           })
           expect(plugin._id).toEqual("plg_comment-box")
           expect(events.plugin.imported).toHaveBeenCalledTimes(1)
+          expect(mockClientAppSocketEmit).toHaveBeenCalledWith(
+            "plugin-update",
+            expect.objectContaining({ name: "comment-box" })
+          )
         }
       )
     })

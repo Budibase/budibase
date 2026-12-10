@@ -5,30 +5,47 @@ import type { MockAgent } from "undici"
 import {
   type Agent,
   type AgentOperation,
+  type AgentSharePointKnowledgeSourceScope,
   AgentKnowledgeSourceType,
+  AgentKnowledgeSourceSyncRunStatus,
   KnowledgeBaseFileStatus,
   RestAuthType,
+  SharePointScopeMode,
 } from "@budibase/types"
-import environment, { setEnv } from "../../../../environment"
+import environment from "../../../../environment"
+import sdk from "../../../../sdk"
 import { getQueue } from "../../../../sdk/workspace/ai/rag/ragQueue"
 import * as knowledgeSourceSyncQueue from "../../../../sdk/workspace/ai/rag/sources/knowledgeSourceSyncQueue"
 import { installHttpMocking, resetHttpMocking } from "../../../../tests/jestEnv"
 import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
 
+const mockGuardGeminiFileSearchConfigured = jest.fn()
+const mockIsGeminiFileSearchConfigured = jest.fn()
+
+jest.mock("../../../../sdk/workspace/ai/knowledgeBase/geminiFileStore", () => {
+  const actual = jest.requireActual<
+    typeof import("../../../../sdk/workspace/ai/knowledgeBase/geminiFileStore")
+  >("../../../../sdk/workspace/ai/knowledgeBase/geminiFileStore")
+  return {
+    ...actual,
+    guardGeminiFileSearchConfigured: (...args: []) =>
+      mockGuardGeminiFileSearchConfigured(...args),
+    isGeminiFileSearchConfigured: (...args: []) =>
+      mockIsGeminiFileSearchConfigured(...args),
+  }
+})
+
 describe("agent files", () => {
   const config = new TestConfiguration()
-  let cleanup: ReturnType<typeof setEnv> | undefined
   let mockAgent: MockAgent
 
   beforeAll(() => {
-    cleanup = setEnv({ GEMINI_API_KEY: "test-gemini-key" })
     mockAgent = installHttpMocking()
   })
 
   afterAll(async () => {
     await resetHttpMocking()
     config.end()
-    cleanup?.()
   })
 
   beforeEach(async () => {
@@ -38,9 +55,16 @@ describe("agent files", () => {
     await config.newTenant()
     jest.restoreAllMocks()
     nock.cleanAll()
+    mockGuardGeminiFileSearchConfigured.mockReset()
+    mockGuardGeminiFileSearchConfigured.mockResolvedValue(undefined)
+    mockIsGeminiFileSearchConfigured.mockReset()
+    mockIsGeminiFileSearchConfigured.mockResolvedValue(true)
   })
 
   const fileBuffer = Buffer.from("Hello from Budibase")
+  const defaultSharePointScope: AgentSharePointKnowledgeSourceScope = {
+    mode: SharePointScopeMode.ALL,
+  }
   const operation = {
     id: "operation_1",
     name: "Main operation",
@@ -106,7 +130,8 @@ describe("agent files", () => {
     agentId: string,
     siteIds: string[],
     datasourceId = "datasource_1",
-    authConfigId = "auth_1"
+    authConfigId = "auth_1",
+    scope: AgentSharePointKnowledgeSourceScope = defaultSharePointScope
   ) => {
     await config.doInContext(config.getDevWorkspaceId(), async () => {
       const db = context.getWorkspaceDB()
@@ -127,6 +152,7 @@ describe("agent files", () => {
                 datasourceId,
                 authConfigId,
                 site: { id: siteId },
+                scope,
               },
             })),
           },
@@ -301,6 +327,139 @@ describe("agent files", () => {
     expect(files).toHaveLength(0)
   })
 
+  const uploadFailedFile = async ({
+    agentId,
+    operationId,
+    name,
+  }: {
+    agentId: string
+    operationId: string
+    name: string
+  }) => {
+    mockGeminiIngest(`gemini-${name}`)
+    const upload = await config.api.agent.uploadFile(agentId, operationId, {
+      file: fileBuffer,
+      name,
+    })
+    await utils.queue.processMessages(getQueue().getBullQueue())
+    return await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const file = await sdk.ai.knowledgeBase.getKnowledgeBaseFileOrThrow(
+        upload.file._id!
+      )
+      return await sdk.ai.knowledgeBase.updateKnowledgeBaseFile({
+        ...file,
+        status: KnowledgeBaseFileStatus.FAILED,
+        errorMessage: "Resource has been exhausted (e.g. check quota).",
+      })
+    })
+  }
+
+  it("retries a failed agent file ingestion", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "Retry Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+
+    mockAutoKnowledgeBaseCreate()
+    const failedFile = await uploadFailedFile({
+      agentId: created._id!,
+      operationId,
+      name: "retry.txt",
+    })
+    const queueAddSpy = jest.spyOn(getQueue(), "add")
+
+    await config.api.agent.retryFile(created._id!, operationId, failedFile._id!)
+
+    expect(queueAddSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ fileId: failedFile._id }),
+      { jobId: failedFile._id }
+    )
+    const { files } = await config.api.agent.fetchFiles(
+      created._id!,
+      operationId
+    )
+    expect(files).toEqual([
+      expect.objectContaining({
+        _id: failedFile._id,
+        status: KnowledgeBaseFileStatus.PROCESSING,
+      }),
+    ])
+    expect(files[0].errorMessage).toBeUndefined()
+  })
+
+  it("returns 400 when retrying a file that has not failed", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "Retry Ready Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+
+    mockAutoKnowledgeBaseCreate()
+    mockGeminiIngest("gemini-file-ready")
+    const upload = await config.api.agent.uploadFile(
+      created._id!,
+      operationId,
+      {
+        file: fileBuffer,
+        name: "ready.txt",
+      }
+    )
+    await utils.queue.processMessages(getQueue().getBullQueue())
+
+    await config.api.agent.retryFile(
+      created._id!,
+      operationId,
+      upload.file._id!,
+      {
+        status: 400,
+        body: { message: "Knowledge base file is not in failed state" },
+      }
+    )
+  })
+
+  it("returns 404 when retrying a file from another operation", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "Retry Other Operation Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+    const other = await config.api.agent.createWithOperation(
+      {
+        name: "Other Agent",
+        aiconfig: "default",
+      },
+      { ...operation, id: "operation_2" }
+    )
+    const otherOperationId = other.operations?.[0]?.id || "operation_2"
+
+    mockAutoKnowledgeBaseCreate()
+    const failedFile = await uploadFailedFile({
+      agentId: created._id!,
+      operationId,
+      name: "other.txt",
+    })
+
+    await config.api.agent.retryFile(
+      other._id!,
+      otherOperationId,
+      failedFile._id!,
+      {
+        status: 404,
+        body: { message: "File does not belong to this operation" },
+      }
+    )
+  })
+
   it("returns 403 when knowledge source downloads are disabled for the operation", async () => {
     const created = await config.api.agent.createWithOperation(
       {
@@ -399,6 +558,43 @@ describe("agent files", () => {
     )
   })
 
+  it("queues SharePoint sync and returns accepted", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "SharePoint Async Sync Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+    await setSharePointSourceInAgent(created._id!, ["site-1"])
+    const queueAddSpy = jest.spyOn(knowledgeSourceSyncQueue.getQueue(), "add")
+
+    const response = await config.api.agent.syncKnowledgeSources(
+      created._id!,
+      operationId,
+      "sharepoint_site_site-1",
+      undefined,
+      { status: 202 }
+    )
+
+    expect(response).toEqual({
+      agentId: created._id!,
+      sourceId: "sharepoint_site_site-1",
+      status: AgentKnowledgeSourceSyncRunStatus.QUEUED,
+    })
+    expect(queueAddSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: created._id!,
+        sourceId: "sharepoint_site_site-1",
+        jobType: "sync",
+      }),
+      expect.objectContaining({
+        jobId: expect.stringContaining("_immediate"),
+      })
+    )
+  })
+
   it("returns 400 when connecting a SharePoint site without a connected source", async () => {
     const created = await config.api.agent.createWithOperation(
       {
@@ -413,9 +609,10 @@ describe("agent files", () => {
       created._id!,
       operationId,
       {
-        siteId: "site-1",
+        site: { id: "site-1" },
         datasourceId: "datasource-1",
         authConfigId: "auth-1",
+        scope: defaultSharePointScope,
       },
       {
         status: 400,
@@ -423,6 +620,173 @@ describe("agent files", () => {
           message: "SharePoint auth config not found.",
         },
       }
+    )
+  })
+
+  it("persists submitted SharePoint metadata when the site listing omits the selected site", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "SharePoint Site Metadata Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+    const connection = await setSharePointConnection(created._id!)
+    mockSharePointOAuthTokenFetch(2)
+    mockSharePointSitesFetch([], 2)
+
+    await config.api.agent.connectSharePointSite(created._id!, operationId, {
+      ...connection,
+      scope: defaultSharePointScope,
+      site: {
+        id: "contoso.sharepoint.com,site-id,web-id",
+        name: "Product Documentation",
+        webUrl: "https://example.com/sites/product-documentation",
+      },
+    })
+
+    await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const db = context.getWorkspaceDB()
+      const updated = await db.tryGet<Agent>(created._id!)
+      const source = updated?.operations
+        ?.find(operation => operation.id === operationId)
+        ?.knowledgeSources?.find(
+          source => source.type === AgentKnowledgeSourceType.SHAREPOINT
+        )
+
+      expect(source?.config.site).toEqual({
+        id: "contoso.sharepoint.com,site-id,web-id",
+        name: "Product Documentation",
+        webUrl: "https://example.com/sites/product-documentation",
+      })
+    })
+  })
+
+  it("prefers current SharePoint metadata over submitted metadata", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "SharePoint Current Metadata Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+    const connection = await setSharePointConnection(created._id!)
+    mockSharePointOAuthTokenFetch(2)
+    mockSharePointSitesFetch(
+      [
+        {
+          id: "site-1",
+          displayName: "Current Site Name",
+          webUrl: "https://example.com/sites/current",
+        },
+      ],
+      2
+    )
+
+    await config.api.agent.connectSharePointSite(created._id!, operationId, {
+      ...connection,
+      scope: defaultSharePointScope,
+      site: {
+        id: "site-1",
+        name: "Stale Site Name",
+        webUrl: "https://example.com/sites/stale",
+      },
+    })
+
+    await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const db = context.getWorkspaceDB()
+      const updated = await db.tryGet<Agent>(created._id!)
+      const source = updated?.operations
+        ?.find(operation => operation.id === operationId)
+        ?.knowledgeSources?.find(
+          source => source.type === AgentKnowledgeSourceType.SHAREPOINT
+        )
+
+      expect(source?.config.site).toEqual({
+        id: "site-1",
+        name: "Current Site Name",
+        webUrl: "https://example.com/sites/current",
+      })
+    })
+  })
+
+  it("updates the scope when reconnecting an existing SharePoint site", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "SharePoint Reconnect Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+    const connection = await setSharePointConnection(created._id!)
+    await setSharePointSourceInAgent(
+      created._id!,
+      ["site-1"],
+      connection.datasourceId,
+      connection.authConfigId
+    )
+    mockSharePointOAuthTokenFetch(1)
+    mockSharePointSitesFetch([{ id: "site-1" }], 1)
+    const queueAddSpy = jest.spyOn(knowledgeSourceSyncQueue.getQueue(), "add")
+    const scope: AgentSharePointKnowledgeSourceScope = {
+      mode: SharePointScopeMode.SELECTED,
+      targets: [],
+    }
+
+    await config.api.agent.connectSharePointSite(created._id!, operationId, {
+      ...connection,
+      site: { id: "site-1" },
+      scope,
+    })
+
+    await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const db = context.getWorkspaceDB()
+      const updated = await db.tryGet<Agent>(created._id!)
+      const sources =
+        updated?.operations
+          ?.find(operation => operation.id === operationId)
+          ?.knowledgeSources?.filter(
+            source => source.type === AgentKnowledgeSourceType.SHAREPOINT
+          ) || []
+
+      expect(sources).toHaveLength(1)
+      expect(sources[0].config.scope).toEqual(scope)
+    })
+    expect(queueAddSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: created._id!,
+        sourceId: "sharepoint_site_site-1",
+        jobType: "sync",
+      }),
+      expect.objectContaining({
+        jobId: expect.stringContaining("_immediate"),
+      })
+    )
+  })
+
+  it("rejects an empty SharePoint site id", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "SharePoint Empty Site Agent",
+        aiconfig: "default",
+      },
+      operation
+    )
+    const operationId = created.operations?.[0]?.id || operation.id
+
+    await config.api.agent.connectSharePointSite(
+      created._id!,
+      operationId,
+      {
+        site: { id: "" },
+        datasourceId: "datasource-1",
+        authConfigId: "auth-1",
+        scope: defaultSharePointScope,
+      },
+      { status: 400 }
     )
   })
 

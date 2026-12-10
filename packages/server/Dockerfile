@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:26.13.1-alpine
 
 LABEL com.centurylinklabs.watchtower.lifecycle.pre-check="scripts/watchtower-hooks/pre-check.sh"
 LABEL com.centurylinklabs.watchtower.lifecycle.pre-update="scripts/watchtower-hooks/pre-update.sh"
@@ -14,6 +14,9 @@ ENV SERVICE=app-service
 ENV POSTHOG_TOKEN=phc_bIjZL7oh2GEUd2vqvTBH8WvrX0fWTFQMs6H5KQxiUxU
 ENV ACCOUNT_PORTAL_URL=https://account.budibase.app
 ENV TOP_LEVEL_PATH=/
+
+# pull latest Alpine security patches
+RUN apk update && apk upgrade --no-cache
 
 # handle node-gyp and install postgres client for pg_dump utils
 RUN apk add --no-cache \
@@ -36,7 +39,7 @@ RUN apk add --no-cache \
     coreutils \
     tzdata
 
-RUN yarn global add pm2
+RUN npm install --global yarn@1.22.22 pm2
 
 WORKDIR /
 

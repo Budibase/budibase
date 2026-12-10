@@ -105,6 +105,7 @@ class TestConfiguration {
     this.throw = jest.fn()
 
     this.ctx = {
+      state: {},
       next: this.next,
       throw: this.throw,
       request: {
@@ -136,7 +137,7 @@ class TestConfiguration {
   }
 }
 
-describe("Current app middleware", () => {
+describe("Current workspace middleware", () => {
   let config: TestConfiguration
 
   beforeEach(() => {
@@ -152,6 +153,16 @@ describe("Current app middleware", () => {
       await config.executeMiddleware()
       expect(config.next).toHaveBeenCalled()
     })
+
+    it("rejects an embed session on a request without an app", async () => {
+      config.ctx.state.embedSSOWorkspaceId = "app_test"
+      await config.executeMiddleware()
+      expect(config.throw).toHaveBeenCalledWith(
+        403,
+        "Embed SSO session is restricted to its application"
+      )
+      expect(config.next).not.toHaveBeenCalled()
+    })
   })
 
   describe("check get public for app when not logged in", () => {
@@ -160,6 +171,24 @@ describe("Current app middleware", () => {
       await config.executeMiddleware()
       expect(config.ctx.roleId).toEqual("PUBLIC")
       expect(config.ctx.appId).toEqual("app_test")
+      expect(config.next).toHaveBeenCalled()
+    })
+
+    it("rejects an embed session for another app", async () => {
+      mockAuthWithCookie()
+      config.ctx.state.embedSSOWorkspaceId = "app_other"
+      await config.executeMiddleware()
+      expect(config.throw).toHaveBeenCalledWith(
+        403,
+        "Embed SSO session is restricted to its application"
+      )
+      expect(config.next).not.toHaveBeenCalled()
+    })
+
+    it("allows an embed session for its own app", async () => {
+      mockAuthWithCookie()
+      config.ctx.state.embedSSOWorkspaceId = "app_test"
+      await config.executeMiddleware()
       expect(config.next).toHaveBeenCalled()
     })
   })

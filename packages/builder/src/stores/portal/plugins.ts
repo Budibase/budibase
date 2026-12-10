@@ -1,4 +1,4 @@
-import { writable } from "svelte/store"
+import { get, writable } from "svelte/store"
 import { PluginSource } from "@/constants/index"
 import {
   Plugin,
@@ -7,6 +7,7 @@ import {
   PluginUpdateApplyResponse,
 } from "@budibase/types"
 import { API } from "@/api"
+import { componentStore, workspaceStore } from "@/stores/builder"
 
 export function createPluginsStore() {
   const { subscribe, set, update } = writable<Plugin[]>([])
@@ -17,15 +18,41 @@ export function createPluginsStore() {
     set(plugins)
   }
 
-  async function deletePlugin(pluginId: string) {
+  // Settings opens over the workspace, so the builder's component list and the
+  // preview's plugin scripts would otherwise only pick up plugin changes on a
+  // page reload
+  async function refreshWorkspacePlugins() {
+    try {
+      await Promise.all([
+        componentStore.refreshDefinitions(get(workspaceStore).appId),
+        workspaceStore.refreshUsedPlugins(),
+      ])
+    } catch (err) {
+      console.error("Failed to refresh the workspace's plugins", err)
+    }
+  }
+
+  // Bulk delete skips the refresh per plugin and refreshes once at the end, so
+  // overlapping refreshes can't leave an older plugin list in place
+  async function deletePlugin(
+    pluginId: string,
+    { refresh = true }: { refresh?: boolean } = {}
+  ) {
     await API.deletePlugin(pluginId)
     update(state => {
       state = state.filter(existing => existing._id !== pluginId)
       return state
     })
+    if (refresh) {
+      await refreshWorkspacePlugins()
+    }
   }
 
-  async function createPlugin(source: string, url: string, auth = null) {
+  async function createPlugin(
+    source: string,
+    url: string,
+    auth: string | Record<string, unknown> | null = null
+  ) {
     let pluginData: any = {
       source,
       url,
@@ -51,6 +78,7 @@ export function createPluginsStore() {
       }
       return state
     })
+    await refreshWorkspacePlugins()
   }
 
   async function uploadPlugin(file: File) {
@@ -70,6 +98,7 @@ export function createPluginsStore() {
       }
       return state
     })
+    await refreshWorkspacePlugins()
   }
 
   async function checkUpdates(token?: string) {
@@ -84,6 +113,7 @@ export function createPluginsStore() {
   ): Promise<PluginUpdateApplyResponse> {
     const response = await API.applyPluginUpdates(body)
     await load()
+    await refreshWorkspacePlugins()
     await checkUpdates(token)
     return response
   }
@@ -98,6 +128,7 @@ export function createPluginsStore() {
     },
     checkUpdates,
     applyUpdates,
+    refresh: refreshWorkspacePlugins,
   }
 }
 

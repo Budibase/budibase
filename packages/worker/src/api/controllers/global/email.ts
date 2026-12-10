@@ -43,9 +43,12 @@ export async function sendEmail(
     automation,
     invite,
     attachments,
+    requireTenantSmtp: true,
   })
   ctx.body = {
     ...response,
+    pending: response.pending ?? [],
+    response: response.response ?? "",
     message: `Email sent to ${email}.`,
   }
 }

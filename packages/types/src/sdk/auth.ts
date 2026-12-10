@@ -11,6 +11,7 @@ export interface CreateSession {
   sessionId: string
   tenantId: string
   email: string
+  embedSSOWorkspaceId?: string
   csrfToken?: string
   hosting?: Hosting
 }

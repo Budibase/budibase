@@ -8,7 +8,8 @@
     FancyForm,
     FancyInput,
   } from "@budibase/bbui"
-  import { BUILDER_URLS } from "@budibase/shared-core"
+  import { Constants, CookieUtils } from "@budibase/frontend-core"
+  import { BUILDER_URLS, validatePasswordPolicy } from "@budibase/shared-core"
   import { goto as gotoStore } from "@roxi/routify"
   import { API } from "@/api"
   import { admin, auth } from "@/stores/portal"
@@ -23,7 +24,7 @@
   let submitted = false
 
   $: tenantId = $auth.tenantId
-  $: passwordMinLength = $admin.passwordMinLength ?? 12
+  $: passwordPolicy = $admin.passwordPolicy
 
   async function save() {
     form.validate()
@@ -38,8 +39,9 @@
       await API.createAdminUser(adminUser)
       notifications.success("Admin user created")
       await admin.init()
+      CookieUtils.removeCookie(Constants.Cookies.ReturnUrl)
       await auth.login(formData?.email.trim(), formData?.password)
-      goto(BUILDER_URLS.WORKSPACES)
+      goto(BUILDER_URLS.BUILDER)
     } catch (error) {
       submitted = false
       notifications.error(error.message || "Failed to create admin user")
@@ -99,11 +101,12 @@
 
               if (!formData.password) {
                 fieldError["password"] = "Please enter a password"
-              } else if (formData.password.length < passwordMinLength) {
-                fieldError["password"] =
-                  `Password must be at least ${passwordMinLength} characters`
               } else {
-                fieldError["password"] = undefined
+                const result = validatePasswordPolicy({
+                  password: formData.password,
+                  policy: passwordPolicy,
+                })
+                fieldError["password"] = result.valid ? undefined : result.error
               }
 
               fieldError["confirmationPassword"] =

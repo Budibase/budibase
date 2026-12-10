@@ -97,6 +97,8 @@ export type DatabaseQueryOpts = {
   key?: DatabaseKey
   keys?: DatabaseKey[]
   group?: boolean
+  group_level?: number
+  reduce?: boolean
   startkey_docid?: string
 }
 
@@ -127,6 +129,8 @@ export interface Database {
    */
   get<T extends Document>(id?: string): Promise<T>
   tryGet<T extends Document>(id?: string): Promise<T | undefined>
+  // revisions of any losing conflict branches held for a document
+  getConflicts(id: string): Promise<string[]>
   getMultiple<T extends Document>(
     ids?: string[],
     opts?: { allowMissing?: boolean; excludeDocs?: boolean }

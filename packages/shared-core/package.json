@@ -19,9 +19,10 @@
   "dependencies": {
     "@budibase/types": "*",
     "cron-validate": "1.4.5",
-    "minimatch": "^10.2.5"
+    "sanitize-html": "2.18.1"
   },
   "devDependencies": {
+    "@types/sanitize-html": "^2.13.0",
     "rimraf": "3.0.2"
   },
   "nx": {

@@ -19,6 +19,7 @@ import {
   AutomationTriggerInputs,
   AutomationTriggerStepId,
   DidNotTriggerResponse,
+  PlatformActionOrigin,
   Row,
   SearchFilters,
   Table,
@@ -30,9 +31,11 @@ import env from "../environment"
 import { doesTableExist } from "../sdk/workspace/tables/getters"
 import { executeInThread } from "../threads/automation"
 import { checkTestFlag } from "../utilities/redis"
+import * as uuid from "uuid"
 import { automationQueue } from "./bullboard"
 import * as utils from "./utils"
 import { AutomationTestProgressEvent } from "./testProgress"
+import { getAutomationFeatureFlagOverrides } from "./featureFlags"
 
 export const TRIGGER_DEFINITIONS = automations.triggers.definitions
 const JOB_OPTS = {
@@ -100,26 +103,33 @@ async function queueRelevantRowAutomations(
       )
     })
 
+    let featureFlagOverrides: ReturnType<
+      typeof getAutomationFeatureFlagOverrides
+    >
     for (const automation of automations) {
-      // don't queue events which are for dev workspaces, only way to test automations is
-      // running tests on them, in production the test flag will never
-      // be checked due to lazy evaluation (first always false)
-      if (
-        !env.ALLOW_DEV_AUTOMATIONS &&
-        isDevWorkspaceID(event.appId) &&
-        !(await checkTestFlag(automation._id!))
-      ) {
-        continue
-      }
-
       const shouldTrigger = await checkTriggerFilters(automation, {
         row: event.row,
         oldRow: event.oldRow,
       })
       if (shouldTrigger) {
         try {
-          await quotas.addAction(ActionType.AUTOMATION_STEP, () =>
-            automationQueue.add({ automation, event }, JOB_OPTS)
+          const isTestRun = isDevWorkspaceID(event.appId)
+          featureFlagOverrides ??= getAutomationFeatureFlagOverrides()
+          await quotas.addAction(ActionType.AUTOMATION_STEP, async () =>
+            automationQueue.add(
+              {
+                automation,
+                // The row change is the direct origin, even when a workflow or
+                // agent wrote the row
+                event: {
+                  ...event,
+                  triggeredBy: { type: "system", id: "row_change" },
+                },
+                featureFlagOverrides: await featureFlagOverrides,
+                ...(isTestRun ? { isTestRun } : {}),
+              },
+              JOB_OPTS
+            )
           )
         } catch (e) {
           logging.logAlert("Failed to queue automation", e)
@@ -186,6 +196,9 @@ interface AutomationTriggerParams {
   appId?: string
   user?: UserBindings
   table?: Table
+  // Explicit invocation origin; the user above only carries permissions and
+  // bindings, and may be inherited from a parent run
+  triggeredBy?: PlatformActionOrigin
 }
 
 export interface ExternalTriggerOptions {
@@ -213,8 +226,13 @@ export async function externalTrigger(
     throw new Error("Automation is disabled")
   }
 
+  const workspaceId = params.appId || context.getWorkspaceId()
+  const isDevRun = workspaceId ? isDevWorkspaceID(workspaceId) : false
+  const shouldRunAsTest = Boolean(isTestRun || isDevRun)
+
   if (
     sdk.automations.isAppAction(automation) &&
+    !isTestRun &&
     !(await checkTestFlag(automation._id!))
   ) {
     if (params.fields == null) {
@@ -242,6 +260,8 @@ export async function externalTrigger(
       user: _user,
       metadata: _metadata,
       automation: _automation,
+      // Client-supplied fields must never spoof the invocation origin
+      triggeredBy: _triggeredBy,
       ...fields
     } = params.fields || {}
 
@@ -252,7 +272,12 @@ export async function externalTrigger(
     }
   }
 
-  const data: AutomationData = { automation, event: params }
+  const data: AutomationData = {
+    automation,
+    event: params,
+    featureFlagOverrides: await getAutomationFeatureFlagOverrides(),
+    ...(shouldRunAsTest ? { isTestRun: true } : {}),
+  }
 
   const shouldTrigger = await checkTriggerFilters(automation, {
     row: data.event?.row ?? {},
@@ -272,11 +297,14 @@ export async function externalTrigger(
   if (getResponses) {
     data.event = {
       ...data.event,
-      appId: context.getWorkspaceId(),
+      appId: workspaceId,
       automation,
     }
     return quotas.addAction(ActionType.AUTOMATION_STEP, () =>
-      executeInThread({ data } as AutomationJob, { onProgress, isTestRun })
+      executeInThread({ id: uuid.v4(), data } as AutomationJob, {
+        onProgress,
+        isTestRun: shouldRunAsTest,
+      })
     )
   } else {
     return quotas.addAction(ActionType.AUTOMATION_STEP, () =>
@@ -308,6 +336,7 @@ export async function rebootTrigger() {
             event: {
               appId: prodId,
               timestamp: Date.now(),
+              triggeredBy: { type: "system", id: "reboot" } as const,
             },
           }
           rebootEvents.push(automationQueue.add(job, JOB_OPTS))

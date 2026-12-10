@@ -5,7 +5,6 @@ import {
   BadRequestError,
   configs,
   context,
-  env as envCore,
   objectStore,
   roles,
   utils,
@@ -47,6 +46,7 @@ import {
   shouldServeLocally,
 } from "../../../utilities/fileSystem"
 import { isWorkspaceFullyMigrated } from "../../../workspaceMigrations"
+import { authorizeS3Upload, MAX_S3_KEY_BYTES } from "./s3Upload"
 
 const ACTIVE_CONTENT_EXTENSIONS = new Set([
   "html",
@@ -78,6 +78,70 @@ const PWA_ICON_PATTERNS = [
   /^android\/launchericon-(\d+)x\1\.png$/i,
   /^ios\/(\d+)\.png$/i,
 ]
+
+const MAX_PWA_ZIP_FILE_COUNT = 100
+const MAX_PWA_ZIP_ENTRY_SIZE = 10 * 1024 * 1024 // 10MB per file
+const MAX_PWA_ZIP_TOTAL_SIZE = 50 * 1024 * 1024 // 50MB uncompressed total
+const MAX_PWA_ZIP_DEPTH = 10
+// used in attribute checks for security remediation, see
+// https://github.com/Budibase/budibase/pull/19564
+const ZIP_FILE_TYPE_MASK = 0o170000
+const ZIP_SYMLINK_FILE_TYPE = 0o120000
+
+const validatePWAZipEntries = () => {
+  let fileCount = 0
+  let totalUncompressedSize = 0
+
+  return (entry: {
+    fileName: string
+    uncompressedSize: number
+    externalFileAttributes: number
+  }) => {
+    // extract-zip skips these itself, so don't count them against the limits.
+    if (entry.fileName.startsWith("__MACOSX/")) {
+      return
+    }
+
+    const fileType = (entry.externalFileAttributes >>> 16) & ZIP_FILE_TYPE_MASK
+    if (fileType === ZIP_SYMLINK_FILE_TYPE) {
+      throw new BadRequestError(`Invalid zip`)
+    }
+
+    const depth =
+      entry.fileName.split("/").filter(Boolean).length -
+      (entry.fileName.endsWith("/") ? 0 : 1)
+    if (depth > MAX_PWA_ZIP_DEPTH) {
+      throw new BadRequestError(
+        `Invalid zip - directory depth exceeds ${MAX_PWA_ZIP_DEPTH}`
+      )
+    }
+
+    // Directory entries carry no content, only enforce the depth limit on them.
+    if (entry.fileName.endsWith("/")) {
+      return
+    }
+
+    fileCount++
+    if (fileCount > MAX_PWA_ZIP_FILE_COUNT) {
+      throw new BadRequestError(
+        `Invalid zip - too many files (max ${MAX_PWA_ZIP_FILE_COUNT})`
+      )
+    }
+
+    if (entry.uncompressedSize > MAX_PWA_ZIP_ENTRY_SIZE) {
+      throw new BadRequestError(
+        `Invalid zip - file "${entry.fileName}" exceeds the maximum size`
+      )
+    }
+
+    totalUncompressedSize += entry.uncompressedSize
+    if (totalUncompressedSize > MAX_PWA_ZIP_TOTAL_SIZE) {
+      throw new BadRequestError(
+        "Invalid zip - uncompressed contents exceed the maximum size"
+      )
+    }
+  }
+}
 
 const listFilesRecursively = async (directory: string): Promise<string[]> => {
   const entries = await fsp.readdir(directory, { withFileTypes: true })
@@ -283,11 +347,11 @@ export async function processPWAZip(ctx: UserCtx) {
     ctx.throw(400, "Invalid file - must be a zip file")
   }
 
-  const tempDir = join(tmpdir(), `pwa-${Date.now()}`)
+  const tempDir = await fsp.mkdtemp(join(tmpdir(), "pwa-"))
   try {
     await fsp.mkdir(tempDir, { recursive: true })
 
-    await extract(filePath, { dir: tempDir })
+    await extract(filePath, { dir: tempDir, onEntry: validatePWAZipEntries() })
 
     const files = await listFilesRecursively(tempDir)
     const manifestPath = files.find(filePath => {
@@ -386,6 +450,8 @@ export async function processPWAZip(ctx: UserCtx) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error"
     ctx.throw(500, `Error processing zip: ${errorMessage}`)
+  } finally {
+    await fsp.rm(tempDir, { recursive: true, force: true })
   }
 }
 
@@ -414,9 +480,6 @@ export const serveApp = async function (ctx: UserCtx<void, ServeAppResponse>) {
 
   const bbHeaderEmbed =
     ctx.request.get("x-budibase-embed")?.toLowerCase() === "true"
-  const normalizedPath = ctx.path.replace(/\/$/, "")
-  const isChatRoute =
-    normalizedPath === "/app-chat" || normalizedPath.startsWith("/app-chat/")
   const [fullyMigrated, settingsConfig, recaptchaConfig] = await Promise.all([
     isWorkspaceFullyMigrated(workspaceId),
     configs.getSettingsConfigDoc(),
@@ -458,12 +521,8 @@ export const serveApp = async function (ctx: UserCtx<void, ServeAppResponse>) {
         }
       }
     }
-    const clientVersion = isChatRoute ? envCore.VERSION : appInfo.version
-    const clientCacheKey = await objectStore.getClientCacheKey(clientVersion)
-    const clientAssetScopeId = isChatRoute
-      ? GLOBAL_CLIENT_ASSET_ID
-      : workspaceId
-    const clientLibPath = `/api/assets/${clientAssetScopeId}/client?${clientCacheKey}`
+    const clientCacheKey = await objectStore.getClientCacheKey(appInfo.version)
+    const clientLibPath = `/api/assets/${workspaceId}/client?${clientCacheKey}`
     const hideDevTools = !!ctx.params.appUrl
     const sideNav = workspaceApp?.navigation.navigation === "Left"
     const hideFooter =
@@ -482,17 +541,20 @@ export const serveApp = async function (ctx: UserCtx<void, ServeAppResponse>) {
         import("./templates/BudibaseApp.svelte"),
         import("svelte/server"),
       ])
-      const plugins = await objectStore.enrichPluginURLs(appInfo.usedPlugins)
+      const existingPlugins = await sdk.plugins.filterExistingUsedPlugins(
+        appInfo.usedPlugins
+      )
+      const enrichedPlugins =
+        await sdk.plugins.enrichUsedPluginsWithSvelteMajor(existingPlugins)
+      const plugins = await objectStore.enrichPluginURLs(enrichedPlugins)
       /*
        * Server rendering in svelte sadly does not support type checking, the .render function
        * always will just expect "any" when typing - so it is pointless for us to type the
        * BudibaseApp.svelte file as we can never detect if the types are correct. To get around this
        * I've created a type which expects what the app will expect to receive.
        */
-      const appName = isChatRoute
-        ? "Chat"
-        : workspaceApp?.name || `${appInfo.name}`
-      const appTitle = isChatRoute ? "Chat" : branding?.platformTitle || appName
+      const appName = workspaceApp?.name || `${appInfo.name}`
+      const appTitle = branding?.platformTitle || appName
       const nonce = ctx.state.nonce || ""
       let props: BudibaseAppProps = {
         title: appTitle,
@@ -504,9 +566,7 @@ export const serveApp = async function (ctx: UserCtx<void, ServeAppResponse>) {
           branding?.metaImageUrl ||
           "https://res.cloudinary.com/daog6scxm/image/upload/v1698759482/meta-images/plain-branded-meta-image-coral_ocxmgu.png",
         metaDescription: branding?.metaDescription || "",
-        metaTitle: isChatRoute
-          ? "Chat"
-          : branding?.metaTitle || `${appName} - built with Budibase`,
+        metaTitle: branding?.metaTitle || `${appName} - built with Budibase`,
         clientCacheKey,
         clientLibPath,
         usedPlugins: plugins,
@@ -671,6 +731,11 @@ export const serve3rdPartyFile = async function (ctx: Ctx) {
     return serveLocalFile(ctx, file)
   }
 
+  const assetPath = objectStore.sanitizeKey(file)
+  if (assetPath === "attachments" || assetPath.startsWith("attachments/")) {
+    ctx.throw(404)
+  }
+
   const workspaceId = context.getWorkspaceId()
   if (!workspaceId) {
     ctx.throw(400, "No workspace ID provided - cannot fetch client library.")
@@ -703,7 +768,7 @@ export const serveServiceWorker = async function (ctx: Ctx) {
 }
 
 export const getSignedUploadURL = async function (
-  ctx: Ctx<GetSignedUploadUrlRequest, GetSignedUploadUrlResponse>
+  ctx: UserCtx<GetSignedUploadUrlRequest, GetSignedUploadUrlResponse>
 ) {
   // Ensure datasource is valid
   let datasource
@@ -717,19 +782,39 @@ export const getSignedUploadURL = async function (
     ctx.throw(400, "The specified datasource could not be found")
   }
 
+  const { bucket, componentId, key, screenId } = ctx.request.body || {}
+  if (
+    typeof bucket !== "string" ||
+    !bucket ||
+    typeof key !== "string" ||
+    !key
+  ) {
+    ctx.throw(400, "bucket and key values are required")
+  }
+  if (
+    [componentId, screenId].some(value => typeof value !== "string" || !value)
+  ) {
+    ctx.throw(400, "componentId and screenId values are required")
+  }
+
+  if (Buffer.byteLength(key, "utf8") > MAX_S3_KEY_BYTES) {
+    ctx.throw(400, "S3 object keys cannot exceed 1024 bytes")
+  }
+
+  await authorizeS3Upload({
+    ctx,
+    datasourceId: ctx.params.datasourceId,
+    bucket,
+    componentId,
+    key,
+    screenId,
+  })
+
   // Determine type of datasource and generate signed URL
   let signedUrl
   let publicUrl
   const awsRegion = (datasource?.config?.region || "eu-west-1") as string
   if (datasource?.source === "S3") {
-    const { bucket, key } = ctx.request.body || {}
-    if (!bucket || !key) {
-      ctx.throw(400, "bucket and key values are required")
-    }
-    const datasourceBucket = datasource?.config?.bucket
-    if (datasourceBucket && datasourceBucket !== bucket) {
-      ctx.throw(400, "bucket must match the datasource configuration")
-    }
     try {
       let endpoint = datasource?.config?.endpoint
       if (endpoint && !utils.urlHasProtocol(endpoint)) {
@@ -738,6 +823,7 @@ export const getSignedUploadURL = async function (
       const s3 = new S3({
         region: awsRegion,
         endpoint: endpoint,
+        requestChecksumCalculation: "WHEN_REQUIRED",
         credentials: {
           accessKeyId: datasource?.config?.accessKeyId as string,
           secretAccessKey: datasource?.config?.secretAccessKey as string,
@@ -745,10 +831,11 @@ export const getSignedUploadURL = async function (
       })
       const params = { Bucket: bucket, Key: key }
       signedUrl = await getSignedUrl(s3, new PutObjectCommand(params))
+      const encodedKey = key.split("/").map(encodeURIComponent).join("/")
       if (endpoint) {
-        publicUrl = `${endpoint}/${bucket}/${key}`
+        publicUrl = `${endpoint}/${bucket}/${encodedKey}`
       } else {
-        publicUrl = `https://${bucket}.s3.${awsRegion}.amazonaws.com/${key}`
+        publicUrl = `https://${bucket}.s3.${awsRegion}.amazonaws.com/${encodedKey}`
       }
     } catch (error: any) {
       ctx.throw(400, error)

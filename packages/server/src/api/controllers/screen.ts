@@ -1,27 +1,21 @@
-import {
-  context,
-  db as dbCore,
-  events,
-  roles,
-  tenancy,
-} from "@budibase/backend-core"
+import { context, events, roles } from "@budibase/backend-core"
 import { sdk as sharedSdk } from "@budibase/shared-core"
 import {
   DeleteScreenResponse,
   FetchScreenResponse,
-  Plugin,
   SaveScreenRequest,
   SaveScreenResponse,
   Screen,
-  ScreenProps,
   ScreenUsage,
   UsageInScreensResponse,
   UserCtx,
 } from "@budibase/types"
-import { DocumentType } from "../../db/utils"
 import sdk from "../../sdk"
+import {
+  projectAssignmentResult,
+  withoutProjectAssignmentResult,
+} from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
-import { updateWorkspacePackage } from "./workspace"
 
 export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
   const screens = await sdk.screens.fetch()
@@ -36,63 +30,52 @@ export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
   )
 }
 
-export async function save(
+async function saveUnlocked(
   ctx: UserCtx<SaveScreenRequest, SaveScreenResponse>
 ) {
   const db = context.getWorkspaceDB()
-  const { navigationLinkLabel, ...screen } = ctx.request.body
+  const { navigationLinkLabel, ...screen } = withoutProjectAssignmentResult(
+    ctx.request.body
+  )
 
-  if (!(await sdk.workspaceApps.get(screen.workspaceAppId))) {
+  const owningWorkspaceApp = await sdk.workspaceApps.get(screen.workspaceAppId)
+  if (!owningWorkspaceApp) {
     ctx.throw(400, "Workspace app id not valid")
   }
 
   const isCreation = !screen._id
+  const storedScreen =
+    screen._id && screen._rev ? await db.get<Screen>(screen._id) : undefined
+  // Fetch applies the existing default-app repair for ownerless screens.
+  const previousScreen =
+    storedScreen && !storedScreen.workspaceAppId
+      ? (await sdk.screens.fetch()).find(({ _id }) => _id === storedScreen._id)
+      : storedScreen
 
   const savedScreen = isCreation
     ? await sdk.screens.create(screen)
     : await sdk.screens.update(screen)
 
-  // Find any custom components being used
-  let pluginNames: string[] = []
-  let pluginAdded = false
-  findPlugins(screen.props, pluginNames)
-  if (pluginNames.length) {
-    const globalDB = tenancy.getGlobalDB()
-    const pluginsResponse = await globalDB.allDocs(
-      dbCore.getPluginParams(null, {
-        include_docs: true,
-      })
-    )
-    const requiredPlugins = pluginsResponse.rows
-      .map((row: any) => row.doc)
-      .filter((plugin: Plugin) => {
-        return (
-          plugin.schema.type === "component" &&
-          pluginNames.includes(`plugin/${plugin.name}`)
-        )
-      })
-
-    // Update the app metadata
-    const application = await db.get<any>(DocumentType.WORKSPACE_METADATA)
-    let usedPlugins = application.usedPlugins || []
-
-    requiredPlugins.forEach((plugin: Plugin) => {
-      if (!usedPlugins.find((x: Plugin) => x._id === plugin._id)) {
-        pluginAdded = true
-        usedPlugins.push({
-          _id: plugin._id,
-          name: plugin.name,
-          version: plugin.version,
-          jsUrl: plugin.jsUrl,
-          hash: plugin.hash,
-        })
-      }
+  // Screens don't carry their own projectIds - resources they reference
+  // (e.g. a button that triggers an automation) are attributed to the owning
+  // workspace app in the dependency graph, so propagate from there.
+  const projectAssignment = await projectAssignmentResult(
+    sdk.projects.propagateProjectDependencyChanges({
+      rootResourceId: owningWorkspaceApp._id!,
+      currentProjectIds: owningWorkspaceApp.projectIds,
+      previousProjectIds: owningWorkspaceApp.projectIds,
+      previousResource:
+        previousScreen?.workspaceAppId === owningWorkspaceApp._id
+          ? previousScreen
+          : undefined,
+      savedResource: savedScreen,
     })
+  )
 
-    if (pluginAdded) {
-      await updateWorkspacePackage({ usedPlugins }, ctx.appId)
-    }
-  }
+  const pluginAdded = await sdk.plugins.addUsedPluginsForScreen(
+    screen.props,
+    ctx.appId
+  )
 
   if (screen.routing.homeScreen) {
     await sdk.screens.ensureHomepageUniqueness(screen)
@@ -119,9 +102,18 @@ export async function save(
   ctx.message = `Screen ${screen.name} saved.`
   ctx.body = {
     ...savedScreen,
+    projectAssignment,
     pluginAdded,
   }
   builderSocket?.emitScreenUpdate(ctx, savedScreen)
+}
+
+export async function save(
+  ctx: UserCtx<SaveScreenRequest, SaveScreenResponse>
+) {
+  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
+    saveUnlocked(ctx)
+  )
 }
 
 export async function destroy(ctx: UserCtx<void, DeleteScreenResponse>) {
@@ -143,21 +135,6 @@ export async function destroy(ctx: UserCtx<void, DeleteScreenResponse>) {
   if (workspaceApp) {
     builderSocket?.emitWorkspaceAppUpdate(ctx, workspaceApp)
   }
-}
-
-function findPlugins(component: ScreenProps, foundPlugins: string[]) {
-  if (!component) {
-    return
-  }
-  if (component._component.startsWith("plugin")) {
-    if (!foundPlugins.includes(component._component)) {
-      foundPlugins.push(component._component)
-    }
-  }
-  if (!component._children || !component._children.length) {
-    return
-  }
-  component._children.forEach(child => findPlugins(child, foundPlugins))
 }
 
 export async function usage(ctx: UserCtx<void, UsageInScreensResponse>) {

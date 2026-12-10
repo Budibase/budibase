@@ -1,12 +1,9 @@
 import { auth } from "@budibase/backend-core"
+import { agentActivityEnabled } from "../../middleware/agentActivityEnabled"
 import * as controller from "../controllers/escalation"
-import { endpointGroupList } from "./endpointGroups"
-import { escalationEnabled } from "../../middleware/escalationEnabled"
+import { endpointGroupList, publicRoutes } from "./endpointGroups"
 
-// Gated behind the ESCALATION feature flag (same pattern AI_RAG/AI_TESTS use).
-const escalationRoutes = endpointGroupList
-  .group(auth.builderOrAdmin)
-  .addGroupMiddleware(escalationEnabled)
+const escalationRoutes = endpointGroupList.group(auth.builderOrAdmin)
 
 escalationRoutes
   .get("/api/escalations", controller.fetch)
@@ -16,3 +13,12 @@ escalationRoutes
   .get("/api/escalations/:id/notifications", controller.fetchNotifications)
   .post("/api/escalations/:id/resolve", controller.resolve)
   .post("/api/escalations/:id/cancel", controller.cancel)
+
+// Approvers need not be builders, so this sits outside the authorized groups
+// and has to apply CSRF protection itself
+publicRoutes.post(
+  "/api/escalations/:id/respond",
+  agentActivityEnabled,
+  auth.buildCsrfMiddleware(),
+  controller.respond
+)

@@ -20,6 +20,7 @@ import {
   ResourceType,
   RowActionResponse,
   Screen,
+  SourceName,
   Table,
   WorkspaceApp,
 } from "@budibase/types"
@@ -38,7 +39,138 @@ import {
   createQueryScreen,
 } from "../../../tests/utilities/structures"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import { getPool } from "../../../tests/jestEnv"
 import { ObjectStoreBuckets } from "../../../constants"
+import {
+  collectProjectResourceDependencies,
+  type ResourceDependencyGraph,
+} from "../../../sdk/workspace/resources"
+
+describe("project resource dependency traversal", () => {
+  const resource = (id: string, type: ResourceType) => ({
+    id,
+    name: id,
+    type,
+  })
+
+  it("deduplicates diamond dependencies", () => {
+    const graph: ResourceDependencyGraph = {
+      app: {
+        dependencies: [
+          resource("automation", ResourceType.AUTOMATION),
+          resource("customers", ResourceType.TABLE),
+        ],
+      },
+      automation: {
+        dependencies: [resource("orders", ResourceType.TABLE)],
+      },
+      customers: {
+        dependencies: [resource("orders", ResourceType.TABLE)],
+      },
+      orders: { dependencies: [] },
+    }
+    const memberships = new Map([
+      ["app", ["project_1"]],
+      ["automation", ["project_1"]],
+      ["customers", ["project_1"]],
+      ["orders", ["project_1"]],
+    ])
+
+    expect(
+      collectProjectResourceDependencies(
+        graph,
+        "app",
+        "project_1",
+        memberships
+      ).map(dependency => dependency.id)
+    ).toEqual(["automation", "orders", "customers"])
+  })
+
+  it("terminates a cycle without including the root as its own dependency", () => {
+    const graph: ResourceDependencyGraph = {
+      app: { dependencies: [resource("automation", ResourceType.AUTOMATION)] },
+      automation: { dependencies: [resource("table", ResourceType.TABLE)] },
+      table: { dependencies: [resource("app", ResourceType.WORKSPACE_APP)] },
+    }
+    const memberships = new Map([
+      ["app", ["project_1"]],
+      ["automation", ["project_1"]],
+      ["table", ["project_1"]],
+    ])
+
+    expect(
+      collectProjectResourceDependencies(
+        graph,
+        "app",
+        "project_1",
+        memberships
+      ).map(dependency => dependency.id)
+    ).toEqual(["automation", "table"])
+  })
+
+  it("stops at excluded assignable dependencies", () => {
+    const graph: ResourceDependencyGraph = {
+      app: {
+        dependencies: [resource("datasource", ResourceType.DATASOURCE)],
+      },
+      datasource: {
+        dependencies: [resource("query", ResourceType.QUERY)],
+      },
+    }
+
+    expect(
+      collectProjectResourceDependencies(
+        graph,
+        "app",
+        "project_1",
+        new Map([["app", ["project_1"]]])
+      )
+    ).toEqual([])
+  })
+
+  it("includes descendants reached through another included path", () => {
+    const graph: ResourceDependencyGraph = {
+      app: {
+        dependencies: [
+          resource("automation", ResourceType.AUTOMATION),
+          resource("screen", ResourceType.SCREEN),
+        ],
+      },
+      automation: {
+        dependencies: [resource("query", ResourceType.QUERY)],
+      },
+      query: {
+        dependencies: [resource("datasource", ResourceType.DATASOURCE)],
+      },
+      screen: {
+        dependencies: [resource("datasource", ResourceType.DATASOURCE)],
+      },
+    }
+    const memberships = new Map([
+      ["app", ["project_1"]],
+      ["datasource", ["project_1"]],
+    ])
+
+    expect(
+      collectProjectResourceDependencies(
+        graph,
+        "app",
+        "project_1",
+        memberships
+      ).map(dependency => dependency.id)
+    ).toEqual(["screen", "datasource"])
+  })
+})
+
+// Agent create/update resolves the Slack workspace via auth.test - mocked so
+// tests never call out to Slack.
+jest.mock("@slack/web-api", () => ({
+  WebClient: jest.fn(() => ({
+    auth: {
+      test: jest.fn().mockResolvedValue({ ok: true, team_id: "T123" }),
+    },
+  })),
+}))
 
 describe("/api/resources/usage", () => {
   const config = new TestConfiguration()
@@ -61,6 +193,69 @@ describe("/api/resources/usage", () => {
   })
 
   describe("resource usage analysis", () => {
+    it("does not treat inferred REST response field names as resource references", async () => {
+      const table = await config.api.table.save(basicTable())
+      const datasource = await config.api.datasource.create({
+        ...basicDatasource().datasource,
+        source: SourceName.REST,
+        config: {},
+      })
+      const query = await config.api.query.save({
+        ...basicQuery(datasource._id!),
+        fields: { path: "https://example.com/resource-map" },
+      })
+      getPool("https://example.com")
+        .intercept({ path: "/resource-map", method: "GET" })
+        .reply(
+          200,
+          { [table._id!]: "opaque field data" },
+          { headers: { "content-type": "application/json" } }
+        )
+      const preview = await config.api.query.preview({
+        ...query,
+        queryId: query._id!,
+      })
+      await config.api.query.save({
+        ...query,
+        schema: preview.schema,
+      })
+
+      const result = await config.api.resource.getResourceDependencies()
+
+      expect(
+        new Set(
+          result.body.resources[query._id!].dependencies.map(
+            dependency => dependency.id
+          )
+        )
+      ).toEqual(new Set([datasource._id]))
+    })
+
+    it("finds queries referenced by datasource dynamic variables", async () => {
+      const tokenSource = await config.createDatasource()
+      const query = await config.api.query.save(basicQuery(tokenSource._id))
+      const datasource = await config.api.datasource.create({
+        ...basicDatasource().datasource,
+        source: SourceName.REST,
+        config: {
+          url: "https://example.com",
+          dynamicVariables: [
+            { name: "token", queryId: query._id!, value: "token" },
+          ],
+        },
+      })
+
+      const result = await config.api.resource.getResourceDependencies()
+
+      expect(
+        new Set(
+          result.body.resources[datasource._id!].dependencies.map(
+            dependency => dependency.id
+          )
+        )
+      ).toEqual(new Set([tokenSource._id, query._id]))
+    })
+
     it("should detect datasource usage via query screens", async () => {
       const datasource = await config.createDatasource()
       const query = await config.api.query.save(basicQuery(datasource._id))
@@ -147,11 +342,6 @@ describe("/api/resources/usage", () => {
             name: table.name,
             type: ResourceType.TABLE,
           },
-          {
-            id: automation._id,
-            name: automation.name,
-            type: ResourceType.AUTOMATION,
-          },
         ],
       })
     })
@@ -176,11 +366,6 @@ describe("/api/resources/usage", () => {
             name: rowAction.name,
             type: ResourceType.ROW_ACTION,
           },
-          {
-            id: rowAction.automationId,
-            name: "Row action usage",
-            type: ResourceType.AUTOMATION,
-          },
         ],
       })
 
@@ -195,20 +380,12 @@ describe("/api/resources/usage", () => {
       })
     })
 
-    it("should not detect datasource when for internal tables", async () => {
+    it("does not treat an internal table's document id as a dependency", async () => {
       const table = await config.api.table.save(basicTable())
 
       const result = await config.api.resource.getResourceDependencies()
 
-      expect(result.body.resources[table._id!]).toEqual({
-        dependencies: [
-          {
-            id: table._id,
-            name: table.name,
-            type: ResourceType.TABLE,
-          },
-        ],
-      })
+      expect(result.body.resources[table._id!]).toEqual({ dependencies: [] })
     })
 
     it("should include row actions and their automations when checking a table", async () => {
@@ -232,11 +409,6 @@ describe("/api/resources/usage", () => {
         result.body.resources[table._id!].dependencies ?? []
 
       expect(tableDependencies).toEqual([
-        {
-          id: table._id,
-          name: table.name,
-          type: ResourceType.TABLE,
-        },
         {
           id: generateRowActionsID(table._id!),
           name: rowAction.name,
@@ -267,11 +439,6 @@ describe("/api/resources/usage", () => {
             id: datasource._id,
             name: datasource.name,
             type: ResourceType.DATASOURCE,
-          },
-          {
-            id: query._id,
-            name: query.name,
-            type: ResourceType.QUERY,
           },
         ],
       })
@@ -320,19 +487,9 @@ describe("/api/resources/usage", () => {
         expect(result.body.resources[project._id!]).toEqual({
           dependencies: [
             {
-              id: datasource._id,
-              name: datasource.name,
-              type: ResourceType.DATASOURCE,
-            },
-            {
-              id: table._id,
-              name: table.name,
-              type: ResourceType.TABLE,
-            },
-            {
-              id: query._id,
-              name: query.name,
-              type: ResourceType.QUERY,
+              id: agent._id,
+              name: agent.name,
+              type: ResourceType.AGENT,
             },
             {
               id: automation._id,
@@ -340,19 +497,29 @@ describe("/api/resources/usage", () => {
               type: ResourceType.AUTOMATION,
             },
             {
-              id: agent._id,
-              name: agent.name,
-              type: ResourceType.AGENT,
+              id: datasource._id,
+              name: datasource.name,
+              type: ResourceType.DATASOURCE,
             },
             {
-              id: workspaceApp._id,
-              name: workspaceApp.name,
-              type: ResourceType.WORKSPACE_APP,
+              id: query._id,
+              name: query.name,
+              type: ResourceType.QUERY,
             },
             {
               id: screen._id,
               name: screen.name,
               type: ResourceType.SCREEN,
+            },
+            {
+              id: table._id,
+              name: table.name,
+              type: ResourceType.TABLE,
+            },
+            {
+              id: workspaceApp._id,
+              name: workspaceApp.name,
+              type: ResourceType.WORKSPACE_APP,
             },
           ],
         })
@@ -536,80 +703,104 @@ describe("/api/resources/usage", () => {
         updatedAt: new Date().toISOString(),
       })
 
-      await config.withHeaders({ [Header.APP_ID]: workspaceId }, async () => {
-        const { workspaceApps: resultingWorkspaceApps } =
-          await config.api.workspaceApp.fetch()
+      await config.withHeaders(
+        { [Header.WORKSPACE_ID]: workspaceId },
+        async () => {
+          const { workspaceApps: resultingWorkspaceApps } =
+            await config.api.workspaceApp.fetch()
 
-        expect(resultingWorkspaceApps.sort(sortById)).toEqual(
-          resultingWorkspaceApps.sort((a, b) => a._id!.localeCompare(b._id!))
-        )
-
-        const screens = await config.api.screen.list()
-        expect(screens.sort(sortById).map(copiedMetadata)).toEqual(
-          (expected.screens || [])
-            .sort(sortById)
-            .map(s => copiedMetadata({ ...s, pluginAdded: undefined }))
-        )
-
-        const tables = await config.api.table.fetch()
-        const actualTableIds = tables.map(table => table._id!).sort()
-        const expectedTableIds = [
-          "ta_users",
-          ...(expected.tables || []).map(table => table._id!),
-        ].sort()
-        expect(actualTableIds).toEqual(expectedTableIds)
-
-        const datasources = await config.api.datasource.fetch()
-        const actualDatasourceIds = datasources
-          .map(datasource => datasource._id!)
-          .sort()
-        const expectedDatasourceIds = [
-          "bb_internal",
-          ...(expected.datasource || []).map(ds => ds._id!),
-        ].sort()
-        expect(actualDatasourceIds).toEqual(expectedDatasourceIds)
-
-        const queries = await config.api.query.fetch()
-        expect(queries.sort()).toEqual(
-          (expected.queries || []).map(copiedMetadata).sort()
-        )
-
-        const { automations } = await config.api.automation.fetch()
-        expect(automations.sort(sortById)).toEqual(
-          (expected.automations || [])
-            // Automation sdk trims fields such as fromWorkspace
-            .map(a => copiedMetadata({ ...a, fromWorkspace: undefined }))
-            .sort(sortById)
-        )
-
-        const workspaceDb = db.getDB(db.getDevWorkspaceID(workspaceId), {
-          skip_setup: true,
-        })
-        expect(
-          await workspaceDb.getMultiple(automations.map(a => a._id!))
-        ).toEqual(
-          automations.map(a =>
-            expect.objectContaining({
-              _id: a._id,
-              fromWorkspace: config.getDevWorkspaceId(),
-            })
+          expect(resultingWorkspaceApps.sort(sortById)).toEqual(
+            resultingWorkspaceApps.sort((a, b) => a._id!.localeCompare(b._id!))
           )
-        )
 
-        for (const rowActionExpectation of expected.rowActions || []) {
-          const rowActionsResponse = await config.api.rowAction.find(
-            rowActionExpectation.tableId
+          const screens = await config.api.screen.list()
+          expect(screens.sort(sortById).map(copiedMetadata)).toEqual(
+            (expected.screens || [])
+              .sort(sortById)
+              .map(s => copiedMetadata({ ...s, pluginAdded: undefined }))
           )
-          const actual = Object.values(rowActionsResponse.actions).sort(
-            (a, b) => a.id.localeCompare(b.id)
+
+          const tables = await config.api.table.fetch()
+          const actualTableIds = tables.map(table => table._id!).sort()
+          const expectedTableIds = [
+            "ta_users",
+            ...(expected.tables || []).map(table => table._id!),
+          ].sort()
+          expect(actualTableIds).toEqual(expectedTableIds)
+
+          const datasources = await config.api.datasource.fetch()
+          const actualDatasourceIds = datasources
+            .map(datasource => datasource._id!)
+            .sort()
+          const expectedDatasourceIds = [
+            "bb_internal",
+            ...(expected.datasource || []).map(ds => ds._id!),
+          ].sort()
+          expect(actualDatasourceIds).toEqual(expectedDatasourceIds)
+
+          const queries = await config.api.query.fetch()
+          expect(queries.sort()).toEqual(
+            (expected.queries || []).map(copiedMetadata).sort()
           )
-          const expectedRowActions = [...rowActionExpectation.actions].sort(
-            (a, b) => a.id.localeCompare(b.id)
+
+          const { automations } = await config.api.automation.fetch()
+          expect(automations.sort(sortById)).toEqual(
+            (expected.automations || [])
+              // Automation sdk trims fields such as fromWorkspace
+              .map(a => copiedMetadata({ ...a, fromWorkspace: undefined }))
+              .sort(sortById)
           )
-          expect(actual).toEqual(expectedRowActions)
+
+          const workspaceDb = db.getDB(db.getDevWorkspaceID(workspaceId), {
+            skip_setup: true,
+          })
+          expect(
+            await workspaceDb.getMultiple(automations.map(a => a._id!))
+          ).toEqual(
+            automations.map(a =>
+              expect.objectContaining({
+                _id: a._id,
+                fromWorkspace: config.getDevWorkspaceId(),
+              })
+            )
+          )
+
+          for (const rowActionExpectation of expected.rowActions || []) {
+            const rowActionsResponse = await config.api.rowAction.find(
+              rowActionExpectation.tableId
+            )
+            const actual = Object.values(rowActionsResponse.actions).sort(
+              (a, b) => a.id.localeCompare(b.id)
+            )
+            const expectedRowActions = [...rowActionExpectation.actions].sort(
+              (a, b) => a.id.localeCompare(b.id)
+            )
+            expect(actual).toEqual(expectedRowActions)
+          }
         }
-      })
+      )
     }
+
+    it("allows global admins without builder permissions to duplicate resources", async () => {
+      const newWorkspace = await config.api.workspace.create({
+        name: `Destination ${generator.natural()}`,
+      })
+      const table = await createInternalTable({
+        name: "Admin duplicated table",
+      })
+      const admin = await config.createUser({
+        admin: { global: true },
+        builder: { global: false },
+      })
+
+      await config.withUser(admin, async () => {
+        await duplicateResources([table._id!], newWorkspace.appId)
+      })
+
+      await validateWorkspace(newWorkspace.appId, {
+        tables: [table],
+      })
+    })
 
     it("emits duplication events with the expected payload", async () => {
       const destinationName = `Destination ${generator.natural()}`
@@ -773,7 +964,7 @@ describe("/api/resources/usage", () => {
         await duplicateResources([datasource._id!], newWorkspace.appId)
 
         await config.withHeaders(
-          { [Header.APP_ID]: newWorkspace.appId },
+          { [Header.WORKSPACE_ID]: newWorkspace.appId },
           async () => {
             const copiedDatasource = await config.api.datasource.get(
               datasource._id!
@@ -799,13 +990,22 @@ describe("/api/resources/usage", () => {
 
         await duplicateResources([project._id!], newWorkspace.appId)
         await duplicateResources([datasource._id!], newWorkspace.appId)
+        const destinationDb = db.getDB(
+          db.getDevWorkspaceID(newWorkspace.appId),
+          {
+            skip_setup: true,
+          }
+        )
+        const copiedProject = await destinationDb.get<AnyDocument>(project._id!)
 
         await config.withHeaders(
-          { [Header.APP_ID]: newWorkspace.appId },
+          { [Header.WORKSPACE_ID]: newWorkspace.appId },
           async () => {
             const copiedDatasource = await config.api.datasource.get(
               datasource._id!
             )
+            expect(copiedProject.createdAt).toBeDefined()
+            expect(copiedProject.updatedAt).toBeDefined()
             expect(copiedDatasource.projectIds).toEqual([project._id])
           }
         )
@@ -952,50 +1152,50 @@ describe("/api/resources/usage", () => {
       })
     })
 
-    it("duplicates project external tables through their datasource", async () => {
-      await features.testutils.withFeatureFlags(
-        config.getTenantId(),
-        { [FeatureFlag.PROJECTS]: true },
-        async () => {
-          const { project } = await config.api.project.create({
-            name: "Operations",
-          })
-          const datasource = await config.api.datasource.create(
-            basicDatasource().datasource
-          )
-          const externalTable = basicTable(datasource, {
-            _id: buildExternalTableId(datasource._id!, "TestTable"),
-            projectIds: [project._id],
-          })
-          const assignedDatasource = await config.api.datasource.update({
-            ...datasource,
-            entities: {
-              [externalTable.name]: externalTable,
-            },
-          })
-          const destination = await config.api.workspace.create({
-            name: `Destination ${generator.natural()}`,
-          })
+    it("duplicates external tables with their project datasource", async () => {
+      await withProjectsEnabled(async () => {
+        const { project } = await config.api.project.create({
+          name: "Operations",
+        })
+        const datasource = await config.api.datasource.create({
+          ...basicDatasource().datasource,
+          projectIds: [project._id],
+        })
+        const externalTable = basicTable(datasource, {
+          _id: buildExternalTableId(datasource._id!, "TestTable"),
+          name: "TestTable",
+        })
+        await config.api.datasource.update({
+          ...datasource,
+          entities: {
+            [externalTable.name]: externalTable,
+          },
+        })
+        const destination = await config.api.workspace.create({
+          name: `Destination ${generator.natural()}`,
+        })
 
-          const resourcesToCopy = await collectDependantResourceIds(project._id)
-          expect(resourcesToCopy).toEqual([project._id, assignedDatasource._id])
+        const resourcesToCopy = await collectDependantResourceIds(project._id)
+        await duplicateResources(resourcesToCopy, destination.appId)
 
-          await duplicateResources(resourcesToCopy, destination.appId)
+        const destinationDb = db.getDB(
+          db.getDevWorkspaceID(destination.appId),
+          { skip_setup: true }
+        )
+        const duplicatedDatasource = await destinationDb.get<Datasource>(
+          datasource._id!
+        )
 
-          const destinationDb = db.getDB(
-            db.getDevWorkspaceID(destination.appId),
-            { skip_setup: true }
-          )
-          const duplicatedDatasource = await destinationDb.get<Datasource>(
-            assignedDatasource._id!
-          )
-
-          await expect(destinationDb.get(project._id)).resolves.toBeDefined()
-          expect(
-            duplicatedDatasource.entities![externalTable.name].projectIds
-          ).toEqual([project._id])
-        }
-      )
+        await expect(destinationDb.get(project._id)).resolves.toBeDefined()
+        expect(duplicatedDatasource.projectIds).toEqual([project._id])
+        expect(
+          duplicatedDatasource.entities![externalTable.name]
+        ).toMatchObject({
+          _id: externalTable._id,
+          name: externalTable.name,
+          schema: externalTable.schema,
+        })
+      })
     })
 
     it("includes internal tables in project dependency graph", async () => {
@@ -1013,51 +1213,6 @@ describe("/api/resources/usage", () => {
 
           const resourcesToCopy = await collectDependantResourceIds(project._id)
           expect(resourcesToCopy).toEqual([project._id, internalTable._id])
-        }
-      )
-    })
-
-    it("removes external table project assignments when duplicating a datasource without its project", async () => {
-      await features.testutils.withFeatureFlags(
-        config.getTenantId(),
-        { [FeatureFlag.PROJECTS]: true },
-        async () => {
-          const { project } = await config.api.project.create({
-            name: "Operations",
-          })
-          const datasource = await config.api.datasource.create(
-            basicDatasource().datasource
-          )
-          const externalTable = basicTable(datasource, {
-            _id: buildExternalTableId(datasource._id!, "TestTable"),
-            projectIds: [project._id],
-          })
-          const assignedDatasource = await config.api.datasource.update({
-            ...datasource,
-            entities: {
-              [externalTable.name]: externalTable,
-            },
-          })
-          const withoutProject = await config.api.workspace.create({
-            name: `Destination ${generator.natural()}`,
-          })
-
-          await duplicateResources(
-            [assignedDatasource._id!],
-            withoutProject.appId
-          )
-
-          const destinationDb = db.getDB(
-            db.getDevWorkspaceID(withoutProject.appId),
-            { skip_setup: true }
-          )
-          const duplicatedDatasource = await destinationDb.get<Datasource>(
-            assignedDatasource._id!
-          )
-
-          expect(
-            duplicatedDatasource.entities![externalTable.name].projectIds
-          ).toBeUndefined()
         }
       )
     })
@@ -1098,7 +1253,7 @@ describe("/api/resources/usage", () => {
       await duplicateResources([table._id!], newWorkspace.appId)
 
       await config.withHeaders(
-        { [Header.APP_ID]: newWorkspace.appId },
+        { [Header.WORKSPACE_ID]: newWorkspace.appId },
         async () => {
           const rows = await config.api.row.fetch(table._id!)
           expect(rows).toEqual([
@@ -1134,7 +1289,7 @@ describe("/api/resources/usage", () => {
       )
 
       await config.withHeaders(
-        { [Header.APP_ID]: newWorkspace.appId },
+        { [Header.WORKSPACE_ID]: newWorkspace.appId },
         async () => {
           const rows = await config.api.row.fetch(table._id!)
           expect(rows).toEqual([])
@@ -1163,7 +1318,7 @@ describe("/api/resources/usage", () => {
       )
 
       await config.withHeaders(
-        { [Header.APP_ID]: newWorkspace.appId },
+        { [Header.WORKSPACE_ID]: newWorkspace.appId },
         async () => {
           const rows = await config.api.row.fetch(table._id!)
           expect(rows).toEqual([])
@@ -1180,7 +1335,7 @@ describe("/api/resources/usage", () => {
       )
 
       await config.withHeaders(
-        { [Header.APP_ID]: newWorkspace.appId },
+        { [Header.WORKSPACE_ID]: newWorkspace.appId },
         async () => {
           const rows = await config.api.row.fetch(table._id!)
           expect(rows).toEqual([
@@ -1247,7 +1402,7 @@ describe("/api/resources/usage", () => {
       const destinationProdId = db.getProdWorkspaceID(newWorkspace.appId)
 
       await config.withHeaders(
-        { [Header.APP_ID]: newWorkspace.appId },
+        { [Header.WORKSPACE_ID]: newWorkspace.appId },
         async () => {
           const rows = await config.api.row.fetch(table._id!)
           expect(rows).toEqual([
@@ -1350,6 +1505,38 @@ describe("/api/resources/usage", () => {
       })
     })
 
+    it("clears email credentials from duplicated automations", async () => {
+      const destination = await config.api.workspace.create({
+        name: "Destination",
+      })
+      const settings = {
+        host: "imap.example.com",
+        port: 993,
+        secure: true,
+        username: "ops@example.com",
+        mailbox: "INBOX",
+      }
+      const { automation } = await createAutomationBuilder(config)
+        .onEmail({ ...settings, password: "mailbox-secret" })
+        .save({ disabled: true })
+
+      await duplicateResources([automation._id!], destination.appId)
+
+      const destinationDb = db.getDB(db.getDevWorkspaceID(destination.appId), {
+        skip_setup: true,
+      })
+      const copied = await destinationDb.get<Automation>(automation._id!)
+      expect(copied.definition.trigger.inputs).toEqual(settings)
+      expect(copied.disabled).toBe(true)
+      const sourceDb = db.getDB(config.getDevWorkspaceId(), {
+        skip_setup: true,
+      })
+      const source = await sourceDb.get<Automation>(automation._id!)
+      expect(source.definition.trigger.inputs).toMatchObject({
+        password: "mailbox-secret",
+      })
+    })
+
     it("sanitises duplicated agents in the destination workspace", async () => {
       const newWorkspace = await config.api.workspace.create({
         name: `Destination ${generator.natural()}`,
@@ -1382,21 +1569,10 @@ describe("/api/resources/usage", () => {
             ],
           },
         ],
-        discordIntegration: {
-          applicationId: "discord-app-id",
-          publicKey: "discord-public-key",
-          botToken: "discord-bot-token",
-          guildId: "discord-guild-id",
-          chatAppId: "app_source",
-          idleTimeoutMinutes: 15,
-          requireUserLink: true,
-          interactionsEndpointUrl: "https://source.example/discord",
-        },
         MSTeamsIntegration: {
           appId: "teams-app-id",
           appPassword: "teams-app-password",
           tenantId: "teams-tenant-id",
-          chatAppId: "app_source",
           idleTimeoutMinutes: 20,
           requireUserLink: true,
           messagingEndpointUrl: "https://source.example/teams",
@@ -1404,19 +1580,9 @@ describe("/api/resources/usage", () => {
         slackIntegration: {
           botToken: "slack-bot-token",
           signingSecret: "slack-signing-secret",
-          chatAppId: "app_source",
           idleTimeoutMinutes: 25,
           requireUserLink: false,
           messagingEndpointUrl: "https://source.example/slack",
-        },
-        telegramIntegration: {
-          botToken: "telegram-bot-token",
-          webhookSecretToken: "telegram-webhook-secret",
-          botUserName: "telegram_bot",
-          chatAppId: "app_source",
-          idleTimeoutMinutes: 30,
-          requireUserLink: true,
-          messagingEndpointUrl: "https://source.example/telegram",
         },
       }
       const sourceDb = db.getDB(config.getDevWorkspaceId())
@@ -1441,12 +1607,6 @@ describe("/api/resources/usage", () => {
         })
       )
       expect(duplicatedAgent.publishedAt).toBeUndefined()
-      expect(duplicatedAgent.discordIntegration).toEqual({
-        applicationId: "discord-app-id",
-        guildId: "discord-guild-id",
-        idleTimeoutMinutes: 15,
-        requireUserLink: true,
-      })
       expect(duplicatedAgent.MSTeamsIntegration).toEqual({
         appId: "teams-app-id",
         tenantId: "teams-tenant-id",
@@ -1456,11 +1616,6 @@ describe("/api/resources/usage", () => {
       expect(duplicatedAgent.slackIntegration).toEqual({
         idleTimeoutMinutes: 25,
         requireUserLink: false,
-      })
-      expect(duplicatedAgent.telegramIntegration).toEqual({
-        botUserName: "telegram_bot",
-        idleTimeoutMinutes: 30,
-        requireUserLink: true,
       })
     })
 

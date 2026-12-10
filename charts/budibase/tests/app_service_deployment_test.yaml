@@ -79,7 +79,15 @@ tests:
           path: spec.template.spec.containers[0].ports[0].containerPort
           value: 4002
 
-  - it: should set imagePullPolicy to Always
+  - it: should default imagePullPolicy to IfNotPresent
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+
+  - it: should allow overriding imagePullPolicy
+    set:
+      services.apps.imagePullPolicy: Always
     asserts:
       - equal:
           path: spec.template.spec.containers[0].imagePullPolicy
@@ -123,6 +131,20 @@ tests:
           content:
             name: APP_FEATURES
             value: "api"
+
+  - it: should propagate BBAI_LITELLM_KEY when configured
+    set:
+      services.litellm.bbaiKey: "sk-bbai-test"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BBAI_LITELLM_KEY
+            valueFrom:
+              secretKeyRef:
+                name: budibase-budibase
+                key: bbai_litellm_key
+                optional: true
 
   - it: should set terminationGracePeriodSeconds to 70 by default
     asserts:

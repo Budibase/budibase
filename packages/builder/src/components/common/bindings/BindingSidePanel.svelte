@@ -21,9 +21,9 @@
   import SnippetDrawer from "./SnippetDrawer.svelte"
   import UpgradeButton from "@/pages/builder/_components/UpgradeButton.svelte"
 
-  export let addHelper: (_helper: Helper, _js?: boolean) => void = () => {}
-  export let addBinding: (_binding: EnrichedBinding) => void = () => {}
-  export let addSnippet: (_snippet: Snippet) => void = () => {}
+  export let addHelper: (helper: Helper, js?: boolean) => void = () => {}
+  export let addBinding: (binding: EnrichedBinding) => void = () => {}
+  export let addSnippet: (snippet: Snippet) => void = () => {}
   export let bindings: EnrichedBinding[] | undefined
   export let snippets: Snippet[] | null = null
   export let mode: BindingMode | undefined = BindingMode.Text
@@ -47,6 +47,7 @@
   let editableSnippet: Snippet | null
 
   $: enableSnippets = !$licensing.isFreePlan
+  $: showSnippets = allowSnippets && mode === BindingMode.JavaScript
   $: bindingIcons = bindings?.reduce<Record<string, string>>((acc, ele) => {
     if (ele.icon) {
       acc[ele.category] = acc[ele.category] || ele.icon
@@ -60,10 +61,7 @@
   } as Record<string, string>
   $: categories = Object.entries(groupBy("category", bindings))
 
-  $: categoryNames = getCategoryNames(
-    categories,
-    allowSnippets && mode === BindingMode.JavaScript
-  )
+  $: categoryNames = getCategoryNames(categories, showSnippets)
   $: searchRgx = new RegExp(search, "ig")
   $: filteredCategories = categories
     .map(([name, categoryBindings]) => ({
@@ -248,8 +246,12 @@
       {/if}
       {#if hoverTarget.code}
         {#if mode === BindingMode.Text || (mode === BindingMode.JavaScript && hoverTarget.type === "binding")}
-          <!-- eslint-disable-next-line svelte/no-at-html-tags-->
-          <pre>{@html hoverTarget.code}</pre>
+          {#if hoverTarget.type === "binding"}
+            <!-- eslint-disable-next-line svelte/no-at-html-tags-->
+            <pre>{@html hoverTarget.code}</pre>
+          {:else}
+            <pre>{hoverTarget.code}</pre>
+          {/if}
         {:else}
           <CodeEditor
             value={hoverTarget.code?.trim()}
@@ -297,7 +299,7 @@
           on:click={startSearching}
         />
       {/if}
-      {#if selectedCategory === "Snippets"}
+      {#if showSnippets && selectedCategory === "Snippets"}
         {#if enableSnippets}
           <div class="add-snippet-button">
             <Icon size="S" name="plus" hoverable on:click={createSnippet} />
@@ -402,7 +404,7 @@
         {/if}
       {/if}
 
-      {#if selectedCategory === "Snippets" || (!selectedCategory && search)}
+      {#if showSnippets && (selectedCategory === "Snippets" || (!selectedCategory && search))}
         <div class="snippet-list">
           {#if enableSnippets && filteredSnippets.length}
             {#each filteredSnippets as snippet}

@@ -220,23 +220,49 @@ export const uploadFileForOperation = async (
   })
 }
 
-export const deleteFileForOperation = async (
-  agentId: string,
-  operationId: string,
+const getOperationFileOrThrow = async ({
+  agentId,
+  operationId,
+  fileId,
+}: {
+  agentId: string
+  operationId: string
   fileId: string
-): Promise<void> => {
+}): Promise<KnowledgeBaseFile> => {
   const file = await knowledgeBaseSdk.getKnowledgeBaseFileOrThrow(fileId)
-  const fileKnowledgeBaseId = file.knowledgeBaseId
-  if (!fileKnowledgeBaseId) {
+  if (!file.knowledgeBaseId) {
     throw new HTTPError("Invalid knowledge base file id", 400)
   }
   const knowledgeBaseIds = await getKnowledgeBaseIdsForOperation(
     agentId,
     operationId
   )
-  if (!knowledgeBaseIds.includes(fileKnowledgeBaseId)) {
+  if (!knowledgeBaseIds.includes(file.knowledgeBaseId)) {
     throw new HTTPError("File does not belong to this operation", 404)
   }
+  return file
+}
+
+export const retryFileForOperation = async ({
+  agentId,
+  operationId,
+  fileId,
+}: {
+  agentId: string
+  operationId: string
+  fileId: string
+}): Promise<KnowledgeBaseFile> => {
+  await getOperationFileOrThrow({ agentId, operationId, fileId })
+  return await knowledgeBaseSdk.retryKnowledgeBaseFileIngestion(fileId)
+}
+
+export const deleteFileForOperation = async (
+  agentId: string,
+  operationId: string,
+  fileId: string
+): Promise<void> => {
+  const file = await getOperationFileOrThrow({ agentId, operationId, fileId })
+  const fileKnowledgeBaseId = file.knowledgeBaseId
 
   const knowledgeBase = await knowledgeBaseSdk.find(fileKnowledgeBaseId)
   if (!knowledgeBase) {
@@ -456,6 +482,7 @@ interface RetrievedContextResult {
   text: string
   chunks: RetrievedContextChunk[]
   sources: AgentMessageRagSource[]
+  answer?: string
 }
 
 export const retrieveContextForOperation = async (
@@ -474,6 +501,7 @@ export const retrieveContextForOperation = async (
   const knowledgeBases = await resolveKnowledgeBasesForOperation(operation)
   const chunks: Array<RetrievedContextChunk> = []
   const files: KnowledgeBaseFile[] = []
+  const answers: string[] = []
 
   for (const knowledgeBase of knowledgeBases) {
     const knowledgeBaseId = knowledgeBase._id
@@ -507,10 +535,14 @@ export const retrieveContextForOperation = async (
     assertKnowledgeBaseHasId(knowledgeBase)
     const processor = getProcessor(knowledgeBase)
     const returned = await processor.search(question)
+    if (returned.answer) {
+      answers.push(returned.answer)
+    }
 
-    for (const chunk of returned) {
+    for (const chunk of returned.chunks) {
+      const { preserveIfSourceUnmatched, ...contextChunk } = chunk
       if (!chunk.source) {
-        chunks.push(chunk)
+        chunks.push(contextChunk)
         continue
       }
 
@@ -523,7 +555,7 @@ export const retrieveContextForOperation = async (
         ) {
           continue
         }
-        chunks.push(chunk)
+        chunks.push(contextChunk)
         continue
       }
 
@@ -531,6 +563,9 @@ export const retrieveContextForOperation = async (
         normalizeFilenameLookup(chunk.source)
       )
       if (!sourceIdFromFilename) {
+        if (preserveIfSourceUnmatched) {
+          chunks.push({ chunkText: chunk.chunkText })
+        }
         continue
       }
       if (
@@ -543,20 +578,23 @@ export const retrieveContextForOperation = async (
       }
 
       chunks.push({
-        ...chunk,
+        ...contextChunk,
         source: sourceIdFromFilename,
       })
     }
   }
 
-  if (chunks.length === 0) {
+  if (chunks.length === 0 && answers.length === 0) {
     return { text: "", chunks: [], sources: [] }
   }
 
   return {
-    text: chunks.map(chunk => chunk.chunkText).join("\n\n"),
+    text: Array.from(new Set(chunks.map(chunk => chunk.chunkText))).join(
+      "\n\n"
+    ),
     chunks,
     sources: toSourceMetadata(chunks, files),
+    ...(answers.length ? { answer: answers.join("\n\n") } : {}),
   }
 }
 

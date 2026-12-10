@@ -4,7 +4,7 @@ import { Helpers } from "@budibase/bbui"
 import { RoleUtils, Utils } from "@budibase/frontend-core"
 import { findAllMatchingComponents } from "@/helpers/components"
 import {
-  appStore,
+  workspaceStore,
   componentStore,
   layoutStore,
   previewStore,
@@ -19,6 +19,7 @@ import {
   ComponentDefinition,
   DeleteScreenResponse,
   FetchAppPackageResponse,
+  FetchScreenResponse,
   SaveScreenRequest,
   SaveScreenResponse,
   Screen,
@@ -86,7 +87,16 @@ export class ScreenStore extends BudiStore<ScreenState> {
       },
     })
 
-    this.delete = this.history.wrapDeleteDoc(this.deleteScreen)
+    const deleteWithHistory = this.history.wrapDeleteDoc(this.deleteScreen)
+    this.delete = async screen => {
+      if (screen && !Array.isArray(screen) && !screen._rev) {
+        const screens = await API.get<FetchScreenResponse>({
+          url: "/api/screens",
+        })
+        screen = screens.find(fullScreen => fullScreen._id === screen._id)!
+      }
+      await deleteWithHistory(screen)
+    }
     this.save = this.history.wrapSaveDoc(this.saveScreen)
   }
   /**
@@ -100,15 +110,22 @@ export class ScreenStore extends BudiStore<ScreenState> {
    * Replace ALL store screens with application package screens
    * @param {FetchAppPackageResponse} pkg
    */
-  syncAppScreens(pkg: FetchAppPackageResponse) {
-    const screens = [...pkg.screens]
+  syncAppScreens(pkg: FetchAppPackageResponse, selectedScreenId?: string) {
     this.update(state => {
-      const { selectedScreenId } = state
-      if (selectedScreenId && !screens.some(s => s._id === selectedScreenId)) {
-        delete state.selectedScreenId
-      }
+      const screens = pkg.screens.map(screen => {
+        const existing = state.screens.find(s => s._id === screen._id)
+        return !screen._rev && existing?._rev ? existing : screen
+      })
+      const nextSelectedScreenId = selectedScreenId || state.selectedScreenId
+      const { selectedScreenId: _previous, ...rest } = state
+      const hasSelectedScreen = screens.some(
+        screen => screen._id === nextSelectedScreenId
+      )
       return {
-        ...state,
+        ...rest,
+        ...(hasSelectedScreen
+          ? { selectedScreenId: nextSelectedScreenId }
+          : {}),
         screens,
       }
     })
@@ -239,7 +256,7 @@ export class ScreenStore extends BudiStore<ScreenState> {
    */
   async saveScreen(screenRequest: SaveScreenRequest) {
     const { navigationLinkLabel, ...screen } = screenRequest
-    const appState = get(appStore)
+    const appState = get(workspaceStore)
 
     // Validate screen structure if the app supports it
     if (appState.features?.componentValidation) {
@@ -277,10 +294,10 @@ export class ScreenStore extends BudiStore<ScreenState> {
     })
 
     if (savedScreen.pluginAdded) {
-      await appStore.refresh()
+      await workspaceStore.refresh()
     }
 
-    await appStore.refreshAppNav()
+    await workspaceStore.refreshWorkspaceAppNavigation()
 
     return savedScreen
   }
@@ -404,7 +421,7 @@ export class ScreenStore extends BudiStore<ScreenState> {
       })
     await Promise.all(promises)
 
-    await appStore.refreshAppNav()
+    await workspaceStore.refreshWorkspaceAppNavigation()
     await workspaceAppStore.refresh()
     const deletedIds = screensToDelete.map(screen => screen._id)
     const routesResponse = await API.fetchAppRoutes()
@@ -427,7 +444,7 @@ export class ScreenStore extends BudiStore<ScreenState> {
       }
 
       // Update routing
-      appStore.update(state => ({
+      workspaceStore.update(state => ({
         ...state,
         routes: routesResponse.routes,
       }))

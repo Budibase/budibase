@@ -1,9 +1,16 @@
 <script lang="ts">
   import { z } from "zod"
   import { onMount } from "svelte"
-  import { createEventDispatcher } from "svelte"
   import EnvVariableInput from "@/components/portal/environment/EnvVariableInput.svelte"
-  import { Body, Divider, Input, Link, Select, Layout } from "@budibase/bbui"
+  import {
+    Body,
+    Divider,
+    Input,
+    Link,
+    Select,
+    Layout,
+    Helpers,
+  } from "@budibase/bbui"
   import type {
     InsertOAuth2ConfigRequest,
     OAuth2RestAuthConfig,
@@ -18,10 +25,17 @@
   import { cloneDeep } from "lodash/fp"
   import type { OAuth2Config } from "@/types"
 
-  export let config: OAuth2Config | OAuth2RestAuthConfig | undefined = undefined
-  export let existingConfigs: (OAuth2Config | OAuth2RestAuthConfig)[] = []
+  interface Props {
+    config?: OAuth2Config | OAuth2RestAuthConfig
+    existingConfigs?: (OAuth2Config | OAuth2RestAuthConfig)[]
+    onupdate?: (config: OAuth2RestAuthConfig) => void
+  }
 
-  const dispatch = createEventDispatcher()
+  let {
+    config = undefined,
+    existingConfigs = [],
+    onupdate = undefined,
+  }: Props = $props()
 
   const methods = [
     {
@@ -42,15 +56,16 @@
       .trim()
       .min(1, errorMessage)
 
-  let errors: Record<string, string> = {}
-  let blurred: Record<string, boolean> = {}
+  let errors = $state<Record<string, string>>({})
+  let blurred = $state<Record<string, boolean>>({})
 
   // Form state
-  let data: Partial<OAuth2RestAuthConfig> = {}
+  let data = $state<Partial<OAuth2RestAuthConfig>>({})
 
-  $: isProtectedPassword =
+  let isProtectedPassword = $derived(
     data?.clientSecret === PASSWORD_REPLACEMENT ||
-    data?.clientSecret?.match(/{{\s*env\.[^\s]+\s*}}/)
+      data?.clientSecret?.match(/{{\s*env\.[^\s]+\s*}}/)
+  )
 
   const onUpdate = (
     field: keyof OAuth2RestAuthConfig,
@@ -152,7 +167,7 @@
     }
 
     return {
-      _id: data._id || crypto.randomUUID(),
+      _id: data._id || Helpers.uuid(),
       type: RestAuthType.OAUTH2,
       name: data.name!,
       url: data.url!,
@@ -167,7 +182,9 @@
 
   const onFieldChange = () => {
     validate()
-    dispatch("update", data)
+    // The form is a draft of the config. It is only saved once getConfig
+    // returns it as valid
+    onupdate?.($state.snapshot(data) as OAuth2RestAuthConfig)
   }
 </script>
 

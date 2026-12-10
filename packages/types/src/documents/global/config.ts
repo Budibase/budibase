@@ -56,7 +56,6 @@ export interface SettingsInnerConfig {
   lockedBy?: LockReason
   deactivationScheduledAt?: string // ISO 8601; when the tenant will be deactivated (set by account-portal on lock)
   active?: boolean
-  liteLLM?: { keyId: string; secretKey: string }
 }
 
 export interface SettingsConfig extends Config<SettingsInnerConfig> {}
@@ -85,6 +84,7 @@ export interface OIDCStrategyConfiguration {
   clientSecret: string
   callbackURL: string
   pkce?: PKCEMethod
+  allowUnverifiedEmailLinking?: boolean
 }
 
 export interface OIDCConfigs {
@@ -107,6 +107,7 @@ export interface OIDCInnerConfig {
   activated: boolean
   scopes: string[]
   pkce?: PKCEMethod
+  allowUnverifiedEmailLinking?: boolean
 }
 
 export interface OIDCConfig extends Config<OIDCConfigs> {}

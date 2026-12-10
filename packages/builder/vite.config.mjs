@@ -4,14 +4,12 @@ import { defineConfig, loadEnv } from "vite"
 import { viteStaticCopy } from "vite-plugin-static-copy"
 import path from "path"
 import { fileURLToPath } from "url"
-import typescript from "@rollup/plugin-typescript"
 
 const ignoredWarnings = [
-  "unused-export-let",
-  "css-unused-selector",
-  "module-script-reactive-declaration",
-  "a11y-no-onchange",
-  "a11y-click-events-have-key-events",
+  "export_let_unused",
+  "css_unused_selector",
+  "reactive_declaration_module_script_dependency",
+  "a11y_click_events_have_key_events",
   "element_invalid_self_closing_tag",
 ]
 
@@ -87,7 +85,6 @@ export default defineConfig(({ mode }) => {
       sourcemap: !isProduction,
     },
     plugins: [
-      typescript({ outDir: "../server/builder/dist" }),
       svelte({
         // Ensure this package's Svelte config is used
         configFile: path.resolve(__dirname, "svelte.config.mjs"),

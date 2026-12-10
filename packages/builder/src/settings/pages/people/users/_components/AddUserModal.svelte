@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     keepOpen,
     Label,
@@ -25,28 +25,82 @@
   import { OnboardingType } from "@/constants"
   import { helpers } from "@budibase/shared-core"
   import { onDestroy } from "svelte"
+  import type { UserInfo } from "@/types"
+  import type { UserData as AddUsersData } from "../workspaceInviteUtils"
+  import type { StrippedUser, UserGroup } from "@budibase/types"
+  import { generateTemporaryPassword } from "@/helpers/password"
 
-  export let showOnboardingTypeModal
-  export let workspaceOnly = false
-  export let useWorkspaceInviteModal = workspaceOnly
-  export let assignToWorkspace = workspaceOnly
-  export let inviteTitle = "Invite users to workspace"
-  export let showGroupSelect = !useWorkspaceInviteModal
-  export let showInviteIcon = true
+  interface UserInput {
+    email: string | null
+    role: string | null
+    password: string
+    forceResetPassword: true
+    error: string | undefined
+  }
 
-  const password = generatePassword(12)
-  let userGroups = []
-  let emailsInput = []
-  let parsedEmails = []
-  let pendingEmailInput = ""
-  let emailError = null
-  let suggestedUsers = []
-  let isSearchingUsers = false
-  let userSearchTimeout
+  interface EndUserRoleOption {
+    label: string
+    value: string
+    color?: string
+  }
+
+  interface OnboardingOption {
+    label: string
+    subtitle?: string
+    value: string
+    disabled: boolean
+  }
+
+  type EmailPickerKeydownEvent = CustomEvent<KeyboardEvent>
+
+  type SuggestedUser = StrippedUser & {
+    firstName?: string
+    lastName?: string
+  }
+
+  interface Props {
+    showOnboardingTypeModal: (
+      addUsersData: AddUsersData,
+      onboardingType?: string
+    ) => void | typeof keepOpen | Promise<void | typeof keepOpen>
+    workspaceOnly?: boolean
+    useWorkspaceInviteModal?: boolean
+    assignToWorkspace?: boolean
+    inviteTitle?: string
+    showGroupSelect?: boolean
+    showInviteIcon?: boolean
+  }
+
+  let {
+    showOnboardingTypeModal,
+    workspaceOnly = false,
+    useWorkspaceInviteModal = workspaceOnly,
+    assignToWorkspace = workspaceOnly,
+    inviteTitle = "Invite users to workspace",
+    showGroupSelect = !useWorkspaceInviteModal,
+    showInviteIcon = true,
+  }: Props = $props()
+
+  const createUserInput = (inputPassword: string): UserInput => ({
+    email: "",
+    role: Constants.BudibaseRoles.AppUser,
+    password: inputPassword,
+    forceResetPassword: true,
+    error: undefined,
+  })
+
+  const password = generateTemporaryPassword({ policy: $admin.passwordPolicy })
+  let userGroups = $state<string[]>([])
+  let emailsInput = $state<string[]>([])
+  let pendingEmailInput = $state("")
+  let emailError = $state<string | undefined>()
+  let suggestedUsers = $state<SuggestedUser[]>([])
+  let isSearchingUsers = $state(false)
+  let userSearchTimeout: ReturnType<typeof setTimeout> | undefined
   let userSearchId = 0
-  let highlightedUserIndex = -1
+  let highlightedUserIndex = $state(-1)
   const maxItems = 15
-  let selectedRole = Constants.BudibaseRoles.Creator
+  let selectedRole = $state(Constants.BudibaseRoles.AppUser)
   const builtInEndUserRoles = [Constants.Roles.BASIC, Constants.Roles.ADMIN]
   const excludedRoleIds = [
     ...builtInEndUserRoles,
@@ -54,21 +108,24 @@
     Constants.Roles.CREATOR,
     Constants.Roles.GROUP,
   ]
-  let roleColorLookup = {}
-  $: roleColorLookup = ($roles || []).reduce((acc, role) => {
-    acc[role._id] = role.uiMetadata?.color
-    return acc
-  }, {})
-  $: customEndUserRoleOptions = ($roles || [])
-    .filter(role => !excludedRoleIds.includes(role._id))
-    .map(role => ({
-      label: role.uiMetadata?.displayName || role.name || "Custom role",
-      value: role._id,
-      color:
-        role.uiMetadata?.color ||
-        "var(--spectrum-global-color-static-magenta-400)",
-    }))
-  $: endUserRoleOptions = [
+  const roleColorLookup = $derived(
+    ($roles || []).reduce<Record<string, string | undefined>>((acc, role) => {
+      acc[role._id] = role.uiMetadata?.color
+      return acc
+    }, {})
+  )
+  const customEndUserRoleOptions = $derived(
+    ($roles || [])
+      .filter(role => !excludedRoleIds.includes(role._id))
+      .map<EndUserRoleOption>(role => ({
+        label: role.uiMetadata?.displayName || role.name || "Custom role",
+        value: role._id,
+        color:
+          role.uiMetadata?.color ||
+          "var(--spectrum-global-color-static-magenta-400)",
+      }))
+  )
+  const endUserRoleOptions = $derived<EndUserRoleOption[]>([
     {
       label: "Basic user",
       value: Constants.Roles.BASIC,
@@ -80,40 +137,33 @@
       color: roleColorLookup[Constants.Roles.ADMIN],
     },
     ...customEndUserRoleOptions,
-  ]
-  let endUserRole = Constants.Roles.BASIC
-  let onboardingType = OnboardingType.EMAIL
+  ])
+  let endUserRole = $state(Constants.Roles.BASIC)
+  let onboardingType = $state<string | null>(OnboardingType.EMAIL)
 
-  $: userData = [
-    {
-      email: "",
-      role: "appUser",
-      password,
-      forceResetPassword: true,
-    },
-  ]
-  $: hasError = userData.find(x => x.error != null)
-  $: {
-    if (!useWorkspaceInviteModal) {
-      parsedEmails = []
-    } else {
+  let userData = $state<UserInput[]>([createUserInput(password)])
+  const hasError = $derived(userData.some(x => x.error != null))
+  const parsedEmails = $derived.by(() => {
+    if (useWorkspaceInviteModal) {
       const pendingEmail = pendingEmailInput.trim()
-      parsedEmails =
-        emailsInput.length === 0 && emailValidator(pendingEmail) === true
-          ? [pendingEmail]
-          : emailsInput
+      return emailsInput.length === 0 && emailValidator(pendingEmail) === true
+        ? [pendingEmail]
+        : emailsInput
     }
-  }
-  $: userCount =
-    $licensing.userCount +
-    (useWorkspaceInviteModal ? parsedEmails.length : userData.length)
-  $: reached = licensing.usersLimitReached(userCount)
-  $: exceeded = licensing.usersLimitExceeded(userCount)
-  $: smtpConfigured =
+    return []
+  })
+  const userCount = $derived(
+    ($licensing.userCount || 0) +
+      (useWorkspaceInviteModal ? parsedEmails.length : userData.length)
+  )
+  const reached = $derived(licensing.usersLimitReached(userCount))
+  const exceeded = $derived(licensing.usersLimitExceeded(userCount))
+  const smtpConfigured = $derived(
     $admin.loaded && ($admin.cloud || !!$admin.checklist?.smtp?.checked)
-  $: emailInviteDisabled = $admin.loaded ? !smtpConfigured : false
-  $: passwordInviteDisabled = $organisation.isSSOEnforced
-  $: onboardingOptions = [
+  )
+  const emailInviteDisabled = $derived($admin.loaded ? !smtpConfigured : false)
+  const passwordInviteDisabled = $derived(!!$organisation.isSSOEnforced)
+  const onboardingOptions = $derived<OnboardingOption[]>([
     {
       label: "Send email invites",
       subtitle: emailInviteDisabled ? "Requires SMTP setup" : undefined,
@@ -125,36 +175,36 @@
       value: OnboardingType.PASSWORD,
       disabled: passwordInviteDisabled,
     },
-  ]
-  $: if (emailInviteDisabled && passwordInviteDisabled) {
-    onboardingType = null
-  } else if (emailInviteDisabled) {
-    onboardingType = OnboardingType.PASSWORD
-  } else if (passwordInviteDisabled) {
-    onboardingType = OnboardingType.EMAIL
-  } else if (!onboardingType) {
-    onboardingType = OnboardingType.EMAIL
-  }
+  ])
+  $effect(() => {
+    if (emailInviteDisabled && passwordInviteDisabled) {
+      onboardingType = null
+    } else if (emailInviteDisabled) {
+      onboardingType = OnboardingType.PASSWORD
+    } else if (passwordInviteDisabled) {
+      onboardingType = OnboardingType.EMAIL
+    } else if (!onboardingType) {
+      onboardingType = OnboardingType.EMAIL
+    }
+  })
 
-  $: internalGroups = $groups?.filter(g => !g?.scimInfo?.isSync)
+  const internalGroups = $derived<UserGroup[]>(
+    ($groups || []).filter(g => !g?.scimInfo?.isSync)
+  )
 
-  function removeInput(idx) {
-    userData = userData.filter((e, i) => i !== idx)
+  function removeInput(idx: number) {
+    userData = userData.filter((_input, i) => i !== idx)
   }
   function addNewInput() {
     userData = [
       ...userData,
-      {
-        email: "",
-        role: "appUser",
-        password: generatePassword(12),
-        forceResetPassword: true,
-        error: null,
-      },
+      createUserInput(
+        generateTemporaryPassword({ policy: $admin.passwordPolicy })
+      ),
     ]
   }
 
-  function validateInput(input, index) {
+  function validateInput(input: UserInput, index: number) {
     if (input.email) {
       input.email = input.email.trim()
     }
@@ -162,7 +212,7 @@
     if (email) {
       const res = emailValidator(email)
       if (res === true) {
-        userData[index].error = null
+        userData[index].error = undefined
       } else {
         userData[index].error = res
       }
@@ -172,9 +222,9 @@
     return userData[index].error == null
   }
 
-  function validateWorkspaceEmails(emails = emailsInput) {
+  function validateWorkspaceEmails(emails: string[] = emailsInput) {
     if (!emails.length) {
-      emailError = null
+      emailError = undefined
       return false
     }
 
@@ -193,7 +243,7 @@
       return false
     }
 
-    emailError = null
+    emailError = undefined
     return true
   }
 
@@ -201,7 +251,7 @@
     validateWorkspaceEmails()
   }
 
-  const searchExistingUsers = async search => {
+  const searchExistingUsers = async (search: string) => {
     const nextSearchId = ++userSearchId
     const trimmedSearch = search.trim()
     if (!trimmedSearch) {
@@ -218,7 +268,9 @@
       if (nextSearchId !== userSearchId) {
         return
       }
-      suggestedUsers = (response.data || []).filter(user => user.email)
+      suggestedUsers = (response.data || []).filter(
+        (user): user is SuggestedUser => !!user.email
+      )
       highlightedUserIndex = suggestedUsers.findIndex(
         user => !isSuggestedUserSelected(user)
       )
@@ -254,7 +306,7 @@
     )
   }
 
-  const selectSuggestedUser = user => {
+  const selectSuggestedUser = (user: SuggestedUser) => {
     if (!user?.email || isSuggestedUserSelected(user)) {
       return
     }
@@ -266,7 +318,7 @@
     validateWorkspaceEmails(nextEmails)
   }
 
-  const updateHighlightedUser = direction => {
+  const updateHighlightedUser = (direction: 1 | -1) => {
     if (!suggestedUsers.length) {
       return
     }
@@ -283,12 +335,12 @@
     highlightedUserIndex = -1
   }
 
-  const isSuggestedUserSelected = user => {
+  const isSuggestedUserSelected = (user: SuggestedUser) => {
     const userEmail = user?.email?.trim().toLowerCase()
     return emailsInput.some(email => email.trim().toLowerCase() === userEmail)
   }
 
-  const handleEmailPickerKeydown = event => {
+  const handleEmailPickerKeydown = (event: EmailPickerKeydownEvent) => {
     if (!suggestedUsers.length) {
       return
     }
@@ -312,7 +364,7 @@
     clearTimeout(userSearchTimeout)
   })
 
-  function buildWorkspaceUsers() {
+  function buildWorkspaceUsers(): UserInfo[] {
     return emailsInput.map(email => ({
       email,
       role: selectedRole,
@@ -320,17 +372,18 @@
         workspaceOnly && selectedRole === Constants.BudibaseRoles.AppUser
           ? endUserRole
           : undefined,
-      password: generatePassword(12),
+      password: generateTemporaryPassword({ policy: $admin.passwordPolicy }),
       forceResetPassword: true,
     }))
   }
 
-  function generatePassword(length) {
-    const array = new Uint8Array(length)
-    window.crypto.getRandomValues(array)
-    return Array.from(array, byte => byte.toString(36).padStart(2, "0"))
-      .join("")
-      .slice(0, length)
+  function buildUserInputs(): UserInfo[] {
+    return userData.map(input => ({
+      email: input.email || "",
+      role: input.role || Constants.BudibaseRoles.AppUser,
+      password: input.password,
+      forceResetPassword: input.forceResetPassword,
+    }))
   }
 
   const onConfirm = () => {
@@ -358,7 +411,7 @@
       return keepOpen
     }
     showOnboardingTypeModal({
-      users: userData,
+      users: buildUserInputs(),
       groups: userGroups,
       assignToWorkspace,
     })
@@ -421,8 +474,11 @@
                   disabled={userSelected}
                   aria-disabled={userSelected}
                   aria-selected={highlightedUserIndex === index}
-                  on:mouseenter={() => (highlightedUserIndex = index)}
-                  on:mousedown|preventDefault={() => selectSuggestedUser(user)}
+                  onmouseenter={() => (highlightedUserIndex = index)}
+                  onmousedown={event => {
+                    event.preventDefault()
+                    selectSuggestedUser(user)
+                  }}
                 >
                   <Avatar
                     size="S"
@@ -474,7 +530,7 @@
             label="Add to groups (optional)"
             options={internalGroups}
             getOptionLabel={option => option.name}
-            getOptionValue={option => option._id}
+            getOptionValue={option => option._id || ""}
           />
         {/if}
 
@@ -494,7 +550,8 @@
           <div class="user-notification">
             <Icon name="info" />
             <span>
-              {capitalise($licensing.license.plan.type)} plan is limited to {$licensing.userLimit}
+              {capitalise($licensing.license?.plan.type || "")} plan is limited to
+              {$licensing.userLimit}
               users. Upgrade your plan to add more users</span
             >
           </div>
@@ -535,7 +592,8 @@
         <div class="user-notification">
           <Icon name="info" />
           <span>
-            {capitalise($licensing.license.plan.type)} plan is limited to {$licensing.userLimit}
+            {capitalise($licensing.license?.plan.type || "")} plan is limited to
+            {$licensing.userLimit}
             users. Upgrade your plan to add more users</span
           >
         </div>
@@ -556,7 +614,7 @@
       label="Groups"
       options={internalGroups}
       getOptionLabel={option => option.name}
-      getOptionValue={option => option._id}
+      getOptionValue={option => option._id || ""}
     />
   {/if}
 </ModalContent>

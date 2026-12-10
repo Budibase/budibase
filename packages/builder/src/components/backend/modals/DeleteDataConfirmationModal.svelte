@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Link, notifications } from "@budibase/bbui"
   import {
-    appStore,
+    workspaceStore,
     datasources,
     queries,
     screenStore,
@@ -84,7 +84,7 @@
   ): { text: string; url: string }[] {
     return screens.map(({ url, _id }) => ({
       text: url,
-      url: `/builder/workspace/${$appStore.appId}/design/${_id}`,
+      url: `/builder/workspace/${$workspaceStore.appId}/design/${_id}`,
     }))
   }
 
@@ -115,7 +115,14 @@
   async function deleteView(view: ViewV2 | View) {
     try {
       if (helpers.views.isV2(view)) {
-        await viewsV2.delete(view as ViewV2)
+        const viewV2 = view as ViewV2
+        const isSelected = params.viewId === viewV2.id
+        await viewsV2.delete(viewV2)
+        if (isSelected) {
+          goto(
+            `/builder/workspace/${$workspaceStore.appId}/data/table/${viewV2.tableId}`
+          )
+        }
       } else {
         await views.delete(view as View)
       }
@@ -152,7 +159,7 @@
       // Go back to the datasource if we are deleting the active query
       if ($queries.selectedQueryId === query._id) {
         markSkipUnsavedPrompt(query._id)
-        const appId = $appStore.appId
+        const appId = $workspaceStore.appId
         const datasource = $datasources.list.find(
           ds => ds._id === query.datasourceId
         )

@@ -4,6 +4,7 @@ import * as accounts from "../../accounts"
 import * as cache from "../../cache"
 import { getGlobalDB } from "../../context"
 import { withEnv } from "../../environment"
+import { hash } from "../../utils"
 import { UserDB } from "../db"
 import { searchExistingEmails } from "../lookup"
 
@@ -41,6 +42,21 @@ describe("UserDB", () => {
   beforeEach(() => {
     jest.clearAllMocks()
     groups.getDefaultGroup.mockResolvedValue(undefined)
+  })
+
+  describe("getUser", () => {
+    it("rejects a global document that is not a user", async () => {
+      await config.doInTenant(async () => {
+        await getGlobalDB().put({
+          _id: "config_smtp",
+          password: "private-test-password",
+        })
+
+        await expect(db.getUser("config_smtp")).rejects.toMatchObject({
+          status: 404,
+        })
+      })
+    })
   })
 
   describe("bulkUpdate", () => {
@@ -215,6 +231,116 @@ describe("UserDB", () => {
             })
           )
         )
+      })
+
+      it.each([true, false])(
+        "uses the signed creator delta when adding membership is %s",
+        async adding => {
+          await config.doInTenant(async () => {
+            const groupId = `gr_${generator.guid()}`
+            await getGlobalDB().put<UserGroup>({
+              ...structures.userGroups.userGroup(),
+              _id: groupId,
+              roles: { app_example: "CREATOR" },
+            })
+            if (!adding) {
+              user = await db.save({ ...user, userGroups: [groupId] })
+            }
+            jest.clearAllMocks()
+
+            const saved = await db.save({
+              ...user,
+              userGroups: adding ? [groupId] : [],
+            })
+
+            expect(saved.userGroups).toEqual(adding ? [groupId] : [])
+            expect(quotas.addUsers).toHaveBeenCalledWith(
+              0,
+              adding ? 1 : -1,
+              expect.any(Function)
+            )
+            expect(quotas.removeUsers).not.toHaveBeenCalled()
+          })
+        }
+      )
+
+      it("preserves creator memberships and quotas during partial updates", async () => {
+        await config.doInTenant(async () => {
+          const groupId = `gr_${generator.guid()}`
+          await getGlobalDB().put<UserGroup>({
+            ...structures.userGroups.userGroup(),
+            _id: groupId,
+            roles: { app_example: "CREATOR" },
+          })
+          user = await db.save({ ...user, userGroups: [groupId] })
+          jest.clearAllMocks()
+
+          const saved = await db.save({
+            _id: user._id,
+            _rev: user._rev,
+            email: user.email,
+            tenantId: user.tenantId,
+            roles: user.roles,
+            firstName: "Updated",
+          })
+
+          expect(saved).toMatchObject({
+            firstName: "Updated",
+            userGroups: [groupId],
+          })
+          expect(quotas.addUsers).toHaveBeenCalledWith(
+            0,
+            0,
+            expect.any(Function)
+          )
+          expect(quotas.removeUsers).not.toHaveBeenCalled()
+        })
+      })
+
+      it("preserves creator status and quota usage during partial updates", async () => {
+        await config.doInTenant(async () => {
+          user = await db.save({ ...user, builder: { creator: true } })
+          jest.clearAllMocks()
+
+          const saved = await db.save({
+            _id: user._id,
+            _rev: user._rev,
+            email: user.email,
+            tenantId: user.tenantId,
+            roles: user.roles,
+            firstName: "Updated",
+          })
+
+          expect(saved).toMatchObject({
+            firstName: "Updated",
+            builder: { creator: true },
+          })
+          expect(quotas.addUsers).toHaveBeenCalledWith(
+            0,
+            0,
+            expect.any(Function)
+          )
+          expect(quotas.removeUsers).not.toHaveBeenCalled()
+        })
+      })
+
+      it("preserves creator quota usage when self-permission changes are ignored", async () => {
+        await config.doInTenant(async () => {
+          user = await db.save({ ...user, builder: { creator: true } })
+          jest.clearAllMocks()
+
+          const saved = await db.save(
+            { ...user, builder: { creator: false } },
+            { currentUserId: user._id }
+          )
+
+          expect(saved.builder?.creator).toBe(true)
+          expect(quotas.addUsers).toHaveBeenCalledWith(
+            0,
+            0,
+            expect.any(Function)
+          )
+        })
       })
 
       it("can update user properties", async () => {
@@ -611,6 +737,51 @@ describe("UserDB", () => {
       ).rejects.toThrow("Password change is disabled for this user")
 
       expect(preventSpy).toHaveBeenCalled()
+    })
+
+    it("requires a new password when completing a forced reset", async () => {
+      const dbUser = structures.users.user({
+        _id: "user_existing",
+        password: "existing-hash",
+        forceResetPassword: true,
+        tenantId,
+      })
+
+      await expect(
+        UserDB.buildUser(
+          { ...dbUser, forceResetPassword: false },
+          undefined,
+          tenantId,
+          dbUser
+        )
+      ).rejects.toThrow(
+        "A new password must be supplied when completing a forced reset."
+      )
+    })
+
+    it("rejects the current plaintext password when completing a forced reset", async () => {
+      const temporaryPassword = "TemporaryPassword123!"
+      const dbUser = structures.users.user({
+        _id: "user_existing",
+        password: await hash(temporaryPassword),
+        forceResetPassword: true,
+        tenantId,
+      })
+
+      await expect(
+        UserDB.buildUser(
+          {
+            ...dbUser,
+            password: temporaryPassword,
+            forceResetPassword: false,
+          },
+          undefined,
+          tenantId,
+          dbUser
+        )
+      ).rejects.toThrow(
+        "A new password must be supplied when completing a forced reset."
+      )
     })
   })
 

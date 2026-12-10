@@ -1,19 +1,38 @@
 <script lang="ts">
   import { isActive, goto, params } from "@roxi/routify"
   import { BUDIBASE_INTERNAL_DB_ID } from "@/constants/backend"
-  import { contextMenuStore, userSelectedResourceMap } from "@/stores/builder"
+  import {
+    workspaceStore,
+    contextMenuStore,
+    userSelectedResourceMap,
+  } from "@/stores/builder"
   import { bb } from "@/stores/bb"
   import { getRestTemplateIdentifier } from "@/stores/builder/datasources"
   import { restTemplates } from "@/stores/builder/restTemplates"
   import { canCreateDatasourceQuery } from "@/components/backend/DatasourceNavigator/datasourceUtils"
+  import { isAssignableDatasource } from "@/helpers/data/datasources"
   import NavItem from "@/components/common/NavItem.svelte"
   import type { MenuItem } from "@/types"
-  import type { Datasource, UIInternalDatasource } from "@budibase/types"
+  import {
+    FeatureFlag,
+    type UpdateProjectAssignmentRequest,
+    type Datasource,
+    type UIInternalDatasource,
+  } from "@budibase/types"
 
   import IntegrationIcon from "@/components/backend/DatasourceNavigator/IntegrationIcon.svelte"
-  import { Icon } from "@budibase/bbui"
+  import {
+    Icon,
+    Modal,
+    keepOpen,
+    notifications,
+    type ModalAPI,
+  } from "@budibase/bbui"
   import UpdateDatasourceModal from "@/components/backend/DatasourceNavigator/modals/UpdateDatasourceModal.svelte"
   import DeleteDataConfirmModal from "@/components/backend/modals/DeleteDataConfirmationModal.svelte"
+  import AssignProjectModal from "@/components/projects/AssignProjectModal.svelte"
+  import { saveProjectAssignment } from "@/components/projects/assignments"
+  import { featureFlags, projectsStore } from "@/stores/portal"
 
   $goto
   $params
@@ -41,6 +60,52 @@
 
   let editModal!: ModalRef
   let deleteConfirmationModal!: ModalRef
+  let assignProjectModal!: ModalAPI
+  let assignProjectModalKey = 0
+
+  $: projectsEnabled = $featureFlags[FeatureFlag.PROJECTS]
+  $: assignableDatasource = isAssignableDatasource(datasource)
+    ? datasource
+    : undefined
+  $: canAssignProject =
+    projectsEnabled && $projectsStore.length > 0 && !!assignableDatasource
+  $: projectAssignmentResource = {
+    id: assignableDatasource?._id || "",
+    revision: assignableDatasource?._rev || "",
+    name: assignableDatasource?.name || "Datasource",
+    typeLabel: "datasource",
+    projectIds: assignableDatasource?.projectIds,
+  }
+
+  const refreshDataStores = async () => {
+    try {
+      await workspaceStore.refresh()
+    } catch (error) {
+      console.error(error)
+      notifications.warning(
+        "Projects updated, but some resources could not be refreshed. Reload the workspace to see all changes."
+      )
+    }
+  }
+
+  const openAssignProjectModal = () => {
+    assignProjectModalKey += 1
+    assignProjectModal?.show()
+  }
+
+  const assignProject = async (selection: UpdateProjectAssignmentRequest) => {
+    if (!assignableDatasource) {
+      return keepOpen
+    }
+
+    await saveProjectAssignment({
+      resourceId: assignableDatasource._id!,
+      selection,
+    })
+    assignProjectModal?.hide()
+
+    await refreshDataStores()
+  }
 
   const addQueryItem: MenuItem = {
     icon: "plus",
@@ -50,8 +115,8 @@
     disabled: false,
     callback: () => {
       const section = datasource.source === "REST" ? "apis" : "data"
-      $goto(`/builder/workspace/:application/${section}/query/new/:id`, {
-        application: $params.application,
+      $goto(`/builder/workspace/:workspaceId/${section}/query/new/:id`, {
+        workspaceId: $params.workspaceId,
         id: datasourceId,
       })
     },
@@ -61,6 +126,14 @@
     return [
       ...(canCreateDatasourceQuery(datasource) ? [addQueryItem] : []),
       {
+        icon: "stack",
+        name: "Assign project",
+        keyBind: null,
+        visible: canAssignProject,
+        disabled: false,
+        callback: openAssignProjectModal,
+      },
+      {
         icon: "pencil",
         name: datasource.source === "REST" ? "Edit connection" : "Edit",
         keyBind: null,
@@ -68,7 +141,7 @@
         disabled: false,
         callback:
           datasource.source === "REST"
-            ? () => bb.settings(`/connections/apis/${datasourceId}`)
+            ? () => bb.settings(`/connections/api-connections/${datasourceId}`)
             : editModal.show,
       },
       {
@@ -129,6 +202,15 @@
   source={datasource}
   bind:this={deleteConfirmationModal}
 />
+<Modal bind:this={assignProjectModal}>
+  {#key assignProjectModalKey}
+    <AssignProjectModal
+      resource={projectAssignmentResource}
+      onPreview={projectsStore.previewAssignment}
+      onConfirm={assignProject}
+    />
+  {/key}
+</Modal>
 
 <style>
   .datasource-icon {

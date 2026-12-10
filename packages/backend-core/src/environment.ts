@@ -93,21 +93,14 @@ function getPackageJsonFields(): {
     return parsedContent
   }
 
-  let localVersion: string | undefined
-  if (isDev() && !isTest()) {
-    try {
-      const lerna = getParentFile("lerna.json")
-      localVersion = `${lerna.version}+local`
-    } catch {
-      //
-    }
-  }
-
   try {
     const parsedContent = getParentFile("package.json")
     return {
       VERSION:
-        localVersion || process.env.BUDIBASE_VERSION || parsedContent.version,
+        process.env.BUDIBASE_VERSION ||
+        (isDev() && !isTest()
+          ? `${parsedContent.version}+local`
+          : parsedContent.version),
       SERVICE_NAME: parsedContent.name,
     }
   } catch {
@@ -244,9 +237,12 @@ const environment = {
   SMTP_FROM_ADDRESS: process.env.SMTP_FROM_ADDRESS,
   DISABLE_JWT_WARNING: process.env.DISABLE_JWT_WARNING,
   BLACKLIST_IPS: process.env.BLACKLIST_IPS,
+  BLACKLIST_IPS_TENANT_ALLOWLIST: process.env.BLACKLIST_IPS_TENANT_ALLOWLIST,
   SERVICE_TYPE: "unknown",
   PASSWORD_MIN_LENGTH: process.env.PASSWORD_MIN_LENGTH,
   PASSWORD_MAX_LENGTH: process.env.PASSWORD_MAX_LENGTH,
+  PASSWORD_REGEX: process.env.PASSWORD_REGEX,
+  PASSWORD_REGEX_ERROR_MESSAGE: process.env.PASSWORD_REGEX_ERROR_MESSAGE,
   /**
    * Enable to allow an admin user to login using a password.
    * This can be useful to prevent lockout when configuring SSO.
@@ -255,6 +251,9 @@ const environment = {
   ENABLE_SSO_MAINTENANCE_MODE: selfHosted
     ? process.env.ENABLE_SSO_MAINTENANCE_MODE
     : false,
+  // Boot time OIDC config for SSO - enables non-verified email linking,
+  OIDC_ALLOW_UNVERIFIED_EMAIL_LINKING:
+    process.env.OIDC_ALLOW_UNVERIFIED_EMAIL_LINKING,
   ...getPackageJsonFields(),
   DISABLE_PINO_LOGGER: process.env.DISABLE_PINO_LOGGER,
   OFFLINE_MODE: process.env.OFFLINE_MODE,
@@ -280,6 +279,7 @@ const environment = {
   CUSTOM_CSP_FRAME_SRC: process.env.CUSTOM_CSP_FRAME_SRC,
   OPENROUTER_BASE_URL:
     process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
+  COUCH_DB_SQS_PORT: process.env.COUCH_DB_SQS_PORT || "4984",
 }
 
 export function setEnv(newEnvVars: Partial<typeof environment>): () => void {

@@ -1,8 +1,9 @@
-import { configs, context, events } from "@budibase/backend-core"
+import { configs, context, events, roles } from "@budibase/backend-core"
 import { mocks } from "@budibase/backend-core/tests"
 import {
   Automation,
   AutomationResults,
+  AutomationIOType,
   AutomationTriggerStepId,
   ConfigType,
   EmailTrigger,
@@ -10,6 +11,7 @@ import {
   EmailTriggerInputs,
   FieldType,
   FilterCondition,
+  PermissionLevel,
   RowActionTriggerInputs,
   RowCreatedTriggerInputs,
   RowDeletedTriggerInputs,
@@ -17,6 +19,7 @@ import {
   Table,
   WebhookTriggerInputs,
   isDidNotTriggerResponse,
+  isBranchStep,
   isEmailTrigger,
 } from "@budibase/types"
 import {
@@ -24,7 +27,10 @@ import {
   TRIGGER_DEFINITIONS,
 } from "../../../automations"
 import * as emailAutomation from "../../../automations/email"
-import { withEnv } from "../../../environment"
+import {
+  captureAutomationResults,
+  captureRunMetadata,
+} from "../../../automations/tests/utilities"
 import { createAutomationBuilder } from "../../../automations/tests/utilities/AutomationTestBuilder"
 import sdk from "../../../sdk"
 import { basicTable } from "../../../tests/utilities/structures"
@@ -212,7 +218,7 @@ describe("/automations", () => {
       })
     })
 
-    it("Should check validation on a branch step with empty conditions", async () => {
+    it("allows a branch step with empty conditions", async () => {
       const automation = createAutomationBuilder(config)
         .onAppAction()
         .branch({
@@ -224,13 +230,31 @@ describe("/automations", () => {
         })
         .build()
 
-      await config.api.automation.post(automation, {
-        status: 400,
-        body: {
-          message:
-            'Invalid body - "definition.steps[0].inputs.branches[0].condition" must have at least 1 key',
-        },
-      })
+      const { message } = await config.api.automation.post(automation)
+
+      expect(message).toEqual("Automation created successfully")
+    })
+
+    it("allows a branch step with empty condition UI", async () => {
+      const automation = createAutomationBuilder(config)
+        .onAppAction()
+        .branch({
+          activeBranch: {
+            steps: stepBuilder =>
+              stepBuilder.serverLog({ text: "Active user" }),
+            condition: {},
+          },
+        })
+        .build()
+      const [step] = automation.definition.steps
+      if (!isBranchStep(step)) {
+        throw new Error("Expected branch step")
+      }
+      step.inputs.branches[0].conditionUI = null
+
+      const { message } = await config.api.automation.post(automation)
+
+      expect(message).toEqual("Automation created successfully")
     })
 
     it("Should check validation on an branch that has a condition that is not valid", async () => {
@@ -240,22 +264,48 @@ describe("/automations", () => {
           activeBranch: {
             steps: stepBuilder =>
               stepBuilder.serverLog({ text: "Active user" }),
-            condition: {
-              //@ts-ignore
-              INCORRECT: { "trigger.fields.status": "active" },
-            },
+            condition: {},
           },
         })
         .serverLog({ text: "Inactive user" })
         .build()
-
-      await config.api.automation.post(automation, {
-        status: 400,
-        body: {
-          message:
-            'Invalid body - "definition.steps[0].inputs.branches[0].condition.INCORRECT" is not allowed',
+      const [step] = automation.definition.steps
+      if (!isBranchStep(step)) {
+        throw new Error("Expected branch step")
+      }
+      const invalidAutomation = {
+        ...automation,
+        definition: {
+          ...automation.definition,
+          steps: [
+            {
+              ...step,
+              inputs: {
+                ...step.inputs,
+                branches: [
+                  {
+                    ...step.inputs.branches[0],
+                    condition: {
+                      INCORRECT: { "trigger.fields.status": "active" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
         },
-      })
+      }
+
+      const response = await config
+        .request!.post("/api/automations")
+        .send(invalidAutomation)
+        .set(config.defaultHeaders())
+        .expect(400)
+        .expect("Content-Type", /json/)
+
+      expect(response.body.message).toEqual(
+        'Invalid body - "definition.steps[0].inputs.branches[0].condition.INCORRECT" is not allowed'
+      )
     })
 
     it("should apply authorization to endpoint", async () => {
@@ -327,7 +377,261 @@ describe("/automations", () => {
     })
   })
 
+  describe("test authorization", () => {
+    describe.each([
+      { caller: "BASIC", publicExecute: false, anonymous: false, status: 403 },
+      {
+        caller: "BASIC with public execution",
+        publicExecute: true,
+        anonymous: false,
+        status: 403,
+      },
+      {
+        caller: "anonymous with public execution",
+        publicExecute: true,
+        anonymous: true,
+        status: 401,
+      },
+    ])("$caller", ({ publicExecute, anonymous, status }) => {
+      it.each([
+        { method: "post", path: "test", userAgent: undefined },
+        { method: "post", path: "test", userAgent: "x" },
+        { method: "post", path: "test?async=true", userAgent: "" },
+        { method: "get", path: "test/status", userAgent: undefined },
+        { method: "get", path: "test/status", userAgent: "x" },
+        { method: "get", path: "test/status", userAgent: "" },
+      ] as const)(
+        "denies $method $path with User-Agent $userAgent",
+        async ({ method, path, userAgent }) => {
+          const table = await config.createTable()
+          const runner = await createAutomationBuilder(config)
+            .onAppAction()
+            .createRow({ row: { tableId: table._id!, name: "unauthorized" } })
+            .save({ disabled: true })
+
+          if (publicExecute) {
+            await config.api.permission.add({
+              roleId: roles.BUILTIN_ROLE_IDS.PUBLIC,
+              resourceId: runner.automation._id!,
+              level: PermissionLevel.EXECUTE,
+            })
+          }
+
+          const headers = anonymous
+            ? config.publicHeaders({ prodApp: false })
+            : await config.login({
+                roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+                userId: "automation-test-user@example.com",
+                builder: false,
+                prodApp: false,
+              })
+          const url = `/api/automations/${runner.automation._id}/${path}`
+          const request = config.request![method](url).set(headers)
+          if (userAgent === undefined) {
+            request.unset("User-Agent")
+          } else {
+            request.set("User-Agent", userAgent)
+          }
+          if (method === "post") {
+            request.send({ fields: {} })
+          }
+
+          await request.expect(status)
+          expect(await config.api.row.fetch(table._id!)).toEqual([])
+        }
+      )
+    })
+
+    it.each([false, true])(
+      "allows builders to test disabled automations and read progress with async=%s",
+      async isAsync => {
+        const table = await config.createTable()
+        const runner = await createAutomationBuilder(config)
+          .onAppAction()
+          .createRow({ row: { tableId: table._id!, name: "builder test" } })
+          .save({ disabled: true })
+        const completed = new Promise<void>(resolve => {
+          jest
+            .mocked(events.automation.tested)
+            .mockImplementationOnce(async () => {
+              resolve()
+            })
+        })
+
+        await config
+          .request!.post(`/api/automations/${runner.automation._id}/test`)
+          .set(config.defaultHeaders())
+          .send({ fields: {}, async: isAsync })
+          .expect(isAsync ? 202 : 200)
+        await completed
+        const response = await config
+          .request!.get(`/api/automations/${runner.automation._id}/test/status`)
+          .set(config.defaultHeaders({ "User-Agent": "x" }))
+          .expect(200)
+
+        expect(response.body).toMatchObject({ completed: true })
+        expect(await config.api.row.fetch(table._id!)).toEqual([
+          expect.objectContaining({ name: "builder test" }),
+        ])
+      }
+    )
+  })
+
   describe("test", () => {
+    it("rejects preview role selection by non-builders", async () => {
+      const runner = await createAutomationBuilder(config)
+        .onAppAction()
+        .serverLog({ text: "ran" })
+        .save()
+      await config.api.permission.add({
+        roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+        resourceId: runner.automation._id!,
+        level: PermissionLevel.EXECUTE,
+      })
+      const headers = await config.login({
+        roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+        userId: "automation-test-user@example.com",
+        builder: false,
+        prodApp: false,
+      })
+
+      await config.withHeaders(headers, async () => {
+        await config.api.automation.test(
+          runner.automation._id!,
+          {
+            fields: {},
+            previewRoleId: roles.BUILTIN_ROLE_IDS.ADMIN,
+          },
+          {
+            status: 403,
+            body: {
+              message: "Not Authorized",
+            },
+          }
+        )
+      })
+    })
+
+    it("rejects non-string preview roles", async () => {
+      const runner = await createAutomationBuilder(config)
+        .onAppAction()
+        .serverLog({ text: "ran" })
+        .save()
+
+      const response = await config
+        .request!.post(`/api/automations/${runner.automation._id}/test`)
+        .send({ fields: {}, previewRoleId: 123 })
+        .set(config.defaultHeaders())
+        .expect(400)
+
+      expect(response.body).toMatchObject({
+        message: "Preview role must be a string",
+      })
+    })
+
+    it("runs with the selected preview role", async () => {
+      const result = await createAutomationBuilder(config)
+        .onAppAction()
+        .serverLog({ text: "{{ [user].[roleId] }}" })
+        .test({
+          fields: {},
+          previewRoleId: roles.BUILTIN_ROLE_IDS.BASIC,
+        })
+
+      expect(result.steps[0].outputs.message).toEndWith(
+        roles.BUILTIN_ROLE_IDS.BASIC
+      )
+    })
+
+    it("rejects on-demand tests when the preview role cannot execute the automation", async () => {
+      const runner = await createAutomationBuilder(config)
+        .onAppAction()
+        .serverLog({ text: "ran" })
+        .save()
+
+      await config.api.automation.test(
+        runner.automation._id!,
+        {
+          fields: {},
+          previewRoleId: roles.BUILTIN_ROLE_IDS.PUBLIC,
+        },
+        {
+          status: 400,
+          body: {
+            message:
+              "The selected role does not have permission to run this automation",
+          },
+        }
+      )
+    })
+
+    it("rejects basic previews when the automation is restricted to admin", async () => {
+      const runner = await createAutomationBuilder(config)
+        .onAppAction()
+        .serverLog({ text: "ran" })
+        .save()
+
+      await config.api.permission.add({
+        roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
+        resourceId: runner.automation._id!,
+        level: PermissionLevel.EXECUTE,
+      })
+
+      await config.api.automation.test(
+        runner.automation._id!,
+        {
+          fields: {},
+          previewRoleId: roles.BUILTIN_ROLE_IDS.BASIC,
+        },
+        {
+          status: 400,
+          body: {
+            message:
+              "The selected role does not have permission to run this automation",
+          },
+        }
+      )
+    })
+
+    it("allows on-demand tests as public when execute permission is public", async () => {
+      const runner = await createAutomationBuilder(config)
+        .onAppAction()
+        .serverLog({ text: "{{ [user].[roleId] }}" })
+        .save()
+
+      await config.api.permission.add({
+        roleId: roles.BUILTIN_ROLE_IDS.PUBLIC,
+        resourceId: runner.automation._id!,
+        level: PermissionLevel.EXECUTE,
+      })
+
+      const result = await runner.test({
+        fields: {},
+        previewRoleId: roles.BUILTIN_ROLE_IDS.PUBLIC,
+      })
+
+      expect(result.steps[0].outputs.message).toEndWith(
+        roles.BUILTIN_ROLE_IDS.PUBLIC
+      )
+    })
+
+    it("does not apply execute permission to non on-demand test runs", async () => {
+      const table = await config.createTable()
+      const result = await createAutomationBuilder(config)
+        .onRowSaved({ tableId: table._id! })
+        .serverLog({ text: "{{ [user].[roleId] }}" })
+        .test({
+          row: { tableId: table._id },
+          id: "ro_test",
+          revision: "1-test",
+          previewRoleId: roles.BUILTIN_ROLE_IDS.PUBLIC,
+        })
+
+      expect(result.steps[0].outputs.message).toEndWith(
+        roles.BUILTIN_ROLE_IDS.PUBLIC
+      )
+    })
+
     it("tests the automation successfully", async () => {
       let table = await config.createTable()
       let automation = newAutomation()
@@ -386,7 +690,42 @@ describe("/automations", () => {
   })
 
   describe("trigger", () => {
-    it("does not trigger an automation when not synchronous and in dev", async () => {
+    it.each([false, true])(
+      "allows permitted published app triggers with anonymous=%s",
+      async anonymous => {
+        mocks.licenses.useSyncAutomations()
+        const runner = await createAutomationBuilder(config)
+          .onAppAction()
+          .collect({ collection: "allowed" })
+          .save()
+        if (anonymous) {
+          await config.api.permission.add({
+            roleId: roles.BUILTIN_ROLE_IDS.PUBLIC,
+            resourceId: runner.automation._id!,
+            level: PermissionLevel.EXECUTE,
+          })
+        }
+        await config.api.workspace.publish()
+        const headers = anonymous
+          ? config.publicHeaders()
+          : await config.login({
+              roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+              userId: "automation-trigger-user@example.com",
+              builder: false,
+              prodApp: true,
+            })
+
+        const response = await config
+          .request!.post(`/api/automations/${runner.automation._id}/trigger`)
+          .set(headers)
+          .send({ fields: {} })
+          .expect(200)
+
+        expect(response.body).toEqual({ success: true, value: "allowed" })
+      }
+    )
+
+    it("triggers an asynchronous automation in dev", async () => {
       const { automation } = await config.api.automation.post(newAutomation())
       await config.api.automation.trigger(
         automation._id!,
@@ -395,13 +734,72 @@ describe("/automations", () => {
           timeout: 1000,
         },
         {
-          status: 400,
+          status: 200,
           body: {
-            message: "Only apps in production support this endpoint",
+            message: `Automation ${automation._id} has been triggered.`,
           },
         }
       )
     })
+
+    it.each([
+      { branch: "collect", expected: { success: true, value: "branch value" } },
+      { branch: "log", expected: { success: true } },
+      { branch: "stop", expected: { success: true } },
+      { branch: "error", expected: { success: false } },
+    ])(
+      "returns a response for the $branch branch",
+      async ({ branch, expected }) => {
+        mocks.licenses.useSyncAutomations()
+        const { automation } = await createAutomationBuilder(config)
+          .onAppAction({ fields: { branch: AutomationIOType.STRING } })
+          .branch({
+            collected: {
+              condition: {
+                equal: { "{{ trigger.fields.branch }}": "collect" },
+              },
+              steps: builder => builder.collect({ collection: "branch value" }),
+            },
+            uncollected: {
+              condition: { equal: { "{{ trigger.fields.branch }}": "log" } },
+              steps: builder => builder.serverLog({ text: "Branch completed" }),
+            },
+            stopped: {
+              condition: { equal: { "{{ trigger.fields.branch }}": "stop" } },
+              steps: builder =>
+                builder.filter({
+                  field: 1,
+                  condition: FilterCondition.EQUAL,
+                  value: 2,
+                }),
+            },
+            failed: {
+              condition: { equal: { "{{ trigger.fields.branch }}": "error" } },
+              steps: builder =>
+                builder.executeScript({
+                  code: "throw new Error('Branch failed')",
+                }),
+            },
+          })
+          .save()
+
+        await config.api.automation.trigger(
+          automation._id!,
+          { fields: { branch }, timeout: 10 },
+          {
+            status: 200,
+            body: expected,
+          }
+        )
+
+        const response = await config.doInContext(
+          config.getDevWorkspaceId(),
+          () =>
+            sdk.automations.execution.trigger(automation._id!, { branch }, 10)
+        )
+        expect(response).toEqual(expected)
+      }
+    )
 
     it("triggers a synchronous automation", async () => {
       mocks.licenses.useSyncAutomations()
@@ -420,6 +818,42 @@ describe("/automations", () => {
             value: [1, 2, 3],
           },
         }
+      )
+    })
+
+    it("attributes a synchronous trigger to the authenticated user", async () => {
+      mocks.licenses.useSyncAutomations()
+      const { automation } =
+        await config.api.automation.post(collectAutomation())
+
+      const metadata = await captureRunMetadata(() =>
+        config.api.automation.trigger(automation._id!, {
+          fields: {},
+          timeout: 1000,
+        })
+      )
+
+      const { _id, firstName, lastName } = config.getUser()
+      expect(metadata.map(run => run?.triggeredBy)).toEqual([
+        { type: "user", id: _id, label: `${firstName} ${lastName}` },
+      ])
+    })
+
+    it("ignores a client-supplied origin on an asynchronous trigger", async () => {
+      const { automation } = await config.api.automation.post(newAutomation())
+      const request = {
+        fields: {},
+        timeout: 1000,
+        triggeredBy: { type: "schedule" },
+      }
+
+      const results = await captureAutomationResults(automation, () =>
+        config.api.automation.trigger(automation._id!, request)
+      )
+
+      expect(results).toHaveLength(1)
+      expect(results[0].data.event.triggeredBy).toEqual(
+        expect.objectContaining({ type: "user", id: config.getUser()._id })
       )
     })
 
@@ -463,49 +897,6 @@ describe("/automations", () => {
           }
         )
       )
-    })
-
-    it("triggers an asynchronous automation in dev when ALLOW_DEV_AUTOMATIONS is enabled", async () => {
-      const { automation } = await config.api.automation.post(newAutomation())
-
-      await withEnv({ ALLOW_DEV_AUTOMATIONS: "1" }, async () => {
-        await config.api.automation.trigger(
-          automation._id!,
-          {
-            fields: {},
-            timeout: 1000,
-          },
-          {
-            status: 200,
-            body: {
-              message: `Automation ${automation._id} has been triggered.`,
-            },
-          }
-        )
-      })
-    })
-
-    it("triggers an asynchronous automation in production when ALLOW_DEV_AUTOMATIONS is enabled", async () => {
-      const { automation } = await config.api.automation.post(newAutomation())
-      await config.publish()
-
-      await withEnv({ ALLOW_DEV_AUTOMATIONS: "1" }, async () => {
-        await config.withProdApp(() =>
-          config.api.automation.trigger(
-            automation._id!,
-            {
-              fields: {},
-              timeout: 1000,
-            },
-            {
-              status: 200,
-              body: {
-                message: `Automation ${automation._id} has been triggered.`,
-              },
-            }
-          )
-        )
-      })
     })
   })
 

@@ -1,7 +1,18 @@
 import { generateText } from "ai"
-import type { Agent, AgentRequest, LLMResponse } from "@budibase/types"
+import { AGENT_REQUEST_TYPE } from "@budibase/types"
+import type {
+  Agent,
+  AgentRequest,
+  AgentRequestAction,
+  LLMResponse,
+} from "@budibase/types"
 import sdk from "../../.."
-import { analyzeAgentRequestLink, generateAgentRequestTitle } from "./helpers"
+import {
+  analyzeAgentRequestLink,
+  generateAgentRequestTitle,
+  generateInteractionSummary,
+  generateRequestOutcome,
+} from "./helpers"
 
 jest.mock("ai", () => ({
   generateText: jest.fn(),
@@ -19,14 +30,17 @@ jest.mock("../../..", () => ({
 }))
 
 const buildThread = (overrides: Partial<AgentRequest> = {}): AgentRequest => ({
-  _id: "agentrequest_thread_1",
+  _id: "req_thread_1",
+  type: AGENT_REQUEST_TYPE,
+  workspaceId: "app_1",
   agentId: "agent_1",
+  operationId: "op_support",
   userId: "user_1",
   entries: [
     {
       sessionId: "session_1",
       source: "Chat",
-      operationNames: ["Support"],
+
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
       status: "completed",
@@ -35,6 +49,10 @@ const buildThread = (overrides: Partial<AgentRequest> = {}): AgentRequest => ({
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
   status: "completed",
+  statusRank: 2,
+  approvers: [],
+  pendingApprovers: [],
+  respondedApprovers: [],
   ...overrides,
 })
 
@@ -85,7 +103,7 @@ describe("analyzeAgentRequestLink", () => {
       buildGenerateTextResult(
         JSON.stringify({
           decision: "existing_thread",
-          requestId: "agentrequest_thread_1",
+          requestId: "req_thread_1",
           entryAction: "append_latest_entry",
         })
       )
@@ -110,7 +128,7 @@ describe("analyzeAgentRequestLink", () => {
       })
     ).resolves.toEqual({
       decision: "existing_thread",
-      requestId: "agentrequest_thread_1",
+      requestId: "req_thread_1",
       entryAction: "append_latest_entry",
     })
     expect(createLLMMock).toHaveBeenCalledWith(
@@ -124,43 +142,39 @@ describe("analyzeAgentRequestLink", () => {
         headers: {
           "x-litellm-tags": "bb-agent-request-analyser",
         },
-        messages: expect.arrayContaining([
-          expect.objectContaining({
-            role: "user",
-            content: JSON.stringify({
-              currentSessionId: "session_2",
-              latestPrompt: "summarise it in 50 words",
-              recentChatContext: [
+        prompt: JSON.stringify({
+          currentSessionId: "session_2",
+          latestPrompt: "summarise it in 50 words",
+          recentChatContext: [
+            {
+              role: "user",
+              content: "Show me the holidays company policy",
+            },
+            {
+              role: "assistant",
+              content: "Here is the policy summary.",
+            },
+          ],
+          candidateRequests: [
+            {
+              requestId: "req_thread_1",
+              operationId: "op_support",
+              title: undefined,
+              status: "completed",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+              recentEntries: [
                 {
-                  role: "user",
-                  content: "Show me the holidays company policy",
-                },
-                {
-                  role: "assistant",
-                  content: "Here is the policy summary.",
-                },
-              ],
-              candidateRequests: [
-                {
-                  requestId: "agentrequest_thread_1",
-                  title: undefined,
-                  status: "completed",
+                  sessionId: "session_1",
+                  source: "Chat",
+
+                  createdAt: "2026-01-01T00:00:00.000Z",
                   updatedAt: "2026-01-01T00:00:00.000Z",
-                  recentEntries: [
-                    {
-                      sessionId: "session_1",
-                      source: "Chat",
-                      operationNames: ["Support"],
-                      createdAt: "2026-01-01T00:00:00.000Z",
-                      updatedAt: "2026-01-01T00:00:00.000Z",
-                      status: "completed",
-                    },
-                  ],
+                  status: "completed",
                 },
               ],
-            }),
-          }),
-        ]),
+            },
+          ],
+        }),
       })
     )
   })
@@ -249,26 +263,236 @@ describe("generateAgentRequestTitle", () => {
         headers: {
           "x-litellm-tags": "bb-agent-request-title",
         },
-        messages: expect.arrayContaining([
-          expect.objectContaining({
-            role: "system",
-            content: expect.stringContaining(
-              "Base it primarily on the user's actual ask"
-            ),
-          }),
-          expect.objectContaining({
-            role: "user",
-            content: JSON.stringify({
-              operation: {
-                name: "Personalized Laptop Recommendation Search",
-                prompt:
-                  "Help the user choose a suitable laptop based on their needs.",
-              },
-              latestPrompt: "I need a new laptop",
-            }),
-          }),
-        ]),
+        instructions: expect.stringContaining(
+          "Base it primarily on the user's actual ask"
+        ),
+        prompt: JSON.stringify({
+          operation: {
+            name: "Personalized Laptop Recommendation Search",
+            prompt:
+              "Help the user choose a suitable laptop based on their needs.",
+          },
+          latestPrompt: "I need a new laptop",
+        }),
       })
     )
+  })
+})
+
+describe("generateInteractionSummary", () => {
+  const generateTextMock = jest.mocked(generateText)
+  const getOrThrowMock = jest.mocked(sdk.ai.agents.getOrThrow)
+  const createLLMMock = jest.mocked(sdk.ai.llm.createLLM)
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    getOrThrowMock.mockResolvedValue(buildAgent())
+    createLLMMock.mockResolvedValue(buildLLMResponse())
+  })
+
+  it("summarizes the user's latest message for the timeline", async () => {
+    generateTextMock.mockResolvedValue(
+      buildGenerateTextResult("User asked about VPN access")
+    )
+
+    await expect(
+      generateInteractionSummary({
+        latestPrompt: "I can't connect to the VPN from home",
+        agentId: "agent_1",
+        sessionId: "session_1",
+      })
+    ).resolves.toEqual("User asked about VPN access")
+
+    expect(createLLMMock).toHaveBeenCalledWith(
+      "config_1",
+      "session_1",
+      undefined,
+      "agent_1"
+    )
+    expect(generateTextMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: {
+          "x-litellm-tags": "bb-agent-request-interaction-summary",
+        },
+        prompt: "I can't connect to the VPN from home",
+      })
+    )
+  })
+
+  it("throws when the model returns an empty response", async () => {
+    generateTextMock.mockResolvedValue(buildGenerateTextResult("   "))
+
+    await expect(
+      generateInteractionSummary({
+        latestPrompt: "I need a new laptop",
+        agentId: "agent_1",
+        sessionId: "session_1",
+      })
+    ).rejects.toThrow("Invalid interaction summary response")
+  })
+})
+
+describe("generateRequestOutcome", () => {
+  const generateTextMock = jest.mocked(generateText)
+  const getOrThrowMock = jest.mocked(sdk.ai.agents.getOrThrow)
+  const createLLMMock = jest.mocked(sdk.ai.llm.createLLM)
+
+  const actions: AgentRequestAction[] = [
+    {
+      id: "action_1",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      type: "user_message",
+      summary: "User asked to book a meeting",
+    },
+    {
+      id: "action_2",
+      timestamp: "2026-01-01T00:01:00.000Z",
+      type: "tool_call",
+      toolName: "book_meeting",
+      status: "error",
+      summary: "Failed to book the meeting",
+    },
+    {
+      id: "action_3",
+      timestamp: "2026-01-01T00:02:00.000Z",
+      type: "tool_call",
+      toolName: "send_email",
+      status: "success",
+      summary: "Emailed the organizer directly instead",
+    },
+  ]
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    getOrThrowMock.mockResolvedValue(buildAgent())
+    createLLMMock.mockResolvedValue(buildLLMResponse())
+  })
+
+  it("resolves a completed outcome from the model's JSON response", async () => {
+    generateTextMock.mockResolvedValue(
+      buildGenerateTextResult(
+        JSON.stringify({
+          status: "completed",
+          reason: "The meeting was booked via email after the tool failed",
+        })
+      )
+    )
+
+    await expect(
+      generateRequestOutcome({
+        title: "Book a meeting",
+        actions,
+        finalResponse: "I've emailed the organizer to set up the meeting.",
+        toolCallsIncomplete: false,
+        agentId: "agent_1",
+        sessionId: "session_1",
+      })
+    ).resolves.toEqual({
+      status: "completed",
+      reason: "The meeting was booked via email after the tool failed",
+    })
+
+    expect(generateTextMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: {
+          "x-litellm-tags": "bb-agent-request-outcome",
+        },
+        prompt: JSON.stringify({
+          title: "Book a meeting",
+          toolCallsIncomplete: false,
+          timeline: [
+            {
+              type: "user_message",
+              summary: "User asked to book a meeting",
+            },
+            {
+              type: "tool_call",
+              tool: "book_meeting",
+              status: "error",
+              summary: "Failed to book the meeting",
+            },
+            {
+              type: "tool_call",
+              tool: "send_email",
+              status: "success",
+              summary: "Emailed the organizer directly instead",
+            },
+          ],
+          finalResponse: "I've emailed the organizer to set up the meeting.",
+        }),
+      })
+    )
+  })
+
+  it("resolves a failed outcome from the model's JSON response", async () => {
+    generateTextMock.mockResolvedValue(
+      buildGenerateTextResult(
+        JSON.stringify({
+          status: "failed",
+          reason: "No tool call ever succeeded in booking the meeting",
+        })
+      )
+    )
+
+    await expect(
+      generateRequestOutcome({
+        actions,
+        finalResponse: "I wasn't able to book the meeting.",
+        toolCallsIncomplete: false,
+        agentId: "agent_1",
+        sessionId: "session_1",
+      })
+    ).resolves.toEqual({
+      status: "failed",
+      reason: "No tool call ever succeeded in booking the meeting",
+    })
+  })
+
+  it("throws when the model returns an invalid status", async () => {
+    generateTextMock.mockResolvedValue(
+      buildGenerateTextResult(
+        JSON.stringify({ status: "partial", reason: "Sort of done" })
+      )
+    )
+
+    await expect(
+      generateRequestOutcome({
+        actions,
+        finalResponse: "Done, I think.",
+        toolCallsIncomplete: false,
+        agentId: "agent_1",
+        sessionId: "session_1",
+      })
+    ).rejects.toThrow("Invalid agent request outcome response")
+  })
+
+  it("throws when the model returns no reason", async () => {
+    generateTextMock.mockResolvedValue(
+      buildGenerateTextResult(JSON.stringify({ status: "completed" }))
+    )
+
+    await expect(
+      generateRequestOutcome({
+        actions,
+        finalResponse: "Done.",
+        toolCallsIncomplete: false,
+        agentId: "agent_1",
+        sessionId: "session_1",
+      })
+    ).rejects.toThrow("Invalid agent request outcome response")
+  })
+
+  it("throws when the model call fails", async () => {
+    generateTextMock.mockRejectedValue(new Error("LLM unavailable"))
+
+    await expect(
+      generateRequestOutcome({
+        actions,
+        finalResponse: "Done.",
+        toolCallsIncomplete: false,
+        agentId: "agent_1",
+        sessionId: "session_1",
+      })
+    ).rejects.toThrow("LLM unavailable")
   })
 })

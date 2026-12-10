@@ -2,8 +2,16 @@
   "extends": "../../tsconfig.build.json",
   "compilerOptions": {
     "rootDir": "src/",
-    "outDir": "dist"
+    "outDir": "dist",
+    "lib": ["es2022"]
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["**/*.spec.ts", "**/*.spec.js", "__mocks__", "src/tests"]
+  "exclude": [
+    "**/*.spec.ts",
+    "**/*.spec.js",
+    "**/*.test.ts",
+    "**/*.test.js",
+    "__mocks__",
+    "src/tests"
+  ]
 }

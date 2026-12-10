@@ -7,14 +7,15 @@ import {
   WithRequired,
 } from "@budibase/types"
 import { events } from "@budibase/backend-core"
-import { RagProcessor, RetrievedContextChunk } from "."
+import { RagProcessor, RagSearchResult } from "."
 import {
   deleteGeminiFileFromStore,
   ingestGeminiFile,
-  searchGeminiFileStore,
+  generateGeminiFileStoreAnswer,
 } from "../../knowledgeBase/geminiFileStore"
 import { updateKnowledgeBaseFile } from "../../knowledgeBase"
 import { prepareTabularKnowledgeFileForRagIngestion } from "./tabularText"
+import { GeminiRateLimitError } from "../geminiRateLimit"
 
 export class GeminiRagProcessor implements RagProcessor {
   private knowledgeBase: WithRequired<GeminiKnowledgeBase, "_id">
@@ -79,6 +80,9 @@ export class GeminiRagProcessor implements RagProcessor {
         processor: this.knowledgeBase.type,
       })
     } catch (error) {
+      if (error instanceof GeminiRateLimitError) {
+        throw error
+      }
       console.error("Failed Gemini RAG file ingestion", {
         knowledgeBaseId,
         vectorStoreId: this.knowledgeBase.config.googleFileStoreId,
@@ -91,18 +95,41 @@ export class GeminiRagProcessor implements RagProcessor {
     }
   }
 
-  async search(question: string): Promise<RetrievedContextChunk[]> {
-    const rows = await searchGeminiFileStore({
+  async search(question: string): Promise<RagSearchResult> {
+    const response = await generateGeminiFileStoreAnswer({
       vectorStoreId: this.knowledgeBase.config.googleFileStoreId,
       query: question,
     })
 
-    const results = rows.map<RetrievedContextChunk>(row => ({
-      source: getChunkSource(row),
-      chunkText: getChunkText(row),
-    }))
+    const chunks = (response.candidates || []).flatMap(candidate =>
+      (candidate.groundingMetadata?.groundingChunks || []).flatMap(chunk => {
+        const text = chunk.retrievedContext?.text?.trim()
+        if (!text) {
+          return []
+        }
+        return [
+          {
+            source: chunk.retrievedContext?.uri || undefined,
+            chunkText: text,
+            preserveIfSourceUnmatched: true,
+          },
+        ]
+      })
+    )
+    const answer = (response.candidates || [])
+      .flatMap(candidate => candidate.content?.parts || [])
+      .map(part => part.text || "")
+      .join("")
+      .trim()
 
-    return results
+    return {
+      chunks,
+      answer:
+        answer &&
+        (chunks.length > 0 || response.usageMetadata?.toolUsePromptTokenCount)
+          ? answer
+          : undefined,
+    }
   }
 
   async deleteFiles(fileIds: string[]): Promise<void> {
@@ -116,98 +143,4 @@ export class GeminiRagProcessor implements RagProcessor {
       )
     )
   }
-}
-
-const asRecord = (value: unknown): Record<string, unknown> | undefined => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined
-  }
-  return value as Record<string, unknown>
-}
-
-const getRetrievedContext = (
-  value: Record<string, unknown>
-): Record<string, unknown> | undefined => {
-  return asRecord(value.retrievedContext) || asRecord(value.retrieved_context)
-}
-
-const getStringValue = (value: unknown): string | undefined => {
-  if (typeof value !== "string") {
-    return undefined
-  }
-  const trimmed = value.trim()
-  return trimmed || undefined
-}
-
-const getChunkSource = (row: Record<string, unknown>): string | undefined => {
-  const retrievedContext = getRetrievedContext(row)
-  const content = row.content
-  const contentRetrievedContexts = Array.isArray(content)
-    ? content
-        .map(part => asRecord(part))
-        .map(partRecord =>
-          partRecord ? getRetrievedContext(partRecord) : undefined
-        )
-    : []
-
-  const sourceCandidates = [
-    row.file_id,
-    row.filename,
-    ...contentRetrievedContexts.flatMap(context => [
-      context?.mediaId,
-      context?.media_id,
-      context?.title,
-      context?.uri,
-    ]),
-    retrievedContext?.mediaId,
-    retrievedContext?.media_id,
-    row.id,
-    retrievedContext?.title,
-    retrievedContext?.uri,
-  ]
-
-  for (const candidate of sourceCandidates) {
-    const value = getStringValue(candidate)
-    if (value) {
-      return value
-    }
-  }
-
-  return undefined
-}
-
-const getChunkTextFromPart = (part: unknown): string | undefined => {
-  const directText = getStringValue(part)
-  if (directText) {
-    return directText
-  }
-
-  const record = asRecord(part)
-  if (!record) {
-    return undefined
-  }
-
-  return (
-    getStringValue(record.text) ||
-    getStringValue(getRetrievedContext(record)?.text)
-  )
-}
-
-const getChunkText = (row: Record<string, unknown>): string => {
-  const content = row.content
-  if (Array.isArray(content)) {
-    const contentText = content
-      .map(getChunkTextFromPart)
-      .filter((text): text is string => Boolean(text))
-      .join("\n")
-      .trim()
-
-    return contentText || getStringValue(getRetrievedContext(row)?.text) || ""
-  }
-
-  return (
-    getStringValue(content) ||
-    getStringValue(getRetrievedContext(row)?.text) ||
-    ""
-  )
 }

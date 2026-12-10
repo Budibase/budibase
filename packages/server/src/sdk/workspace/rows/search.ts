@@ -17,7 +17,11 @@ import { dataFilters } from "@budibase/shared-core"
 import sdk from "../../index"
 import { checkFilters, searchInputMapping } from "./search/utils"
 import tracer from "dd-trace"
-import { getQueryableFields, validateFilters } from "./queryUtils"
+import {
+  findInvalidFilterFields,
+  getQueryableFields,
+  validateFilters,
+} from "./queryUtils"
 import { enrichSearchContext } from "../../../api/controllers/row/utils"
 
 export { isValidFilter } from "../../../integrations/utils"
@@ -80,7 +84,10 @@ export async function search(
     }
 
     if (context) {
-      options.query = await enrichSearchContext(options.query, context)
+      options.query = await enrichSearchContext({
+        fields: options.query,
+        inputs: context,
+      })
     }
 
     // need to make sure filters in correct shape before checking for view
@@ -92,13 +99,59 @@ export async function search(
       // Enrich saved query with ephemeral query params.
       // We prevent searching on any fields that are saved as part of the query, as
       // that could let users find rows they should not be allowed to access.
-      let viewQuery = (await enrichSearchContext(view.query || {}, context)) as
-        | SearchFilters
-        | LegacyFilter[]
+      let viewQuery: SearchFilters | LegacyFilter[]
+      try {
+        viewQuery = await enrichSearchContext({
+          fields: view.query || {},
+          inputs: context,
+          noThrow: false,
+        })
+      } catch (_err) {
+        // Unevaluated exclusion filters could expose rows the view hides.
+        console.log(
+          `View ${options.viewId} filter evaluation failed - returning no rows`
+        )
+        return { rows: [] }
+      }
       if (Array.isArray(viewQuery)) {
         viewQuery = dataFilters.buildQuery(viewQuery)
       }
       viewQuery = checkFilters(table, viewQuery)
+
+      // Saved view queries can reference columns that have since been deleted
+      // from the table. The filters act as access control, so the search must
+      // fail closed: removing them would widen the results, and letting them
+      // through errors on external datasources. Hidden columns are still
+      // valid here - the view creator deliberately filtered on them.
+      if (dataFilters.hasFilters(viewQuery)) {
+        const viewQueryableFields = await getQueryableFields(table, undefined, {
+          includeHidden: true,
+        })
+        const invalidFields = findInvalidFilterFields(
+          viewQuery,
+          viewQueryableFields
+        )
+        if (invalidFields.length) {
+          span.addTags({ invalidViewFilterFields: invalidFields })
+          console.log(
+            `View ${options.viewId} filters on deleted columns: ${invalidFields.join(", ")} - returning no rows`
+          )
+          return {
+            rows: [],
+          }
+        }
+      }
+
+      // Saved view conditions must not make an empty request filter non-empty.
+      if (
+        options.query.onEmptyFilter === EmptyFilterOption.RETURN_NONE &&
+        !dataFilters.hasFilters(dataFilters.cleanupQuery(options.query))
+      ) {
+        span.addTags({ emptyQuery: true })
+        return {
+          rows: [],
+        }
+      }
 
       const conditions = viewQuery ? [viewQuery] : []
       options.query = {
@@ -128,7 +181,7 @@ export async function search(
       }
     }
 
-    if (options.sortOrder) {
+    if (options.sortOrder && typeof options.sort === "string") {
       options.sortOrder = options.sortOrder.toLowerCase() as SortOrder
     }
 

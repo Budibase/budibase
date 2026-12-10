@@ -18,6 +18,12 @@ import { isApiKey, isBrowser, isPublicWebhookEndpoint } from "./utils"
 export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
   // try to get the workspaceID from the request
   let requestWorkspaceId = await utils.getWorkspaceIdFromCtx(ctx)
+  if (
+    ctx.state.embedSSOWorkspaceId &&
+    requestWorkspaceId !== ctx.state.embedSSOWorkspaceId
+  ) {
+    return ctx.throw(403, "Embed SSO session is restricted to its application")
+  }
   if (!requestWorkspaceId) {
     return next()
   }
@@ -52,6 +58,16 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
 
     // Allow builders to specify their role via a header
     const isBuilder = users.isBuilder(globalUser, workspaceId)
+
+    // API keys require builder or global admin access to the workspace.
+    if (
+      isApiKey(ctx) &&
+      !ctx.internal &&
+      !users.isAdminOrBuilder(globalUser, workspaceId)
+    ) {
+      ctx.throw(403, "API key requires builder or global admin access")
+    }
+
     const isDev = workspaceId && isDevWorkspaceID(workspaceId)
     const roleHeader =
       ctx.request &&

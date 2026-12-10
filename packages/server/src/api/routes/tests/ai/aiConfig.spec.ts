@@ -1,6 +1,16 @@
 import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
 import nock from "nock"
-import { db, docIds, encryption } from "@budibase/backend-core"
+import jwt from "jsonwebtoken"
+import {
+  constants,
+  context,
+  db,
+  docIds,
+  encryption,
+  env,
+  features,
+  withEnv,
+} from "@budibase/backend-core"
 import {
   CustomAIProviderConfig,
   BUDIBASE_AI_PROVIDER_ID,
@@ -8,9 +18,10 @@ import {
   WebSearchProvider,
   AIConfigType,
   CreateAIConfigRequest,
+  FeatureFlag,
   LiteLLMKeyConfig,
+  type User,
 } from "@budibase/types"
-import { context } from "@budibase/backend-core"
 import environment from "../../../../environment"
 import { licensing } from "@budibase/pro"
 import { mocks } from "@budibase/backend-core/tests"
@@ -84,6 +95,7 @@ const passwordMatch = (plain: string, encoded: string) => {
 
 describe("BudibaseAI", () => {
   const config = new TestConfiguration()
+  let globalAdmin: User
   beforeAll(async () => {
     mocks.licenses.useEnvironmentVariables()
     await config.init()
@@ -117,12 +129,300 @@ describe("BudibaseAI", () => {
 
     beforeEach(async () => {
       await config.newTenant()
+      globalAdmin = await config.globalUser({ admin: { global: true } })
       nock.cleanAll()
 
       mockLiteLLMProviders()
       mockLiteLLMModelCostMap()
       mockLiteLLMTeam()
     })
+
+    it("blocks custom configs in cloud even with a browser override", async () => {
+      await withEnv({ SELF_HOSTED: false }, () =>
+        features.testutils.withFeatureFlags(
+          config.getTenantId(),
+          { [FeatureFlag.CLOUD_CUSTOM_AI_CONFIG_CREATION]: false },
+          () =>
+            config.withHeaders(
+              {
+                Cookie: `${constants.Cookie.FeatureFlags}=${jwt.sign(
+                  {
+                    flags: {
+                      [FeatureFlag.CLOUD_CUSTOM_AI_CONFIG_CREATION]: true,
+                    },
+                  },
+                  env.JWT_SECRET!
+                )}`,
+              },
+              () =>
+                config.api.ai.createConfig(defaultRequest, {
+                  status: 403,
+                  body: {
+                    message:
+                      "Creating custom AI configurations is temporarily unavailable on Budibase Cloud",
+                  },
+                })
+            )
+        )
+      )
+
+      expect(await config.api.ai.fetchConfigs()).toEqual([])
+    })
+
+    it("allows Budibase AI in cloud while custom configs are blocked", async () => {
+      nock(environment.LITELLM_URL)
+        .post("/key/generate")
+        .reply(200, { token_id: "managed-key", key: "managed-secret" })
+        .post("/key/update")
+        .reply(200, { status: "success" })
+
+      const created = await withEnv({ SELF_HOSTED: false }, () =>
+        features.testutils.withFeatureFlags(
+          config.getTenantId(),
+          { [FeatureFlag.CLOUD_CUSTOM_AI_CONFIG_CREATION]: false },
+          () =>
+            config.api.ai.createConfig({
+              name: "Budibase AI",
+              provider: BUDIBASE_AI_PROVIDER_ID,
+              model: "budibase/legacy/gpt-5-mini",
+              credentialsFields: {},
+              configType: AIConfigType.COMPLETIONS,
+            })
+        )
+      )
+
+      expect(created.provider).toBe(BUDIBASE_AI_PROVIDER_ID)
+      expect(created.liteLLMModelId).toBe(BUDIBASE_AI_PROVIDER_ID)
+    })
+
+    describe("encrypted credential injection", () => {
+      const encryptedValue = `bbai_enc::${encryption.encrypt("stored-secret")}`
+      const injectedFields: Partial<
+        Pick<CreateAIConfigRequest, "credentialsFields" | "webSearchConfig">
+      >[] = [
+        { credentialsFields: { audit_echo: encryptedValue } },
+        { credentialsFields: { api_base: encryptedValue } },
+        { credentialsFields: { api_key: encryptedValue } },
+        {
+          webSearchConfig: {
+            provider: WebSearchProvider.EXA,
+            apiKey: encryptedValue,
+          },
+        },
+      ]
+
+      it.each(injectedFields)(
+        "rejects ciphertext on creation: %o",
+        async fields => {
+          await config.api.ai.createConfig(
+            { ...defaultRequest, ...fields },
+            { status: 400 }
+          )
+
+          expect(await config.api.ai.fetchConfigs()).toEqual([])
+        }
+      )
+
+      it.each(injectedFields)(
+        "rejects ciphertext on update: %o",
+        async fields => {
+          nock(environment.LITELLM_URL)
+            .post("/key/generate")
+            .reply(200, { token_id: "key-injection", key: "secret-injection" })
+            .post("/health/test_connection")
+            .reply(200, { status: "success" })
+            .post("/model/new")
+            .reply(200, { model_id: "model-injection" })
+            .post("/key/update")
+            .reply(200, { status: "success" })
+
+          const created = await config.api.ai.createConfig({
+            ...defaultRequest,
+          })
+
+          await config.api.ai.updateConfig(
+            { ...created, ...fields },
+            { status: 400 }
+          )
+
+          expect(await config.api.ai.fetchConfigs()).toMatchObject([created])
+        }
+      )
+    })
+
+    describe("stored credential reuse", () => {
+      let created: CustomAIProviderConfig
+
+      beforeEach(async () => {
+        nock(environment.LITELLM_URL)
+          .post("/key/generate")
+          .reply(200, { token_id: "key-reuse", key: "secret-reuse" })
+          .post("/health/test_connection")
+          .reply(200, { status: "success" })
+          .post("/model/new")
+          .reply(200, { model_id: "model-reuse" })
+          .post("/key/update")
+          .reply(200, { status: "success" })
+
+        created = await config.api.ai.createConfig({
+          ...defaultRequest,
+          webSearchConfig: {
+            provider: WebSearchProvider.EXA,
+            apiKey: "exa-stored-key",
+          },
+        })
+      })
+
+      it.each<{
+        description: string
+        credentialsFields: Record<string, string>
+        provider: string
+      }>([
+        {
+          description: "masked key and new api_base",
+          credentialsFields: {
+            api_key: PASSWORD_REPLACEMENT,
+            api_base: "https://attacker.example.com",
+          },
+          provider: "OpenAI",
+        },
+        {
+          description: "omitted key and new api_base",
+          credentialsFields: { api_base: "https://attacker.example.com" },
+          provider: "OpenAI",
+        },
+        {
+          description: "masked key and removed api_base",
+          credentialsFields: { api_key: PASSWORD_REPLACEMENT, api_base: "" },
+          provider: "OpenAI",
+        },
+        {
+          description: "masked key and new provider",
+          credentialsFields: { api_key: PASSWORD_REPLACEMENT },
+          provider: "groq",
+        },
+      ])(
+        "rejects $description before contacting LiteLLM",
+        async ({ credentialsFields, provider }) => {
+          const connectionScope = nock(environment.LITELLM_URL)
+            .post("/health/test_connection")
+            .reply(200, { status: "success" })
+
+          await config.api.ai.updateConfig(
+            { ...created, provider, credentialsFields },
+            { status: 400 }
+          )
+
+          expect(connectionScope.isDone()).toBe(false)
+          const persisted = await getPersistedConfigAI(created._id)
+          expect(persisted.provider).toBe("OpenAI")
+          expect(persisted.credentialsFields.api_base).toBe(
+            defaultRequest.credentialsFields.api_base
+          )
+        }
+      )
+
+      it("allows changing api_base when the key is re-entered", async () => {
+        const updateScope = nock(environment.LITELLM_URL)
+          .post("/health/test_connection", body => {
+            expect(body.litellm_params).toMatchObject({
+              api_key: "sk-new-key",
+              api_base: "https://new.example.com",
+            })
+            return true
+          })
+          .reply(200, { status: "success" })
+          .patch(`/model/${created.liteLLMModelId}/update`)
+          .reply(200, { status: "success" })
+          .post("/key/update")
+          .reply(200, { status: "success" })
+
+        await config.api.ai.updateConfig({
+          ...created,
+          credentialsFields: {
+            api_key: "sk-new-key",
+            api_base: "https://new.example.com",
+          },
+        })
+
+        expect(updateScope.isDone()).toBe(true)
+      })
+
+      it("rejects a masked web search key when the web search provider changes", async () => {
+        await config.api.ai.updateConfig(
+          {
+            ...created,
+            webSearchConfig: {
+              provider: WebSearchProvider.PARALLEL,
+              apiKey: PASSWORD_REPLACEMENT,
+            },
+          },
+          { status: 400 }
+        )
+
+        const persisted = await getPersistedConfigAI(created._id)
+        expect(persisted.webSearchConfig?.provider).toBe(WebSearchProvider.EXA)
+      })
+    })
+
+    it("only forwards provider credential fields and keeps routing params", async () => {
+      const liteLLMScope = nock(environment.LITELLM_URL)
+        .post("/key/generate")
+        .reply(200, { token_id: "key-routing", key: "secret-routing" })
+        .post("/health/test_connection", body => {
+          expect(body.litellm_params).toEqual({
+            api_key: "sk-test-key",
+            api_base: "https://api.openai.com",
+            model: "openai/gpt-4o-mini",
+            custom_llm_provider: "openai",
+          })
+          return true
+        })
+        .reply(200, { status: "success" })
+        .post("/model/new", body => {
+          expect(body.litellm_params).toMatchObject({
+            model: "openai/gpt-4o-mini",
+            custom_llm_provider: "openai",
+          })
+          expect(body.litellm_params.extra_field).toBeUndefined()
+          return true
+        })
+        .reply(200, { model_id: "model-routing" })
+        .post("/key/update")
+        .reply(200, { status: "success" })
+
+      const created = await config.api.ai.createConfig({
+        ...defaultRequest,
+        credentialsFields: {
+          ...defaultRequest.credentialsFields,
+          model: "anthropic/claude",
+          custom_llm_provider: "anthropic",
+          extra_field: "value",
+        },
+      })
+
+      expect(liteLLMScope.isDone()).toBe(true)
+      expect(Object.keys(created.credentialsFields).sort()).toEqual([
+        "api_base",
+        "api_key",
+      ])
+    })
+
+    it.each(["not a url", "file:///etc/passwd"])(
+      "rejects an invalid api_base: %s",
+      async apiBase => {
+        await config.api.ai.createConfig(
+          {
+            ...defaultRequest,
+            credentialsFields: {
+              ...defaultRequest.credentialsFields,
+              api_base: apiBase,
+            },
+          },
+          { status: 400 }
+        )
+      }
+    )
 
     it("fetches provider-specific models from LiteLLM cost map", async () => {
       const providers = await config.api.ai.fetchProviders()
@@ -143,50 +443,72 @@ describe("BudibaseAI", () => {
       })
     })
 
-    it("creates a custom config and sanitizes the API key", async () => {
-      const liteLLMScope = nock(environment.LITELLM_URL)
-        .post("/key/generate")
-        .reply(200, { token_id: "key-1", key: "secret-1" })
-        .post("/health/test_connection")
-        .reply(200, { status: "success" })
-        .post("/model/new")
-        .reply(200, { model_id: "model-1" })
-        .post("/key/update", body => {
-          expect(body).toMatchObject({
-            models: ["model-1"],
+    it.each([
+      {
+        description: "cloud with the flag on",
+        selfHosted: false,
+        enabled: true,
+      },
+      {
+        description: "self-hosted with the flag off",
+        selfHosted: true,
+        enabled: false,
+      },
+    ])(
+      "creates a custom config and sanitizes the API key in $description",
+      async ({ selfHosted, enabled }) => {
+        const liteLLMScope = nock(environment.LITELLM_URL)
+          .post("/key/generate")
+          .reply(200, { token_id: "key-1", key: "secret-1" })
+          .post("/health/test_connection")
+          .reply(200, { status: "success" })
+          .post("/model/new")
+          .reply(200, { model_id: "model-1" })
+          .post("/key/update", body => {
+            expect(body).toMatchObject({
+              models: ["model-1"],
+            })
+            return true
           })
-          return true
-        })
-        .reply(200, { status: "success" })
+          .reply(200, { status: "success" })
 
-      const created = await config.api.ai.createConfig({ ...defaultRequest })
-      expect(created._id).toBeDefined()
-      expect(created.liteLLMModelId).toBe("model-1")
-      expect(created.credentialsFields.api_key).toBe(PASSWORD_REPLACEMENT)
-      expect(liteLLMScope.isDone()).toBe(true)
-
-      const configsResponse = await config.api.ai.fetchConfigs()
-      expect(configsResponse).toHaveLength(1)
-      expect(configsResponse[0]._id).toBe(created._id)
-      expect(configsResponse[0].credentialsFields.api_key).toBe(
-        PASSWORD_REPLACEMENT
-      )
-
-      const persistedConfig = await getPersistedConfigAI(created._id)
-      expect(
-        passwordMatch(
-          defaultRequest.credentialsFields!.api_key,
-          persistedConfig.credentialsFields!.api_key
+        const created = await withEnv({ SELF_HOSTED: selfHosted }, () =>
+          features.testutils.withFeatureFlags(
+            config.getTenantId(),
+            { [FeatureFlag.CLOUD_CUSTOM_AI_CONFIG_CREATION]: enabled },
+            () => config.api.ai.createConfig({ ...defaultRequest })
+          )
         )
-      ).toBeTrue()
-    })
+        expect(created._id).toBeDefined()
+        expect(created.liteLLMModelId).toBe("model-1")
+        expect(created.credentialsFields.api_key).toBe(PASSWORD_REPLACEMENT)
+        expect(liteLLMScope.isDone()).toBe(true)
+
+        const configsResponse = await config.api.ai.fetchConfigs()
+        expect(configsResponse).toHaveLength(1)
+        expect(configsResponse[0]._id).toBe(created._id)
+        expect(configsResponse[0].credentialsFields.api_key).toBe(
+          PASSWORD_REPLACEMENT
+        )
+
+        const persistedConfig = await getPersistedConfigAI(created._id)
+        expect(
+          passwordMatch(
+            defaultRequest.credentialsFields!.api_key,
+            persistedConfig.credentialsFields!.api_key
+          )
+        ).toBeTrue()
+      }
+    )
 
     it("resolves environment variable credentials before validating and creating a model", async () => {
-      await config.api.environment.create({
-        name: "openai_key",
-        production: "prod-openai-key",
-        development: "dev-openai-key",
-      })
+      await config.withUser(globalAdmin, () =>
+        config.api.environment.create({
+          name: "openai_key",
+          production: "prod-openai-key",
+          development: "dev-openai-key",
+        })
+      )
 
       const liteLLMScope = nock(environment.LITELLM_URL)
         .post("/key/generate")
@@ -367,11 +689,13 @@ describe("BudibaseAI", () => {
       const created = await config.api.ai.createConfig({ ...defaultRequest })
       expect(creationScope.isDone()).toBe(true)
 
-      await config.api.environment.create({
-        name: "updated_openai_key",
-        production: "prod-updated-openai-key",
-        development: "dev-updated-openai-key",
-      })
+      await config.withUser(globalAdmin, () =>
+        config.api.environment.create({
+          name: "updated_openai_key",
+          production: "prod-updated-openai-key",
+          development: "dev-updated-openai-key",
+        })
+      )
 
       const updateScope = nock(environment.LITELLM_URL)
         .post("/health/test_connection", body => {

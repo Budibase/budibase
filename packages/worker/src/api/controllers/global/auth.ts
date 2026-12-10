@@ -126,9 +126,7 @@ export const login = async (
     "local",
     async (err: any, user: User, info: any) => {
       if (err || !user) {
-        if (dbUser) {
-          await onFailed(email)
-        }
+        await onFailed(email)
         if (await isLocked(email)) {
           return handleLockoutResponse(ctx, email)
         }
@@ -169,8 +167,7 @@ export const logout = async (ctx: UserCtx<void, LogoutResponse>) => {
 export const setInitInfo = (
   ctx: UserCtx<SetInitInfoRequest, SetInitInfoResponse>
 ) => {
-  const initInfo = ctx.request.body
-  setCookie(ctx, initInfo, Cookie.Init)
+  setCookie(ctx, {}, Cookie.Init)
   ctx.body = {
     message: "Init info updated.",
   }
@@ -339,7 +336,7 @@ export const googlePreAuth = async (ctx: Ctx<void, void>, next: Next) => {
   const strategy = await google.strategyFactory(
     config,
     callbackUrl,
-    userSdk.db.save
+    userSdk.saveSSO
   )
 
   return passport.authenticate(strategy, {
@@ -358,7 +355,7 @@ export const googleCallback = async (ctx: Ctx<void, void>, next: Next) => {
   const strategy = await google.strategyFactory(
     config,
     callbackUrl,
-    userSdk.db.save
+    userSdk.saveSSO
   )
 
   return passport.authenticate(
@@ -393,7 +390,7 @@ export const oidcStrategyFactory = async (ctx: any) => {
 
   //Remote Config
   const enrichedConfig = await oidc.fetchStrategyConfig(config, callbackUrl)
-  return oidc.strategyFactory(enrichedConfig, userSdk.db.save)
+  return oidc.strategyFactory(enrichedConfig, userSdk.saveSSO)
 }
 
 /**

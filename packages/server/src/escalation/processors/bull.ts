@@ -9,6 +9,7 @@ import {
   EscalationSource,
   SEPARATOR,
 } from "@budibase/types"
+import sdk from "../../sdk"
 import { addEscalationJob, EscalationJob, getQueue } from "../queue"
 import {
   CreateEscalationInput,
@@ -31,10 +32,11 @@ export class BullEscalationProcessor implements IEscalationProcessor {
 
     if (
       input.source === EscalationSource.OPERATION &&
-      !input.recipients?.length
+      !input.recipients?.length &&
+      !input.policy?.approvers?.length
     ) {
       throw new Error(
-        "Cannot create an operation escalation with no recipients"
+        "Cannot create an operation escalation with no recipients or approvers"
       )
     }
 
@@ -50,6 +52,8 @@ export class BullEscalationProcessor implements IEscalationProcessor {
       .deflateSync(JSON.stringify(input.context))
       .toString("base64")
 
+    const existing = await db.tryGet<EscalationContextDoc>(docId)
+
     const sourceFields =
       input.source === EscalationSource.AUTOMATION
         ? {
@@ -61,9 +65,16 @@ export class BullEscalationProcessor implements IEscalationProcessor {
             agentId: input.agentId,
             operationId: input.operationId,
             sessionId: input.context.sessionId,
+            ...(input.context.conversationId && {
+              conversationId: input.context.conversationId,
+            }),
+            ...((input.requestId ?? existing?.requestId) && {
+              requestId: input.requestId ?? existing?.requestId,
+            }),
+            ...(input.rule && { rule: input.rule }),
+            ...(input.policy && { policy: input.policy }),
           }
 
-    const existing = await db.tryGet<EscalationContextDoc>(docId)
     const doc: EscalationContextDoc = {
       _id: docId,
       ...(existing?._rev && { _rev: existing._rev }),
@@ -71,13 +82,14 @@ export class BullEscalationProcessor implements IEscalationProcessor {
       appId: input.appId,
       tenantId: input.tenantId,
       contextCompressed,
-      delay: input.delay,
+      ...(input.durationMs !== undefined && { durationMs: input.durationMs }),
       resolution: "pending",
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       isTest,
       ...(input.title && { title: input.title }),
       ...(input.summary && { summary: input.summary }),
+      ...(input.reviewContext && { reviewContext: input.reviewContext }),
       ...(input.recipients?.length && { recipients: input.recipients }),
       ...(input.resolutionStrategy && {
         resolutionStrategy: input.resolutionStrategy,
@@ -98,10 +110,7 @@ export class BullEscalationProcessor implements IEscalationProcessor {
 
     await addEscalationJob(job, 0, getNotifyJobId(escalationId))
 
-    const expiresAt = new Date(
-      new Date(now).getTime() + input.delay
-    ).toISOString()
-    return { escalationId, expiresAt }
+    return { escalationId }
   }
 
   async resolve(
@@ -117,10 +126,9 @@ export class BullEscalationProcessor implements IEscalationProcessor {
     maxRetries = 3
   ): Promise<void> {
     const db = context.getWorkspaceDB()
-    const docId = getDocId(escalationId)
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
-      const doc = await db.tryGet<EscalationContextDoc>(docId)
+      const doc = await sdk.escalations.getContextDoc(escalationId)
 
       if (!doc) {
         throw new Error(`Escalation ${escalationId} not found`)
@@ -155,6 +163,17 @@ export class BullEscalationProcessor implements IEscalationProcessor {
         console.log("Escalation resolved before resume job was enqueued", {
           escalationId,
         })
+        await addEscalationJob(
+          {
+            phase: "waiting",
+            escalationId,
+            appId: doc.appId,
+            tenantId: doc.tenantId,
+            isTest: doc.isTest,
+          },
+          0,
+          getResumeJobId(escalationId)
+        )
       }
       return
     }
@@ -162,8 +181,7 @@ export class BullEscalationProcessor implements IEscalationProcessor {
 
   async cancel(escalationId: string): Promise<void> {
     const db = context.getWorkspaceDB()
-    const docId = getDocId(escalationId)
-    const doc = await db.tryGet<EscalationContextDoc>(docId)
+    const doc = await sdk.escalations.getContextDoc(escalationId)
 
     if (!doc || doc.resolution !== "pending") {
       return
@@ -189,6 +207,7 @@ export class BullEscalationProcessor implements IEscalationProcessor {
       resolvedAt: now,
       updatedAt: now,
     })
+    await sdk.ai.agentRequests.refreshRequestForEscalation(escalationId)
   }
 
   async list(appId: string): Promise<EscalationSummary[]> {

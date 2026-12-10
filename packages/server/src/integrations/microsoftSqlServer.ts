@@ -3,6 +3,7 @@ import {
   DatasourceFeature,
   DatasourceFieldType,
   DatasourcePlus,
+  type SqlDatasource,
   DatasourcePlusQueryResponse,
   EnrichedQueryJson,
   Integration,
@@ -25,15 +26,47 @@ import {
   HOST_ADDRESS,
 } from "./utils"
 import { MSSQLColumn, MSSQLTablesResponse } from "./base/types"
+import type { TransactionQuery } from "./base/query"
+import { runTransaction } from "./base/transaction"
 import { getReadableErrorMessage } from "./base/errorMapping"
 import sqlServer from "mssql"
-import { sql } from "@budibase/backend-core"
+import { sql, utils as coreUtils } from "@budibase/backend-core"
 import { ConfidentialClientApplication } from "@azure/msal-node"
 import env from "../environment"
+import net from "net"
 
 import { utils } from "@budibase/shared-core"
 
 const Sql = sql.Sql
+
+interface SocketTarget {
+  host: string
+  port: number
+}
+
+export async function connectToSafeHost({
+  host,
+  port,
+  signal,
+}: SocketTarget & { signal?: AbortSignal }): Promise<net.Socket> {
+  const ip = await coreUtils.requireSafeHostIp(host)
+  // A listener added to an already-aborted signal never fires, so an abort
+  // during the host check has to be caught here.
+  if (signal?.aborted) {
+    throw new Error("Connection aborted")
+  }
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host: ip, port })
+    const onAbort = () => socket.destroy(new Error("Connection aborted"))
+    signal?.addEventListener("abort", onAbort, { once: true })
+    socket.once("error", reject)
+    socket.once("connect", () => {
+      signal?.removeEventListener("abort", onAbort)
+      socket.removeListener("error", reject)
+      resolve(socket)
+    })
+  })
+}
 
 const DEFAULT_SCHEMA = "dbo"
 
@@ -220,7 +253,10 @@ const COLUMN_DEFINITION_METADATA: Record<string, ColumnDefinitionMetadata> = {
   NUMERIC: { usesPrecision: true },
 }
 
-class SqlServerIntegration extends Sql implements DatasourcePlus {
+class SqlServerIntegration
+  extends Sql
+  implements DatasourcePlus, SqlDatasource
+{
   private readonly config: MSSQLConfig
   private index = 0
   private client?: sqlServer.ConnectionPool
@@ -232,8 +268,15 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
     "spt_monitor",
     "MSreplication_options",
   ]
-  TABLES_SQL =
-    "SELECT * FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='BASE TABLE'"
+  TABLES_SQL = `SELECT
+      ist.*,
+      st.temporal_type AS TEMPORAL_TYPE
+    FROM INFORMATION_SCHEMA.TABLES ist
+    INNER JOIN sys.tables st
+      ON st.object_id = OBJECT_ID(
+        QUOTENAME(ist.TABLE_SCHEMA) + '.' + QUOTENAME(ist.TABLE_NAME)
+      )
+    WHERE ist.TABLE_TYPE='BASE TABLE'`
 
   constructor(config: MSSQLConfig) {
     super(SqlClient.MS_SQL)
@@ -265,13 +308,32 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
     try {
       // if encrypt is undefined, then default is to encrypt
       const encrypt = this.config.encrypt === undefined || this.config.encrypt
+      const port = +this.config.port
+      const namedServer = /^(.*)\\(.*)$/.exec(this.config.server)
+      const host = namedServer ? namedServer[1] : this.config.server
+      const ip = await coreUtils.requireSafeHostIp(host)
       const clientCfg: sqlServer.config = {
         user: this.config.user,
         password: this.config.password,
-        server: this.config.server,
+        // The instance lookup is a UDP request the connector below does not
+        // see, so a named instance is addressed by its checked IP.
+        server: namedServer ? `${ip}\\${namedServer[2]}` : this.config.server,
         database: this.config.database,
-        port: +this.config.port,
+        port,
         options: {
+          ...(namedServer && !net.isIP(host) && { serverName: host }),
+          // Every socket the driver opens goes through here, including the
+          // one for a routing redirect sent by the server after login.
+          connector: (
+            target?: SocketTarget,
+            _lookup?: unknown,
+            signal?: AbortSignal
+          ) =>
+            connectToSafeHost({
+              host: target?.host ?? host,
+              port: target?.port ?? port,
+              signal,
+            }),
           encrypt,
           enableArithAbort: true,
           requestTimeout: env.QUERY_THREAD_TIMEOUT,
@@ -352,9 +414,10 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
 
   async internalQuery(
     query: SqlQuery,
-    operation: string | undefined = undefined
+    operation: string | undefined = undefined,
+    transaction?: sqlServer.Transaction
   ) {
-    const client = this.client!
+    const client = transaction ?? this.client!
     const request = client.request()
     this.index = 0
     try {
@@ -412,13 +475,17 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
   getAutoColumnsSQL(tableName: string, schemaName: string): SqlQuery {
     return {
       sql: `SELECT
-            COLUMNPROPERTY(OBJECT_ID(QUOTENAME(TABLE_SCHEMA)+'.'+QUOTENAME(TABLE_NAME)),COLUMN_NAME,'IsComputed')
+            COLUMNPROPERTY(OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA)+'.'+QUOTENAME(c.TABLE_NAME)), c.COLUMN_NAME, 'IsComputed')
               AS IS_COMPUTED,
-            COLUMNPROPERTY(OBJECT_ID(QUOTENAME(TABLE_SCHEMA)+'.'+QUOTENAME(TABLE_NAME)), COLUMN_NAME, 'IsIdentity')
+            COLUMNPROPERTY(OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA)+'.'+QUOTENAME(c.TABLE_NAME)), c.COLUMN_NAME, 'IsIdentity')
               AS IS_IDENTITY,
-            *
-            FROM INFORMATION_SCHEMA.COLUMNS
-            WHERE TABLE_NAME=@p0 AND TABLE_SCHEMA=@p1`,
+            sc.generated_always_type AS GENERATED_ALWAYS_TYPE,
+            c.*
+            FROM INFORMATION_SCHEMA.COLUMNS c
+            INNER JOIN sys.columns sc
+              ON sc.object_id = OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME))
+              AND sc.name = c.COLUMN_NAME
+            WHERE c.TABLE_NAME=@p0 AND c.TABLE_SCHEMA=@p1`,
       bindings: [tableName, schemaName],
     }
   }
@@ -444,7 +511,10 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
 
     const schemaName = this.config.schema || DEFAULT_SCHEMA
     const tableNames = tableInfo
-      .filter((record: any) => record.TABLE_SCHEMA === schemaName)
+      .filter(
+        record =>
+          record.TABLE_SCHEMA === schemaName && record.TEMPORAL_TYPE !== 1
+      )
       .map((record: any) => record.TABLE_NAME)
       .filter((name: string) => this.MASTER_TABLES.indexOf(name) === -1)
 
@@ -468,7 +538,10 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
         )
         .map((constraint: any) => constraint.COLUMN_NAME)
       const autoColumns = columns
-        .filter(col => col.IS_COMPUTED || col.IS_IDENTITY)
+        .filter(
+          col =>
+            col.IS_COMPUTED || col.IS_IDENTITY || col.GENERATED_ALWAYS_TYPE > 0
+        )
         .map(col => col.COLUMN_NAME)
       const requiredColumns = columns
         .filter(col => col.IS_NULLABLE === "NO")
@@ -512,7 +585,9 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
     let tableInfo: MSSQLTablesResponse[] = await this.runSQL(this.TABLES_SQL)
     const schema = this.config.schema || DEFAULT_SCHEMA
     return tableInfo
-      .filter((record: any) => record.TABLE_SCHEMA === schema)
+      .filter(
+        record => record.TABLE_SCHEMA === schema && record.TEMPORAL_TYPE !== 1
+      )
       .map((record: any) => record.TABLE_NAME)
       .filter((name: string) => this.MASTER_TABLES.indexOf(name) === -1)
   }
@@ -546,14 +621,34 @@ class SqlServerIntegration extends Sql implements DatasourcePlus {
     return response.recordset || [{ deleted: true }]
   }
 
-  async query(json: EnrichedQueryJson): Promise<DatasourcePlusQueryResponse> {
-    const schema = this.config.schema
+  async transaction<T>(
+    run: (query: TransactionQuery) => Promise<T>
+  ): Promise<T> {
     await this.connect()
+    const transaction = this.client!.transaction()
+    return runTransaction({
+      begin: () => transaction.begin(),
+      run: () => run(json => this.query(json, transaction)),
+      commit: () => transaction.commit(),
+      rollback: () => transaction.rollback(),
+      close: () => this.client!.close(),
+    })
+  }
+
+  async query(
+    json: EnrichedQueryJson,
+    transaction?: sqlServer.Transaction
+  ): Promise<DatasourcePlusQueryResponse> {
+    const schema = this.config.schema
+    if (!transaction) {
+      await this.connect()
+    }
     if (schema && schema !== DEFAULT_SCHEMA) {
       json.schema = schema
     }
     const operation = this._operation(json)
-    const queryFn = (query: any, op: string) => this.internalQuery(query, op)
+    const queryFn = (query: SqlQuery | SqlQuery[], op: Operation) =>
+      this.internalQuery(query as SqlQuery, op, transaction)
     const processFn = (result: any) => {
       if (result.recordset) {
         return this.convertJsonStringColumns(

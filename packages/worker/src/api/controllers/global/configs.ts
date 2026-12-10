@@ -171,7 +171,6 @@ async function processSMTPConfig(
   config: SMTPInnerConfig,
   existingConfig?: SMTPInnerConfig
 ) {
-  await email.verifyConfig(config)
   if (config.auth?.pass === PASSWORD_REPLACEMENT) {
     // if the password is being replaced, use the existing password
     if (existingConfig && existingConfig.auth?.pass) {
@@ -181,6 +180,7 @@ async function processSMTPConfig(
       throw new BadRequestError("SMTP password is required")
     }
   }
+  await email.verifyConfig(config)
 }
 
 async function processSettingsConfig(
@@ -639,16 +639,23 @@ export async function publicSettings(
 
     const oidc = oidcConfig?.activated || false
     const googleDatasourceConfigured = !!googleDatasource
-    if (logoUrl) {
-      config.logoUrl = logoUrl
-    }
 
     ctx.body = {
       type: ConfigType.SETTINGS,
       _id: configDoc._id,
       _rev: configDoc._rev,
       config: {
-        ...config,
+        platformUrl: config.platformUrl,
+        company: config.company,
+        logoUrl: logoUrl || config.logoUrl,
+        docsUrl: config.docsUrl,
+        logoUrlEtag: config.logoUrlEtag,
+        uniqueTenantId: config.uniqueTenantId,
+        analyticsEnabled: config.analyticsEnabled,
+        createdVersion: config.createdVersion,
+        lockedBy: config.lockedBy,
+        deactivationScheduledAt: config.deactivationScheduledAt,
+        active: config.active,
         ...branding,
         ...{ faviconUrl },
         google,

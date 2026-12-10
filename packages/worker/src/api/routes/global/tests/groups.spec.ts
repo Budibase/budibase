@@ -248,17 +248,15 @@ describe("/api/global/groups", () => {
           await config.api.groups.saveGroup(structures.groups.UserGroup())
         ).body._id
 
-        await Promise.all(
-          Array.from({ length: 30 }).map(async (_, i) => {
-            const email = `user${i}+${generator.guid()}@example.com`
-            const user = await config.api.users.saveUser({
-              ...structures.users.user(),
-              email,
-            })
-            users.push({ _id: user.body._id, email })
-          })
+        const response = await config.api.users.bulkCreateUsers(
+          Array.from({ length: 21 }).map((_, i) => ({
+            ...structures.users.user(),
+            email: `user${i}+${generator.guid()}@example.com`,
+          }))
         )
-        users = users.sort((a, b) => a._id.localeCompare(b._id))
+        users = (response.created?.successful || []).sort((a, b) =>
+          a._id.localeCompare(b._id)
+        )
         await config.api.groups.updateGroupUsers(groupId, {
           add: users.map(u => u._id),
           remove: [],
@@ -377,6 +375,20 @@ describe("/api/global/groups", () => {
       })
     })
 
+    it("fetch should return 200", async () => {
+      await config.withUser(builder, async () => {
+        await config.api.groups.fetch()
+      })
+    })
+
+    it("can update group app roles", async () => {
+      await config.withUser(builder, async () => {
+        await config.api.groups.updateGroupApps(group._id!, {
+          add: [{ appId: "app_global_builder", roleId: "BASIC" }],
+        })
+      })
+    })
+
     it("update should return forbidden", async () => {
       await config.withUser(builder, async () => {
         await config.api.groups.updateGroupUsers(
@@ -387,6 +399,129 @@ describe("/api/global/groups", () => {
           },
           { expect: 403 }
         )
+      })
+    })
+  })
+
+  describe("with app builder role", () => {
+    const allowedAppId = "app_allowed"
+    const disallowedAppId = "app_disallowed"
+    let builder: User
+    let group: UserGroup
+
+    beforeAll(async () => {
+      builder = await config.createUser({
+        builder: {
+          global: false,
+          creator: true,
+          apps: [allowedAppId],
+        },
+        admin: { global: false },
+        roles: { [allowedAppId]: "CREATOR" },
+      })
+
+      const response = await config.api.groups.saveGroup(
+        structures.groups.UserGroup()
+      )
+      group = response.body as UserGroup
+    })
+
+    it("forbids updating roles for an app the user does not build", async () => {
+      await config.withUser(builder, async () => {
+        await config.api.groups.updateGroupApps(
+          group._id!,
+          {
+            add: [{ appId: disallowedAppId, roleId: "ADMIN" }],
+          },
+          { expect: 403 }
+        )
+      })
+    })
+
+    it("forbids a mixed update containing an unauthorized app", async () => {
+      await config.withUser(builder, async () => {
+        await config.api.groups.updateGroupApps(
+          group._id!,
+          {
+            add: [{ appId: allowedAppId, roleId: "BASIC" }],
+            remove: [{ appId: disallowedAppId }],
+          },
+          { expect: 403 }
+        )
+      })
+    })
+  })
+
+  describe("update group app validation", () => {
+    let group: UserGroup
+
+    beforeAll(async () => {
+      const response = await config.api.groups.saveGroup(
+        structures.groups.UserGroup()
+      )
+      group = response.body as UserGroup
+    })
+
+    it.each([
+      { add: "" },
+      { add: 0 },
+      { add: false },
+      { remove: "" },
+      { remove: 0 },
+      { remove: false },
+    ])("rejects a malformed list value: %p", async body => {
+      await config.request
+        .post(`/api/global/groups/${group._id}/apps`)
+        .send(body)
+        .set(config.defaultHeaders())
+        .expect(400)
+    })
+
+    it("rejects malformed app entries", async () => {
+      await config.request
+        .post(`/api/global/groups/${group._id}/apps`)
+        .send({ add: [null] })
+        .set(config.defaultHeaders())
+        .expect(400)
+    })
+
+    it.each(["", "   "])("rejects a blank app ID: %p", async appId => {
+      await config.request
+        .post(`/api/global/groups/${group._id}/apps`)
+        .send({ add: [{ appId, roleId: "BASIC" }] })
+        .set(config.defaultHeaders())
+        .expect(400)
+    })
+
+    it.each(["", "   "])("rejects a blank role ID: %p", async roleId => {
+      await config.request
+        .post(`/api/global/groups/${group._id}/apps`)
+        .send({ add: [{ appId: "app_test", roleId }] })
+        .set(config.defaultHeaders())
+        .expect(400)
+    })
+
+    it("normalizes internal app updates", async () => {
+      await config.request
+        .post(`/api/global/groups/${group._id}/apps`)
+        .send({ add: [{ appId: " app_internal ", roleId: " BASIC " }] })
+        .set({
+          ...config.internalAPIHeaders(),
+          ...config.tenantIdHeaders(),
+        })
+        .expect(200)
+    })
+  })
+
+  describe("with basic role", () => {
+    it("fetch should return forbidden", async () => {
+      const user = await config.createUser({
+        builder: { global: false },
+        admin: { global: false },
+      })
+
+      await config.withUser(user, async () => {
+        await config.api.groups.fetch({ expect: 403 })
       })
     })
   })

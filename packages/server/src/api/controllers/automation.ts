@@ -4,6 +4,8 @@ import {
   db as dbCore,
   events,
   HTTPError,
+  roles,
+  users,
 } from "@budibase/backend-core"
 import { automations, features } from "@budibase/pro"
 import { sdk as coreSdk } from "@budibase/shared-core"
@@ -11,6 +13,7 @@ import { BuilderSocketEvent } from "@budibase/shared-core"
 import {
   Automation,
   AutomationActionStepId,
+  AutomationStatus,
   ClearAutomationLogRequest,
   ClearAutomationLogResponse,
   CreateAutomationRequest,
@@ -23,6 +26,8 @@ import {
   GetAutomationActionDefinitionsResponse,
   GetAutomationStepDefinitionsResponse,
   GetAutomationTriggerDefinitionsResponse,
+  PermissionLevel,
+  PermissionType,
   SearchAutomationLogsRequest,
   SearchAutomationLogsResponse,
   Table,
@@ -40,6 +45,7 @@ import {
 } from "@budibase/types"
 import { testConnection } from "../../automations/email"
 import { getActionDefinitions as actionDefs } from "../../automations/actions"
+import { sanitizeAutomationTestResult } from "../../automations/sanitizeTestResult"
 import * as triggers from "../../automations/triggers"
 import {
   AutomationTestProgressEvent,
@@ -52,11 +58,9 @@ import { DocumentType } from "../../db/utils"
 import env from "../../environment"
 import sdk from "../../sdk"
 import { isMaskedPassword } from "../../sdk/workspace/automations/utils"
+import { getValidProjectIdsForDuplication } from "../../sdk/workspace/projects/utils"
 import { isQsTrue } from "../../utilities"
-import {
-  resolveProjectIds,
-  resolveUpdatedProjectIds,
-} from "../../utilities/projects"
+import { projectAssignmentResult } from "../../utilities/projects"
 import { withTestFlag } from "../../utilities/redis"
 import { builderSocket } from "../../websockets"
 
@@ -66,18 +70,25 @@ import { builderSocket } from "../../websockets"
  *                       *
  *************************/
 
-export async function create(
+async function createUnlocked(
   ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
 ) {
-  let automation = ctx.request.body
+  const { sourceAutomationId, ...automation } = ctx.request.body
 
   // call through to update if already exists
   if (automation._id && automation._rev) {
-    await update(ctx)
+    await updateUnlocked(ctx)
     return
   }
 
-  automation.projectIds = await resolveProjectIds(automation.projectIds)
+  const restoringDeletedAutomation = ctx.method === "PUT" && !!automation._id
+  const sourceAutomation =
+    sourceAutomationId && !restoringDeletedAutomation
+      ? await sdk.automations.get(sourceAutomationId)
+      : undefined
+  automation.projectIds = sourceAutomation
+    ? await getValidProjectIdsForDuplication(sourceAutomation.projectIds)
+    : await sdk.projects.resolveProjectIds(automation.projectIds)
   automation.appId = ctx.appId
 
   let createdAutomation: Automation
@@ -102,38 +113,80 @@ export async function create(
     createdAutomation = await sdk.automations.create(automation)
   }
 
+  let projectAssignment
+  // A history restore replays the saved snapshot, including its exclusions.
+  if (!restoringDeletedAutomation) {
+    projectAssignment = await projectAssignmentResult(
+      sdk.projects.propagateProjectDependencyChanges({
+        rootResourceId: createdAutomation._id!,
+        currentProjectIds: createdAutomation.projectIds,
+        previousProjectIds: sourceAutomation?.projectIds,
+        previousResource: sourceAutomation,
+        savedResource: createdAutomation,
+      })
+    )
+  }
+
   ctx.body = {
     message: "Automation created successfully",
     automation: createdAutomation,
+    projectAssignment,
   }
-  builderSocket?.emitAutomationUpdate(ctx, automation)
+  builderSocket?.emitAutomationUpdate(ctx, createdAutomation)
+}
+
+async function updateUnlocked(
+  ctx: UserCtx<UpdateAutomationRequest, UpdateAutomationResponse>
+) {
+  const { sourceAutomationId: _sourceAutomationId, ...automation } =
+    ctx.request.body
+  automation.appId = ctx.appId
+
+  // Call through to create if it doesn't exist
+  if (!automation._id || !automation._rev) {
+    await createUnlocked(ctx)
+    return
+  }
+
+  const existingAutomation = await sdk.automations.get(automation._id)
+  automation.projectIds = await sdk.projects.resolveUpdatedProjectIds({
+    projectIds: automation.projectIds,
+    currentProjectIds: existingAutomation.projectIds,
+  })
+
+  const updatedAutomation = await sdk.automations.update(automation)
+  const projectAssignment = await projectAssignmentResult(
+    sdk.projects.propagateProjectDependencyChanges({
+      rootResourceId: updatedAutomation._id!,
+      currentProjectIds: updatedAutomation.projectIds,
+      previousProjectIds: existingAutomation.projectIds,
+      previousResource: existingAutomation,
+      savedResource: updatedAutomation,
+    })
+  )
+
+  ctx.body = {
+    message: `Automation ${automation._id} updated successfully.`,
+    automation: updatedAutomation,
+    projectAssignment,
+  }
+  builderSocket?.emitAutomationUpdate(ctx, updatedAutomation)
+}
+
+export async function create(
+  ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
+) {
+  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
+    createUnlocked(ctx)
+  )
 }
 
 export async function update(
   ctx: UserCtx<UpdateAutomationRequest, UpdateAutomationResponse>
 ) {
-  let automation = ctx.request.body
-  automation.appId = ctx.appId
-
-  // Call through to create if it doesn't exist
-  if (!automation._id || !automation._rev) {
-    await create(ctx)
-    return
-  }
-
-  const existingAutomation = await sdk.automations.get(automation._id)
-  automation.projectIds = await resolveUpdatedProjectIds(
-    automation.projectIds,
-    existingAutomation.projectIds
+  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
+    updateUnlocked(ctx)
   )
-
-  const updatedAutomation = await sdk.automations.update(automation)
-
-  ctx.body = {
-    message: `Automation ${automation._id} updated successfully.`,
-    automation: updatedAutomation,
-  }
-  builderSocket?.emitAutomationUpdate(ctx, automation)
 }
 
 export async function fetch(ctx: UserCtx<void, FetchAutomationResponse>) {
@@ -307,6 +360,7 @@ export async function trigger(
         {
           fields: ctx.request.body.fields,
           user: sdk.users.getUserContextBindings(ctx.user),
+          triggeredBy: sdk.platformActions.getUserOrigin(ctx.user),
           timeout:
             ctx.request.body.timeout * 1000 || env.AUTOMATION_THREAD_TIMEOUT,
         },
@@ -320,7 +374,11 @@ export async function trigger(
       let collectedValue = response.steps.find(
         step => step.stepId === AutomationActionStepId.COLLECT
       )
-      ctx.body = collectedValue?.outputs
+      ctx.body = collectedValue?.outputs ?? {
+        success:
+          response.status === AutomationStatus.SUCCESS ||
+          response.status === AutomationStatus.STOPPED,
+      }
     } catch (err: any) {
       if (err.message) {
         ctx.throw(400, err.message)
@@ -329,17 +387,11 @@ export async function trigger(
       }
     }
   } else {
-    if (
-      ctx.appId &&
-      !dbCore.isProdWorkspaceID(ctx.appId) &&
-      !env.ALLOW_DEV_AUTOMATIONS
-    ) {
-      ctx.throw(400, "Only apps in production support this endpoint")
-    }
     await triggers.externalTrigger(automation, {
       ...ctx.request.body,
       appId: ctx.appId,
       user: sdk.users.getUserContextBindings(ctx.user),
+      triggeredBy: sdk.platformActions.getUserOrigin(ctx.user),
     })
     ctx.body = {
       message: `Automation ${automation._id} has been triggered.`,
@@ -377,7 +429,43 @@ export async function test(
   const asyncFlag =
     isQsTrue(String(query?.async)) || isQsTrue(String(bodyAsync))
 
-  const { async: _async, ...testBody } = body
+  const { async: _async, previewRoleId, ...testBody } = body
+
+  let testUser = ctx.user
+  if (previewRoleId !== undefined) {
+    if (!users.isAdminOrBuilder(ctx.user, appId)) {
+      throw new HTTPError(
+        "Only builders or admins can select a preview role",
+        403
+      )
+    }
+    if (typeof previewRoleId !== "string") {
+      throw new HTTPError("Preview role must be a string", 400)
+    }
+    const previewRole = await roles.getRole(previewRoleId)
+    if (!previewRole?._id) {
+      throw new HTTPError("Preview role not found", 400)
+    }
+    testUser = {
+      ...ctx.user,
+      roleId: previewRole._id,
+    }
+
+    if (coreSdk.automations.isAppAction(automation)) {
+      const canExecute = await sdk.permissions.canRoleAccessResource({
+        roleId: previewRole._id,
+        resourceId: automation._id!,
+        permissionType: PermissionType.AUTOMATION,
+        permissionLevel: PermissionLevel.EXECUTE,
+      })
+      if (!canExecute) {
+        throw new HTTPError(
+          "The selected role does not have permission to run this automation",
+          400
+        )
+      }
+    }
+  }
 
   let table: Table | undefined
   if (coreSdk.automations.isRowAction(automation) && testBody.row?.tableId) {
@@ -395,10 +483,11 @@ export async function test(
   const emitProgress = (event: ProgressEventInput) => {
     const payload: AutomationTestProgressEvent = {
       ...event,
+      result: sanitizeAutomationTestResult(event.result),
       automationId: automation._id!,
       appId,
     }
-    recordTestProgress(appId, automation._id!, payload)
+    recordTestProgress(appId, automation._id!, payload, ctx.user._id)
     builderSocket?.emitToRoom(
       ctx,
       ctx.appId,
@@ -413,23 +502,32 @@ export async function test(
     const result = await withTestFlag(automation._id!, async () => {
       await updateTestHistory(automation, { ...testBody, occurredAt })
       const input = prepareTestInput(testBody)
-      const user = sdk.users.getUserContextBindings(ctx.user)
+      const user = sdk.users.getUserContextBindings(testUser)
+      // The developer who ran Test, regardless of the preview role or the
+      // configured trigger
+      const triggeredBy = sdk.platformActions.getUserOrigin(ctx.user)
       return await triggers.externalTrigger(
         { ...automation, disabled: false },
-        { ...{ ...input, ...(table ? { table } : {}) }, appId, user },
+        {
+          ...{ ...input, ...(table ? { table } : {}) },
+          appId,
+          user,
+          triggeredBy,
+        },
         { getResponses: true, onProgress: emitProgress, isTestRun: true }
       )
     })
     await events.automation.tested(automation)
+    const sanitizedResult = sanitizeAutomationTestResult(result)
     emitProgress({
       status: "complete",
       occurredAt: Date.now(),
-      result,
+      result: sanitizedResult,
     })
-    return result
+    return sanitizedResult
   }
 
-  clearTestProgress(appId, automation._id!)
+  clearTestProgress(appId, automation._id!, ctx.user._id)
 
   if (asyncFlag) {
     ctx.status = 202
@@ -444,11 +542,11 @@ export async function test(
     return
   }
 
-  ctx.body = await runTest()
+  ctx.body = (await runTest()) as TestAutomationResponse
 }
 
 export async function testStatus(ctx: UserCtx<void, unknown>) {
   const automationId = ctx.params.id
-  const status = getTestProgress(ctx.appId, automationId)
+  const status = getTestProgress(ctx.appId, automationId, ctx.user._id)
   ctx.body = status || {}
 }

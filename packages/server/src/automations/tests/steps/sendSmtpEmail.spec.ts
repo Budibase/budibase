@@ -1,4 +1,4 @@
-import { SendEmailResponse, SmtpEmailStepInputs } from "@budibase/types"
+import type { SendEmailResponse, SmtpEmailStepInputs } from "@budibase/types"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import * as workerRequests from "../../../utilities/workerRequests"
 import { createAutomationBuilder } from "../utilities/AutomationTestBuilder"
@@ -15,6 +15,9 @@ function generateResponse(to: string, from: string): SendEmailResponse {
       from: from,
       to: [to],
     },
+    envelopeTime: 0,
+    messageTime: 0,
+    messageSize: 0,
     messageId: "messageId",
     pending: [],
     rejected: [],
@@ -106,6 +109,24 @@ describe("SMTP email automations", () => {
     })
   })
 
+  it("resolves the subject binding once before sending it to the worker", async () => {
+    jest
+      .mocked(workerRequests.sendSmtpEmail)
+      .mockResolvedValueOnce(
+        generateResponse("user1@example.com", "admin@example.com")
+      )
+    await createAutomationBuilder(config)
+      .onAppAction()
+      .sendSmtpEmail(
+        smtpInputs({ subject: "Request from {{ trigger.fields.name }}" })
+      )
+      .test({ fields: { name: "{{ company }}" } })
+
+    expect(workerRequests.sendSmtpEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: "Request from {{ company }}" })
+    )
+  })
+
   it("should provide default contents when none are supplied", async () => {
     jest
       .spyOn(workerRequests, "sendSmtpEmail")
@@ -135,6 +156,26 @@ describe("SMTP email automations", () => {
       attachments: undefined,
       invite: undefined,
     })
+  })
+
+  it("should allow the SMTP configuration to provide the from address", async () => {
+    jest
+      .spyOn(workerRequests, "sendSmtpEmail")
+      .mockImplementationOnce(async () =>
+        generateResponse("user1@example.com", "configured@example.com")
+      )
+
+    const { steps } = await createAutomationBuilder(config)
+      .onAppAction()
+      .sendSmtpEmail(smtpInputs({ from: undefined }))
+      .test({ fields: {} })
+
+    expect(steps[0].outputs.success).toEqual(true)
+    expect(workerRequests.sendSmtpEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: undefined,
+      })
+    )
   })
 
   it("should support a single attachment without an invite", async () => {

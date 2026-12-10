@@ -5,13 +5,18 @@ import {
   saveGlobalUser,
 } from "../../../utilities/workerRequests"
 import { publicApiUserFix } from "../../../utilities/users"
-import { db as dbCore } from "@budibase/backend-core"
+import { db as dbCore, users } from "@budibase/backend-core"
 import { search as stringSearch } from "./utils"
 import type { UserCtx, User } from "@budibase/types"
+import { Feature } from "@budibase/types"
 import type { Next } from "koa"
 import { sdk } from "@budibase/pro"
 import { isEqual, cloneDeep } from "lodash"
-import { validateGlobalRoleUpdate } from "./globalRoleValidation"
+import {
+  validateBuilderAppUpdate,
+  validateGlobalRoleUpdate,
+  validateRolesUpdate,
+} from "./globalRoleValidation"
 
 function rolesRemoved(base: User, ctx: UserCtx) {
   return (
@@ -25,14 +30,55 @@ const NO_ROLES_MSG =
   "Roles/admin/builder can only be set on business/enterprise licenses - input ignored."
 
 async function createUpdateResponse(ctx: UserCtx, user?: User) {
+  if (
+    user &&
+    ctx.request.body.password !== undefined &&
+    !users.isAdmin(ctx.user) &&
+    !isLoggedInUser(ctx, user)
+  ) {
+    ctx.throw(403, "User does not have permission to update this password.")
+  }
+  if (ctx.request.body.userGroups !== undefined) {
+    const unchanged =
+      user &&
+      isEqual(
+        [...ctx.request.body.userGroups].sort(),
+        [...(user.userGroups || [])].sort()
+      )
+    if (unchanged) {
+      delete ctx.request.body.userGroups
+    } else {
+      if (!users.isAdmin(ctx.user)) {
+        ctx.throw(403, "Only global admins can update user group memberships.")
+      }
+      await sdk.features.checkFeatures([
+        Feature.EXPANDED_PUBLIC_API,
+        Feature.USER_GROUPS,
+      ])
+    }
+  }
   const base = cloneDeep(ctx.request.body)
   ctx = await sdk.publicApi.users.roleCheck(ctx, user)
+  const requestedApps = ctx.request.body.builder?.apps
   validateGlobalRoleUpdate(ctx, {
     admin: !!ctx.request.body.admin?.global !== !!user?.admin?.global,
     builder: !!ctx.request.body.builder?.global !== !!user?.builder?.global,
   })
+  validateBuilderAppUpdate({
+    ctx,
+    requestedApps,
+    currentBuilder: user?.builder,
+  })
+  validateRolesUpdate({
+    ctx,
+    requestedRoles: ctx.request.body.roles,
+    currentRoles: user?.roles,
+  })
   // check the ctx before any updates to it
   const removed = rolesRemoved(base, ctx)
+  if (user && ctx.request.body.roles === undefined) {
+    ctx.request.body.roles = user.roles || {}
+  }
   ctx = publicApiUserFix(ctx)
   const response = await saveGlobalUser(ctx)
   ctx.body = await getUser(ctx, response._id)
@@ -66,6 +112,15 @@ export async function search(ctx: UserCtx, next: Next) {
 }
 
 export async function create(ctx: UserCtx, next: Next) {
+  if (
+    ctx.request.body._id !== undefined ||
+    ctx.request.body._rev !== undefined
+  ) {
+    ctx.throw(
+      400,
+      "User IDs and revisions cannot be supplied when creating a user"
+    )
+  }
   await createUpdateResponse(ctx)
   await next()
 }

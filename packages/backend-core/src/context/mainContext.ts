@@ -1,7 +1,11 @@
 import {
+  type ActionSourceContext,
   Database,
   IdentityContext,
   License,
+  type PlatformActionEnvironment,
+  type PlatformActionSessionMetadata,
+  type PlatformActionSessionMetadataScope,
   Snippet,
   Table,
   Workspace,
@@ -37,6 +41,17 @@ export function getAuditLogDBName(tenantId?: string) {
     return StaticDatabases.AUDIT_LOGS.name
   } else {
     return `${tenantId}${SEPARATOR}${StaticDatabases.AUDIT_LOGS.name}`
+  }
+}
+
+export function getRequestsDBName(tenantId?: string) {
+  if (!tenantId) {
+    tenantId = getTenantId()
+  }
+  if (tenantId === DEFAULT_TENANT_ID) {
+    return StaticDatabases.REQUESTS.name
+  } else {
+    return `${tenantId}${SEPARATOR}${StaticDatabases.REQUESTS.name}`
   }
 }
 
@@ -290,6 +305,40 @@ export function getAutomationId(): string | undefined {
   return context?.automationId
 }
 
+export function doInPlatformActionSessionContext<T>(
+  scope: PlatformActionSessionMetadataScope,
+  task: () => T
+) {
+  return newContext({ platformActionSession: scope }, task)
+}
+
+// Only returns metadata captured for this exact source, so an action emitted
+// for another session inside this scope never inherits it
+export function getPlatformActionSessionMetadata({
+  sourceType,
+  sourceId,
+}: ActionSourceContext): PlatformActionSessionMetadata | undefined {
+  const scope = Context.get()?.platformActionSession
+  if (scope?.sourceType !== sourceType || scope.sourceId !== sourceId) {
+    return undefined
+  }
+  const { asset, triggeredBy } = scope
+  if (!asset && !triggeredBy) {
+    return undefined
+  }
+  return { asset, triggeredBy }
+}
+
+export const getPlatformActionEnvironment = (): PlatformActionEnvironment => {
+  const workspaceId = getWorkspaceId()
+  if (!workspaceId) {
+    throw new Error(
+      "Unable to retrieve platform action environment - no workspace ID."
+    )
+  }
+  return conversions.isDevWorkspaceID(workspaceId) ? "dev" : "prod"
+}
+
 export function getWorkspaceId(): string | undefined {
   const context = Context.get()
   const foundId = context?.appId
@@ -406,6 +455,13 @@ export function getAuditLogsDB(): Database {
   return getDB(getAuditLogDBName())
 }
 
+export function getRequestsDB(): Database {
+  if (!getTenantId()) {
+    throw new Error("No tenant ID found - cannot open requests DB")
+  }
+  return getDB(getRequestsDBName())
+}
+
 /**
  * Gets the workspace database based on whatever the request
  * contained, dev or prod.
@@ -488,7 +544,10 @@ export async function doInFeatureFlagOverrideContext<T>(
   value: Record<string, boolean>,
   callback: () => Promise<T>
 ) {
-  return await newContext({ featureFlagOverrides: value }, callback)
+  return await newContext(
+    { featureFlagOverrides: value, featureFlagCache: {} },
+    callback
+  )
 }
 
 export function getTableForView(viewId: string): Table | undefined {

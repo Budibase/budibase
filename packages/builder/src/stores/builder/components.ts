@@ -19,7 +19,7 @@ import { getComponentFieldOptions } from "@/helpers/formFields"
 import { selectedScreen } from "./screens"
 import {
   screenStore,
-  appStore,
+  workspaceStore,
   previewStore,
   tables,
   componentTreeNodesStore,
@@ -64,6 +64,8 @@ export const INITIAL_COMPONENTS_STATE: ComponentState = {
 }
 
 export class ComponentStore extends BudiStore<ComponentState> {
+  private resetVersion = 0
+
   constructor() {
     super(INITIAL_COMPONENTS_STATE)
     this.reset = this.reset.bind(this)
@@ -102,6 +104,7 @@ export class ComponentStore extends BudiStore<ComponentState> {
    * Reset the component store to default values
    */
   reset() {
+    this.resetVersion++
     this.store.set({ ...INITIAL_COMPONENTS_STATE })
   }
 
@@ -122,16 +125,25 @@ export class ComponentStore extends BudiStore<ComponentState> {
       key.startsWith("plugin/")
     )
 
-    // Update store
+    // Update store. Plugins can be installed, updated or deleted while the
+    // builder is open, so their cached settings are dropped and rebuilt from
+    // the new definitions when next needed.
     this.update(state => ({
       ...state,
       components,
       customComponents,
+      settingsCache: Object.fromEntries(
+        Object.entries(state.settingsCache).filter(
+          ([type]) => !type.startsWith("plugin/")
+        )
+      ),
     }))
 
     // Sync client features to app store
-    appStore.syncClientFeatures(components.features)
-    appStore.syncClientTypeSupportPresets(components?.typeSupportPresets ?? {})
+    workspaceStore.syncClientFeatures(components.features)
+    workspaceStore.syncClientTypeSupportPresets(
+      components?.typeSupportPresets ?? {}
+    )
 
     return components
   }
@@ -722,14 +734,9 @@ export class ComponentStore extends BudiStore<ComponentState> {
     }
     let newComponentId = ""
 
-    // Remove copied component if cutting, regardless if pasting works
-    let componentToPaste = cloneDeep(state.componentToPaste)
-    if (componentToPaste.isCut) {
-      this.update(state => {
-        delete state.componentToPaste
-        return state
-      })
-    }
+    const clipboard = state.componentToPaste
+    const resetVersion = this.resetVersion
+    let componentToPaste = cloneDeep(clipboard)
 
     // Patch screen
     const patch = (screen: Screen) => {
@@ -740,7 +747,17 @@ export class ComponentStore extends BudiStore<ComponentState> {
       }
       const cut = componentToPaste.isCut
       const sourceScreenId = componentToPaste.screenId
-      const originalId = componentToPaste._id
+      if (cut && sourceScreenId === screen._id) {
+        if (findComponent(componentToPaste, targetComponent._id!)) {
+          return false
+        }
+        const parent = findComponentParent(screen.props, componentToPaste._id)
+        if (parent) {
+          parent._children = parent._children!.filter(
+            child => child._id !== componentToPaste._id
+          )
+        }
+      }
       delete componentToPaste.isCut
       delete componentToPaste.screenId
 
@@ -760,16 +777,6 @@ export class ComponentStore extends BudiStore<ComponentState> {
           ) {
             delete componentToPaste._styles.normal[style]
           }
-        }
-      }
-
-      // Delete old component if cutting
-      if (cut) {
-        const parent = findComponentParent(screen.props, originalId)
-        if (parent?._children) {
-          parent._children = parent._children.filter(
-            (component: Component) => component._id !== originalId
-          )
         }
       }
 
@@ -804,7 +811,30 @@ export class ComponentStore extends BudiStore<ComponentState> {
       }
     }
     const targetScreenId = targetScreen?._id ?? state.selectedScreenId ?? null
-    await screenStore.patch(patch, targetScreenId)
+    if (clipboard.isCut) {
+      this.update(state => {
+        delete state.componentToPaste
+        return state
+      })
+    }
+    let savedScreen: Screen | void = undefined
+    try {
+      savedScreen = await screenStore.patch(patch, targetScreenId)
+    } finally {
+      if (
+        !savedScreen &&
+        clipboard.isCut &&
+        resetVersion === this.resetVersion
+      ) {
+        this.update(state => ({
+          ...state,
+          componentToPaste: state.componentToPaste || clipboard,
+        }))
+      }
+    }
+    if (!savedScreen || resetVersion !== this.resetVersion) {
+      return
+    }
 
     // Select the new component
     if (selectComponent) {
@@ -1315,7 +1345,8 @@ export class ComponentStore extends BudiStore<ComponentState> {
 
   /**
    * Retrieve an array of the component settings.
-   * These settings are cached because they cannot change at run time.
+   * Built-in component settings are cached because they cannot change at run
+   * time. Plugin settings are cached too, but refreshDefinitions clears them.
    * Searches a component's definition for a setting matching a certain predicate.
    */
   getComponentSettings(componentType: string) {

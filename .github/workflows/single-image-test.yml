@@ -1,0 +1,87 @@
+name: Single Image Validation
+
+on:
+  pull_request:
+    paths:
+      - "hosting/single/**"
+      - "scripts/build-single-image.sh"
+      - "scripts/test-single-image.sh"
+      - ".github/workflows/single-image-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: 0
+
+jobs:
+  structure-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Configure AWS credentials for ECR Public
+        id: aws-credentials
+        if: >-
+          github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::545012296077:role/github-actions-ecr-public
+          aws-region: us-east-1
+          retry-max-attempts: 1
+
+      - name: Log in to ECR Public
+        if: steps.aws-credentials.outcome == 'success'
+        continue-on-error: true
+        run: |
+          aws ecr-public get-login-password --region us-east-1 \
+            | docker login --username AWS --password-stdin public.ecr.aws
+
+      - name: Scrub AWS credentials from the job environment
+        if: steps.aws-credentials.conclusion != 'skipped'
+        run: |
+          {
+            echo "AWS_ACCESS_KEY_ID="
+            echo "AWS_SECRET_ACCESS_KEY="
+            echo "AWS_SESSION_TOKEN="
+            echo "AWS_REGION="
+            echo "AWS_DEFAULT_REGION="
+          } >> "$GITHUB_ENV"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Free disk space for the single image build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Restore hoisted node_modules cache
+        id: hoisted-modules-cache-restore
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+
+      - name: Install dependencies
+        if: steps.hoisted-modules-cache-restore.outputs.cache-hit != 'true'
+        run: yarn --frozen-lockfile
+
+      - name: Build and test the single image
+        run: yarn test:docker:single

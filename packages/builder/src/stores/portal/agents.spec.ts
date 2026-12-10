@@ -3,9 +3,12 @@ import { get } from "svelte/store"
 import {
   KnowledgeBaseFileSourceType,
   KnowledgeBaseFileStatus,
+  AgentKnowledgeSourceSyncRunStatus,
+  ToolType,
   type Agent,
   type AgentFileUploadResponse,
   type KnowledgeBaseFile,
+  type ToolMetadata,
 } from "@budibase/types"
 import { API } from "@/api"
 import { AgentsStore } from "./agents"
@@ -14,10 +17,12 @@ vi.mock("@/api", () => {
   return {
     API: {
       fetchAgents: vi.fn(),
+      fetchTools: vi.fn(),
       updateAgent: vi.fn(),
       fetchAgentKnowledge: vi.fn(),
       uploadOperationFile: vi.fn(),
       deleteOperationFile: vi.fn(),
+      retryOperationFile: vi.fn(),
       syncOperationKnowledgeSources: vi.fn(),
       resetOperationKnowledgeBaseStore: vi.fn(),
     },
@@ -25,9 +30,11 @@ vi.mock("@/api", () => {
 })
 
 const fetchAgents = vi.mocked(API.fetchAgents)
+const fetchTools = vi.mocked(API.fetchTools)
 const fetchAgentKnowledge = vi.mocked(API.fetchAgentKnowledge)
 const uploadOperationFile = vi.mocked(API.uploadOperationFile)
 const deleteOperationFile = vi.mocked(API.deleteOperationFile)
+const retryOperationFile = vi.mocked(API.retryOperationFile)
 const syncOperationKnowledgeSources = vi.mocked(
   API.syncOperationKnowledgeSources
 )
@@ -35,9 +42,14 @@ const resetOperationKnowledgeBaseStore = vi.mocked(
   API.resetOperationKnowledgeBaseStore
 )
 
+const knowledgeConfiguration = { knowledgeSearchConfigured: true }
+
 const createEmptyState = () => ({
   agents: [] as Agent[],
   tools: [],
+  toolsLoading: false,
+  toolsLoaded: false,
+  toolsLoadFailed: false,
   agentsLoaded: false,
   knowledgeByOperation: {},
   knowledgeUploadByOperation: {},
@@ -62,17 +74,14 @@ describe("agentsStore sharepoint and file syncing", () => {
   it("syncOperationKnowledgeSources refreshes knowledge after sync", async () => {
     syncOperationKnowledgeSources.mockResolvedValue({
       agentId: "agent_1",
-      synced: 2,
-      failed: 0,
-      alreadySynced: 1,
-      deleted: 0,
-      unsupported: 0,
-      totalDiscovered: 3,
+      sourceId: "site-1",
+      status: AgentKnowledgeSourceSyncRunStatus.QUEUED,
     })
     fetchAgentKnowledge.mockResolvedValue({
       operations: {
         operation_1: { files: [], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     const result = await store.syncOperationKnowledgeSources(
@@ -87,7 +96,7 @@ describe("agentsStore sharepoint and file syncing", () => {
       "site-1"
     )
     expect(fetchAgentKnowledge).toHaveBeenCalledWith("agent_1")
-    expect(result.synced).toBe(2)
+    expect(result.status).toBe(AgentKnowledgeSourceSyncRunStatus.QUEUED)
   })
 
   it("fetchAgentKnowledge stores all operation knowledge", async () => {
@@ -96,7 +105,7 @@ describe("agentsStore sharepoint and file syncing", () => {
         _id: "kb_file_1",
         knowledgeBaseId: "kb_1",
         source: {
-          type: KnowledgeBaseFileSourceType.SHAREPOINT,
+          type: KnowledgeBaseFileSourceType.SHAREPOINT_SITE,
           knowledgeSourceId: "source-1",
           siteId: "site-1",
           driveId: "drive-1",
@@ -115,6 +124,7 @@ describe("agentsStore sharepoint and file syncing", () => {
         operation_1: { files, sharePointSources: [] },
         operation_2: { files: [], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     const response = await store.fetchAgentKnowledge("agent_1")
@@ -151,6 +161,7 @@ describe("agentsStore sharepoint and file syncing", () => {
       operations: {
         operation_1: { files: [], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     await store.fetchAgentKnowledge("agent_1")
@@ -166,6 +177,7 @@ describe("agentsStore sharepoint and file syncing", () => {
       operations: {
         operation_1: { files: [], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     await store.fetchAgentKnowledge("agent_1")
@@ -181,6 +193,7 @@ describe("agentsStore sharepoint and file syncing", () => {
       operations: {
         operation_1: { files: [], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     await store.ensureOperationKnowledgeLoaded("agent_1", "operation_1")
@@ -201,6 +214,7 @@ describe("agentsStore sharepoint and file syncing", () => {
       operations: {
         operation_1: { files: [processingFile], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     await store.fetchAgentKnowledge("agent_1")
@@ -214,6 +228,61 @@ describe("agentsStore sharepoint and file syncing", () => {
 
     await vi.advanceTimersByTimeAsync(1000)
     expect(fetchAgentKnowledge).toHaveBeenCalledTimes(1)
+  })
+
+  it("polls while a SharePoint sync is queued", async () => {
+    vi.useFakeTimers()
+    fetchAgentKnowledge.mockResolvedValue({
+      operations: {
+        operation_1: {
+          files: [],
+          sharePointSources: [
+            {
+              sourceId: "source-1",
+              runStatus: AgentKnowledgeSourceSyncRunStatus.QUEUED,
+              syncedCount: 0,
+              failedCount: 0,
+              processingCount: 0,
+              totalCount: 0,
+            },
+          ],
+        },
+      },
+      configuration: knowledgeConfiguration,
+    })
+
+    await store.fetchAgentKnowledge("agent_1")
+    fetchAgentKnowledge.mockClear()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(fetchAgentKnowledge).toHaveBeenCalledWith("agent_1")
+  })
+
+  it("does not poll when a SharePoint source has no sync state", async () => {
+    vi.useFakeTimers()
+    fetchAgentKnowledge.mockResolvedValue({
+      operations: {
+        operation_1: {
+          files: [],
+          sharePointSources: [
+            {
+              sourceId: "source-1",
+              syncedCount: 0,
+              failedCount: 0,
+              processingCount: 0,
+              totalCount: 0,
+            },
+          ],
+        },
+      },
+      configuration: knowledgeConfiguration,
+    })
+
+    await store.fetchAgentKnowledge("agent_1")
+    fetchAgentKnowledge.mockClear()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(fetchAgentKnowledge).not.toHaveBeenCalled()
   })
 })
 
@@ -265,6 +334,7 @@ describe("AgentsStore file operations", () => {
       operations: {
         operation_1: { files: [], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     await store.removeOperationKnowledgeFile("agent_1", "operation_1", "file_1")
@@ -292,6 +362,7 @@ describe("AgentsStore file operations", () => {
       operations: {
         operation_1: { files: [uploadedFile], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     const file = new File(["hello"], "notes.txt", { type: "text/plain" })
@@ -306,9 +377,200 @@ describe("AgentsStore file operations", () => {
     expect(fetchAgentKnowledge).toHaveBeenCalledWith("agent_1")
     expect(store.getOperationUploadState("agent_1", "operation_1")).toEqual({
       pendingUploads: [],
+      rejectedUploads: [],
       uploading: false,
       progress: "",
     })
+  })
+
+  it.each([400, 413, 415, 422])(
+    "uploadOperationFiles keeps HTTP %s validation failures as non-retryable rejections",
+    async status => {
+      uploadOperationFile.mockRejectedValue({
+        message: "Unsupported file type for knowledge ingestion",
+        status,
+      })
+
+      const file = new File(["hello"], "notes.bin")
+      await store.uploadOperationFiles("agent_1", "operation_1", [file])
+
+      expect(
+        store.getOperationUploadState("agent_1", "operation_1").rejectedUploads
+      ).toEqual([
+        expect.objectContaining({
+          file,
+          filename: "notes.bin",
+          reason: "Unsupported file type for knowledge ingestion",
+          retryable: false,
+        }),
+      ])
+    }
+  )
+
+  it.each([408, 429, 500, 503])(
+    "uploadOperationFiles allows retrying HTTP %s failures",
+    async status => {
+      uploadOperationFile.mockRejectedValue({ message: "Try again", status })
+      await store.uploadOperationFiles("agent_1", "operation_1", [
+        new File(["hello"], "notes.txt"),
+      ])
+
+      expect(
+        store.getOperationUploadState("agent_1", "operation_1").rejectedUploads
+      ).toEqual([
+        expect.objectContaining({ reason: "Try again", retryable: true }),
+      ])
+    }
+  )
+
+  it("uploadOperationFiles marks oversized uploads as not retryable", async () => {
+    const file = new File(["hello"], "huge.pdf")
+    Object.defineProperty(file, "size", { value: 101 * 1024 * 1024 })
+
+    await store.uploadOperationFiles("agent_1", "operation_1", [file])
+
+    expect(uploadOperationFile).not.toHaveBeenCalled()
+    expect(
+      store.getOperationUploadState("agent_1", "operation_1").rejectedUploads
+    ).toEqual([
+      expect.objectContaining({
+        filename: "huge.pdf",
+        reason: "File exceeds the 100MB limit",
+        retryable: false,
+      }),
+    ])
+  })
+
+  it("retryRejectedUpload re-uploads the same file and clears the rejection", async () => {
+    const uploadedFile = {
+      _id: "kb_file_1",
+      filename: "notes.txt",
+      status: KnowledgeBaseFileStatus.PROCESSING,
+    } as KnowledgeBaseFile
+    uploadOperationFile.mockRejectedValueOnce({ message: "Bad Gateway" })
+    uploadOperationFile.mockResolvedValueOnce({ file: uploadedFile })
+    fetchAgents.mockResolvedValue({ agents: [] })
+    fetchAgentKnowledge.mockResolvedValue({
+      operations: {
+        operation_1: { files: [uploadedFile], sharePointSources: [] },
+      },
+      configuration: knowledgeConfiguration,
+    })
+    const file = new File(["hello"], "notes.txt")
+    await store.uploadOperationFiles("agent_1", "operation_1", [file])
+    const [rejected] = store.getOperationUploadState(
+      "agent_1",
+      "operation_1"
+    ).rejectedUploads
+
+    await store.retryRejectedUpload({
+      agentId: "agent_1",
+      operationId: "operation_1",
+      tempId: rejected.tempId,
+    })
+
+    expect(uploadOperationFile).toHaveBeenLastCalledWith(
+      "agent_1",
+      "operation_1",
+      file
+    )
+    expect(
+      store.getOperationUploadState("agent_1", "operation_1").rejectedUploads
+    ).toEqual([])
+    expect(
+      store.getOperationKnowledge("agent_1", "operation_1")?.files
+    ).toEqual([uploadedFile])
+  })
+
+  it("keeps a rejected upload available when its individual retry also fails", async () => {
+    const file = new File(["hello"], "notes.txt")
+    uploadOperationFile.mockRejectedValue({
+      message: "Bad Gateway",
+      status: 502,
+    })
+    await store.uploadOperationFiles("agent_1", "operation_1", [file])
+    const [rejected] = store.getOperationUploadState(
+      "agent_1",
+      "operation_1"
+    ).rejectedUploads
+
+    await store.retryRejectedUpload({
+      agentId: "agent_1",
+      operationId: "operation_1",
+      tempId: rejected.tempId,
+    })
+
+    expect(store.getOperationUploadState("agent_1", "operation_1")).toEqual({
+      pendingUploads: [],
+      rejectedUploads: [
+        expect.objectContaining({
+          file,
+          filename: "notes.txt",
+          reason: "Bad Gateway",
+          retryable: true,
+        }),
+      ],
+      uploading: false,
+      progress: "",
+    })
+  })
+
+  it("dismissRejectedUpload removes the rejection", async () => {
+    uploadOperationFile.mockRejectedValue({ message: "Bad Gateway" })
+    await store.uploadOperationFiles("agent_1", "operation_1", [
+      new File(["hello"], "notes.txt"),
+    ])
+    const [rejected] = store.getOperationUploadState(
+      "agent_1",
+      "operation_1"
+    ).rejectedUploads
+
+    store.dismissRejectedUpload({
+      agentId: "agent_1",
+      operationId: "operation_1",
+      tempId: rejected.tempId,
+    })
+
+    expect(
+      store.getOperationUploadState("agent_1", "operation_1").rejectedUploads
+    ).toEqual([])
+  })
+
+  it("retryOperationKnowledgeFile requeues a failed file", async () => {
+    const failedFile = {
+      _id: "kb_file_1",
+      filename: "notes.txt",
+      status: KnowledgeBaseFileStatus.FAILED,
+      errorMessage: "Resource has been exhausted",
+    } as KnowledgeBaseFile
+    const retriedFile = {
+      ...failedFile,
+      status: KnowledgeBaseFileStatus.PROCESSING,
+      errorMessage: undefined,
+    }
+    store.update(state => {
+      state.knowledgeByOperation["agent_1:operation_1"] = {
+        files: [failedFile],
+        sharePointSources: [],
+      }
+      return state
+    })
+    retryOperationFile.mockResolvedValue({ file: retriedFile })
+
+    await store.retryOperationKnowledgeFile({
+      agentId: "agent_1",
+      operationId: "operation_1",
+      fileId: "kb_file_1",
+    })
+
+    expect(retryOperationFile).toHaveBeenCalledWith({
+      agentId: "agent_1",
+      operationId: "operation_1",
+      fileId: "kb_file_1",
+    })
+    expect(
+      store.getOperationKnowledge("agent_1", "operation_1")?.files
+    ).toEqual([retriedFile])
   })
 
   it("calls resetOperationKnowledgeBaseStore and re-fetches knowledge on reset", async () => {
@@ -317,6 +579,7 @@ describe("AgentsStore file operations", () => {
       operations: {
         operation_1: { files: [], sharePointSources: [] },
       },
+      configuration: knowledgeConfiguration,
     })
 
     await store.resetOperationKnowledgeBaseStore("agent_1", "operation_1")
@@ -326,5 +589,87 @@ describe("AgentsStore file operations", () => {
       "operation_1"
     )
     expect(fetchAgentKnowledge).toHaveBeenCalledWith("agent_1")
+  })
+})
+
+describe("agentsStore fetchTools", () => {
+  let store: AgentsStore
+
+  const createTool = (name: string): ToolMetadata => ({
+    name,
+    sourceType: ToolType.INTERNAL_TABLE,
+    executionPolicy: { mode: "admin" },
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    fetchAgents.mockResolvedValue({ agents: [] })
+    store = new AgentsStore()
+    store.set(createEmptyState())
+  })
+
+  it("ignores stale tool responses when init runs during fetch", async () => {
+    let resolveFirst: ((tools: ToolMetadata[]) => void) | undefined
+    const firstRequest = new Promise<ToolMetadata[]>(resolve => {
+      resolveFirst = resolve
+    })
+
+    fetchTools
+      .mockImplementationOnce(() => firstRequest)
+      .mockResolvedValueOnce([createTool("fresh-tool")])
+
+    const staleFetch = store.fetchTools()
+    await store.init()
+    const freshFetch = store.fetchTools()
+
+    resolveFirst?.([createTool("stale-tool")])
+    await staleFetch
+    await freshFetch
+
+    const state = get(store.store)
+    expect(state.tools).toEqual([createTool("fresh-tool")])
+    expect(state.toolsLoaded).toBe(true)
+    expect(state.toolsLoading).toBe(false)
+  })
+
+  it("does not apply stale tools when init runs without a follow-up fetch", async () => {
+    let resolveFirst: ((tools: ToolMetadata[]) => void) | undefined
+    const firstRequest = new Promise<ToolMetadata[]>(resolve => {
+      resolveFirst = resolve
+    })
+
+    fetchTools.mockImplementationOnce(() => firstRequest)
+
+    const staleFetch = store.fetchTools()
+    await store.init()
+
+    resolveFirst?.([createTool("stale-tool")])
+    await staleFetch
+
+    const state = get(store.store)
+    expect(state.tools).toEqual([])
+    expect(state.toolsLoaded).toBe(false)
+    expect(state.toolsLoading).toBe(false)
+  })
+
+  it("stops retrying after fetchTools fails", async () => {
+    fetchTools.mockRejectedValue(new Error("network error"))
+
+    await store.fetchTools()
+
+    expect(fetchTools).toHaveBeenCalledTimes(1)
+    expect(get(store.store).toolsLoadFailed).toBe(true)
+    expect(get(store.store).toolsLoading).toBe(false)
+  })
+
+  it("clears tools when init runs on workspace change", async () => {
+    fetchTools.mockResolvedValue([createTool("workspace-tool")])
+
+    await store.fetchTools()
+    await store.init()
+
+    expect(fetchTools).toHaveBeenCalledTimes(1)
+    expect(get(store.store).tools).toEqual([])
+    expect(get(store.store).toolsLoaded).toBe(false)
   })
 })

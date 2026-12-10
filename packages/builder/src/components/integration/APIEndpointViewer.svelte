@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto as gotoStore, beforeUrlChange } from "@roxi/routify"
-  import { flags, appStore } from "@/stores/builder"
+  import { flags, workspaceStore } from "@/stores/builder"
   import {
     datasources,
     hasRestTemplate,
@@ -27,7 +27,7 @@
     notifications,
     Banner,
     Divider,
-    Label,
+    Switcher,
   } from "@budibase/bbui"
   import {
     BodyType,
@@ -37,8 +37,10 @@
     type RestTemplateSpec,
     type RestTemplateId,
     type PreviewQueryResponse,
+    type RestRequestPreview,
     type UIInternalDatasource,
     type EnrichedBinding,
+    type AppContext,
   } from "@budibase/types"
   import {
     customQueryIconColor,
@@ -80,10 +82,10 @@
   import { EditorModes } from "../common/CodeEditor"
   import { readableToRuntimeMap, runtimeToReadableMap } from "@/dataBinding"
   import ResponsePanel from "./ResponsePanel.svelte"
+  import RequestPanel from "./RequestPanel.svelte"
   import ExpandablePanel from "@/components/common/ExpandablePanel.svelte"
   import ConnectionSelect from "./rest/ConnectionSelect.svelte"
   import AccessLevelSelect from "@/components/integration/AccessLevelSelect.svelte"
-  import ProjectSelect from "@/components/common/ProjectSelect.svelte"
   import { getErrorMessage } from "@/helpers/errors"
   import { confirm } from "@/helpers"
   import {
@@ -104,7 +106,7 @@
   export let settingsLocked: boolean = false
   export let connectionPopoverPortalTarget: string | undefined = undefined
   export let connectionPopoverZIndex: number | undefined = undefined
-  export let initialProjectIds: string[] = []
+  export let openAddConnectionOnMount: boolean = false
 
   $beforeUrlChange
   $: goto = $gotoStore
@@ -133,16 +135,15 @@
   let originalBuiltQuery: Query | undefined = undefined
   let defaultSpecServerUrl: string | undefined = undefined
   let response: PreviewQueryResponse
+  let panelMode: "response" | "request" = "response"
   let editableQuery: Query | undefined
-  let projectIds: string[] = []
-  let originalProjectIds: string[] = []
   let datasource: Datasource | UIInternalDatasource | undefined
   let enabledHeaders: Record<string, boolean> = {}
   let globalDynamicRequestBindings: EnrichedBinding[] = []
   let dataSourceStaticBindings: EnrichedBinding[] = []
   let restBindings: EnrichedBinding[] = []
   let mergedBindings: EnrichedBinding[] = []
-  let bindingPreviewContext: Record<string, any> = {}
+  let bindingPreviewContext: AppContext = {}
   let baseUrlOptions: { label: string; url: string }[] = []
   let lastQuerySourceKey: string | undefined
   let openConnectionMenuTimer: ReturnType<typeof setTimeout> | undefined
@@ -214,12 +215,6 @@
 
   $: if (querySourceKey !== lastQuerySourceKey) {
     editableQuery = structuredClone(storeQuery)
-    projectIds =
-      editableQuery?.projectIds ||
-      (!editableQuery?._id && initialProjectIds.length
-        ? [...initialProjectIds]
-        : [])
-    originalProjectIds = [...projectIds]
     lastQuerySourceKey = querySourceKey
     queryParams = undefined
     originalBuiltQuery = undefined
@@ -335,7 +330,6 @@
     buildQuery(
       {
         ...editableQuery,
-        projectIds: getQueryProjectIds(),
         datasourceId: selectedDatasourceId || editableQuery.datasourceId,
         fields: { ...editableQuery.fields, path: requestUrl },
       },
@@ -384,6 +378,7 @@
     isIndependentCollection || isSharedCollection
       ? activeChildTemplate?.specs?.[0]
       : template?.specs?.[0]
+  $: activeRestTemplateId = (activeChildTemplate ?? template)?.id
 
   $: if (
     spec &&
@@ -392,7 +387,7 @@
     !endpointLoadError &&
     !(editableQuery?._id && editableQuery?.restTemplateMetadata)
   ) {
-    loadEndpoints(spec)
+    loadEndpoints(spec, activeRestTemplateId)
   }
 
   $: endpointOptions = buildEndpointOptions(endpoints, selectedEndpointOption)
@@ -434,6 +429,7 @@
     existingQueryUnchanged ||
     newQueryIncomplete ||
     !isValidCustomUrl
+  $: requestPreview = response?.extra?.request as RestRequestPreview | undefined
 
   const initCustomUrlFields = (fullPath: string | undefined) => {
     customUrl = fullPath || getDatasourceBaseUrl(datasource) || ""
@@ -442,13 +438,6 @@
   const getDatasourceBaseUrl = (
     ds: Datasource | UIInternalDatasource | undefined
   ): string | undefined => (ds as Datasource)?.config?.url as string | undefined
-
-  const getQueryProjectIds = () => {
-    if (projectIds.length) {
-      return projectIds
-    }
-    return !isNewQuery && originalProjectIds.length ? [] : undefined
-  }
 
   const resolveStoreQuery = (
     list: Query[] | undefined,
@@ -485,8 +474,11 @@
     }
   }
 
-  const loadEndpoints = async (spec?: RestTemplateSpec) => {
-    const request = getRestTemplateImportInfoRequest(spec)
+  const loadEndpoints = async (
+    spec?: RestTemplateSpec,
+    templateId?: RestTemplateId
+  ) => {
+    const request = getRestTemplateImportInfoRequest(spec, templateId)
     if (!request) {
       return
     }
@@ -680,7 +672,7 @@
       if (isNew && redirectIfNew && !saveAndClose) {
         markSkipUnsavedPrompt(_id)
         workspaceConnections.discardDraft()
-        goto(`/builder/workspace/${$appStore.appId}/apis/query/${_id}`)
+        goto(`/builder/workspace/${$workspaceStore.appId}/apis/query/${_id}`)
         return { ok: true }
       }
 
@@ -696,8 +688,6 @@
       }
 
       editableQuery = structuredClone(updatedQuery)
-      projectIds = updatedQuery.projectIds || []
-      originalProjectIds = [...projectIds]
       originalBuiltQuery = undefined
       localDynamicVariables = undefined
 
@@ -725,6 +715,8 @@
 
       const result = await runQuery(builtQuery, schema)
       response = result.response
+      // A send always lands on the response, the request stays a click away
+      panelMode = "response"
 
       // Update query object with schema from preview
       editableQuery = {
@@ -993,7 +985,20 @@
     if (!$environment.loaded) {
       environment.loadVariables()
     }
-    if (connectorRestTemplateId && !datasourceId && !selectedDatasourceId) {
+    if (
+      openAddConnectionOnMount &&
+      connectorRestTemplateId &&
+      !datasourceId &&
+      !selectedDatasourceId
+    ) {
+      openConnectionMenuTimer = setTimeout(() => {
+        connectionSelectRef?.addConnection(connectorRestTemplateId)
+      }, 200)
+    } else if (
+      connectorRestTemplateId &&
+      !datasourceId &&
+      !selectedDatasourceId
+    ) {
       openConnectionMenuTimer = setTimeout(() => {
         connectionSelectRef?.open()
       }, 200)
@@ -1052,10 +1057,6 @@
             <div class="access">
               <AccessLevelSelect query={editableQuery} label="Access" />
             </div>
-            <div class="project">
-              <Label>Projects</Label>
-              <ProjectSelect bind:value={projectIds} label="" autoWidth />
-            </div>
           {/if}
           {#if endpointDocs}
             <ActionButton
@@ -1110,6 +1111,9 @@
               url={customUrl}
               {baseUrlOptions}
               activeWarningMessage={protocolMissingWarningMessage}
+              bindings={mergedBindings}
+              context={bindingPreviewContext}
+              drawerZIndex={panelZIndex + 1}
               on:verbChange={e => {
                 if (editableQuery) {
                   editableQuery.queryVerb = e.detail
@@ -1257,6 +1261,7 @@
                         ...globalDynamicRequestBindings,
                       ]}
                       context={bindingPreviewContext}
+                      allowJS
                       on:change={onUpdateBindings}
                       actionButtonDisabled={isCustomMode
                         ? !datasource
@@ -1272,6 +1277,7 @@
                         headings
                         bindings={mergedBindings}
                         context={bindingPreviewContext}
+                        allowJS
                         on:change={onUpdateParams}
                         drawerZIndex={panelZIndex + 1}
                       />
@@ -1286,6 +1292,7 @@
                       headings
                       bindings={mergedBindings}
                       context={bindingPreviewContext}
+                      allowJS
                       on:change={onUpdateHeaders}
                       drawerZIndex={panelZIndex + 1}
                     />
@@ -1393,27 +1400,42 @@
         </Layout>
       </div>
       <div class="side-bar-wrapper">
-        <ExpandablePanel title="Response" bind:panelZIndex>
-          {#snippet children(expanded)}
-            <ResponsePanel
-              {datasource}
-              {response}
-              {schema}
-              {dynamicVariables}
-              fullscreen={expanded}
-              on:change={e => {
-                const {
-                  dynamicVariables: updatedDynamicVariables,
-                  schema: updatedSchema,
-                } = e.detail || {}
-                if (updatedDynamicVariables) {
-                  localDynamicVariables = updatedDynamicVariables
-                }
-                if (updatedSchema) {
-                  schema = updatedSchema
-                }
-              }}
+        <ExpandablePanel title="" bind:panelZIndex>
+          {#snippet headerLeading()}
+            <Switcher
+              size="S"
+              selected={panelMode === "request" ? "left" : "right"}
+              leftText="Request"
+              leftDisabled={!requestPreview}
+              rightText="Response"
+              on:left={() => (panelMode = "request")}
+              on:right={() => (panelMode = "response")}
             />
+          {/snippet}
+          {#snippet children(expanded)}
+            {#if panelMode === "request"}
+              <RequestPanel request={requestPreview} info={response?.info} />
+            {:else}
+              <ResponsePanel
+                {datasource}
+                {response}
+                {schema}
+                {dynamicVariables}
+                fullscreen={expanded}
+                on:change={e => {
+                  const {
+                    dynamicVariables: updatedDynamicVariables,
+                    schema: updatedSchema,
+                  } = e.detail || {}
+                  if (updatedDynamicVariables) {
+                    localDynamicVariables = updatedDynamicVariables
+                  }
+                  if (updatedSchema) {
+                    schema = updatedSchema
+                  }
+                }}
+              />
+            {/if}
           {/snippet}
         </ExpandablePanel>
       </div>
@@ -1602,11 +1624,6 @@
     align-items: center;
     gap: var(--spacing-m);
   }
-  .project {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-m);
-  }
   .pagination {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1629,7 +1646,7 @@
     position: relative;
   }
   .request-top {
-    z-index: 2;
+    z-index: 101;
   }
   .request-bottom {
     z-index: 1;

@@ -76,20 +76,20 @@ async function buildSchemaHelper(
 export async function getConnector(
   datasource: Datasource
 ): Promise<IntegrationBase | DatasourcePlus> {
-  const Connector = await getIntegration(datasource.source)
   // can't enrich if it doesn't have an ID yet
   if (datasource._id) {
     datasource = await datasources.enrich(datasource)
   }
+  const createConnector = await getIntegration(datasource.source)
   // Connect to the DB and build the schema
-  return new Connector(datasource.config)
+  return await createConnector(datasource.config)
 }
 
 export async function getAndMergeDatasource(datasource: Datasource) {
   if (datasource._id) {
     const existingDatasource = await datasources.get(datasource._id)
 
-    datasource = datasources.mergeConfigs(datasource, existingDatasource)
+    datasource = await datasources.mergeConfigs(datasource, existingDatasource)
   }
   return await datasources.enrich(datasource)
 }
@@ -115,6 +115,26 @@ export async function buildSchemaFromSource(
   datasource.entities = tables
 
   datasources.setDefaultDisplayColumns(datasource)
+
+  // The fetched schema can drop columns that views still reference - sync
+  // each table's views the same way a table save would, so view schemas and
+  // view display columns don't point at columns that no longer exist
+  for (const [tableName, table] of Object.entries(tables)) {
+    if (!table.views) {
+      continue
+    }
+    const previousPrimaryDisplay = oldTables[tableName]?.primaryDisplay
+    for (const [viewName, view] of Object.entries(table.views)) {
+      if (!sdk.views.isV2(view)) {
+        continue
+      }
+      table.views[viewName] = sdk.views.syncSchema(view, table.schema, {
+        primaryDisplay: table.primaryDisplay,
+        previousPrimaryDisplay,
+      })
+    }
+  }
+
   const dbResp = await db.put(tableSdk.populateExternalTableSchemas(datasource))
   datasource._rev = dbResp.rev
 

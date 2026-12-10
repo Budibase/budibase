@@ -4,7 +4,11 @@ const config: Config = {
   testEnvironment: "node",
   transform: {
     "^.+\\.ts$": "@swc/jest",
+    "^.+\\.js$": "@swc/jest",
   },
+  transformIgnorePatterns: [
+    "^(?!.*?/node_modules/sanitize-html/node_modules/).*?/node_modules/(?!uuid/|ai/|@ai-sdk/|@workflow/).*",
+  ],
   setupFiles: ["./tests/jestEnv.ts"],
   globalSetup: "./../../globalSetup.ts",
   setupFilesAfterEnv: ["./tests/jestSetup.ts"],

@@ -4,7 +4,7 @@ import { getTemplateByPurpose, EmailTemplates } from "../constants/templates"
 import { getSettingsTemplateContext } from "./templates"
 import { processString } from "@budibase/string-templates"
 import {
-  SendEmailOpts,
+  type SendEmailOpts,
   SMTPInnerConfig,
   EmailTemplatePurpose,
   User,
@@ -42,7 +42,7 @@ function createSMTPTransport(config?: SMTPInnerConfig) {
       auth: config?.auth,
     }
     options.tls = {
-      rejectUnauthorized: false,
+      rejectUnauthorized: env.SMTP_REJECT_UNAUTHORIZED !== "true",
     }
     if (config?.connectionTimeout) {
       options.connectionTimeout = config.connectionTimeout
@@ -145,6 +145,12 @@ export async function sendEmail(
   if (!config && !TEST_MODE) {
     throw "Unable to find SMTP configuration."
   }
+  if (opts.requireTenantSmtp && !env.SELF_HOSTED && config?.fallback) {
+    throw new HTTPError(
+      "Sending email requires your own SMTP configuration",
+      400
+    )
+  }
   const transport = createSMTPTransport(config)
   // if there is a link code needed this will retrieve it
   let code: string | null = null
@@ -161,8 +167,12 @@ export async function sendEmail(
   }
   let context = await getSettingsTemplateContext(purpose, code)
 
+  const subjectTemplate = opts.subjectTemplate || config?.subject
   let message: Parameters<typeof transport.sendMail>[0] = {
     from: opts?.from || config?.from,
+    subject:
+      opts.subject ||
+      (subjectTemplate && (await processString(subjectTemplate, context))),
     html: await buildEmail(purpose, email, context, {
       user: opts?.user,
       contents: opts?.contents,
@@ -186,12 +196,6 @@ export async function sendEmail(
     replyTo: opts?.replyTo,
   }
 
-  if (opts?.subject || config?.subject) {
-    message.subject = await processString(
-      (opts?.subject || config?.subject) as string,
-      context
-    )
-  }
   if (opts?.invite) {
     const calendar = ical({
       name: "Invite",

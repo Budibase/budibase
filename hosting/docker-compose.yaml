@@ -1,5 +1,3 @@
-version: "3"
-
 # optional ports are specified throughout for more advanced use cases.
 
 services:
@@ -9,25 +7,29 @@ services:
     container_name: bbapps
     environment:
       SELF_HOSTED: 1
-      COUCH_DB_URL: http://${COUCH_DB_USER}:${COUCH_DB_PASSWORD}@couchdb-service:5984
+      COUCH_DB_URL: http://${COUCH_DB_USER}:${COUCH_DB_PASSWORD:?Set a unique COUCH_DB_PASSWORD in .env}@couchdb-service:5984
       WORKER_URL: http://worker-service:4003
       MINIO_URL: http://minio-service:9000
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set a unique MINIO_SECRET_KEY in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set a unique INTERNAL_API_KEY in .env}
       BUDIBASE_ENVIRONMENT: ${BUDIBASE_ENVIRONMENT}
       PORT: 4002
-      API_ENCRYPTION_KEY: ${API_ENCRYPTION_KEY}
-      JWT_SECRET: ${JWT_SECRET}
+      API_ENCRYPTION_KEY: ${API_ENCRYPTION_KEY:?Set a unique API_ENCRYPTION_KEY in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set a unique JWT_SECRET in .env}
       LOG_LEVEL: info
       ENABLE_ANALYTICS: "true"
       REDIS_URL: redis-service:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a unique REDIS_PASSWORD in .env}
       REDIS_USERNAME: ${REDIS_USERNAME:-}
       LITELLM_URL: http://litellm-service:4000
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set a unique LITELLM_MASTER_KEY in .env}
       BB_ADMIN_USER_EMAIL: ${BB_ADMIN_USER_EMAIL}
       BB_ADMIN_USER_PASSWORD: ${BB_ADMIN_USER_PASSWORD}
+      PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-12}
+      PASSWORD_MAX_LENGTH: ${PASSWORD_MAX_LENGTH:-512}
+      PASSWORD_REGEX: ${PASSWORD_REGEX:-}
+      PASSWORD_REGEX_ERROR_MESSAGE: ${PASSWORD_REGEX_ERROR_MESSAGE:-}
       PLUGINS_DIR: ${PLUGINS_DIR}
       OFFLINE_MODE: ${OFFLINE_MODE:-}
     depends_on:
@@ -45,22 +47,26 @@ services:
       SELF_HOSTED: 1
       PORT: 4003
       CLUSTER_PORT: ${MAIN_PORT}
-      API_ENCRYPTION_KEY: ${API_ENCRYPTION_KEY}
-      JWT_SECRET: ${JWT_SECRET}
+      API_ENCRYPTION_KEY: ${API_ENCRYPTION_KEY:?Set a unique API_ENCRYPTION_KEY in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set a unique JWT_SECRET in .env}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set a unique MINIO_SECRET_KEY in .env}
       MINIO_URL: http://minio-service:9000
       APPS_URL: http://app-service:4002
       COUCH_DB_USERNAME: ${COUCH_DB_USER}
-      COUCH_DB_PASSWORD: ${COUCH_DB_PASSWORD}
-      COUCH_DB_URL: http://${COUCH_DB_USER}:${COUCH_DB_PASSWORD}@couchdb-service:5984
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      COUCH_DB_PASSWORD: ${COUCH_DB_PASSWORD:?Set a unique COUCH_DB_PASSWORD in .env}
+      COUCH_DB_URL: http://${COUCH_DB_USER}:${COUCH_DB_PASSWORD:?Set a unique COUCH_DB_PASSWORD in .env}@couchdb-service:5984
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set a unique INTERNAL_API_KEY in .env}
       REDIS_URL: redis-service:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a unique REDIS_PASSWORD in .env}
       REDIS_USERNAME: ${REDIS_USERNAME:-}
       LITELLM_URL: http://litellm-service:4000
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set a unique LITELLM_MASTER_KEY in .env}
       OFFLINE_MODE: ${OFFLINE_MODE:-}
+      PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-12}
+      PASSWORD_MAX_LENGTH: ${PASSWORD_MAX_LENGTH:-512}
+      PASSWORD_REGEX: ${PASSWORD_REGEX:-}
+      PASSWORD_REGEX_ERROR_MESSAGE: ${PASSWORD_REGEX_ERROR_MESSAGE:-}
     depends_on:
       - redis-service
       - minio-service
@@ -68,12 +74,12 @@ services:
 
   minio-service:
     restart: unless-stopped
-    image: minio/minio
+    image: budibase/minio:final
     volumes:
       - minio_data:/data
     environment:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set a unique MINIO_SECRET_KEY in .env}
       MINIO_BROWSER: "off"
     command: server /data --console-address ":9001"
     healthcheck:
@@ -106,7 +112,7 @@ services:
     restart: unless-stopped
     image: budibase/database:2.1.0
     environment:
-      - COUCHDB_PASSWORD=${COUCH_DB_PASSWORD}
+      - COUCHDB_PASSWORD=${COUCH_DB_PASSWORD:?Set a unique COUCH_DB_PASSWORD in .env}
       - COUCHDB_USER=${COUCH_DB_USER}
       - TARGETBUILD=docker-compose
       - DATA_DIR=/data
@@ -116,28 +122,31 @@ services:
   redis-service:
     restart: unless-stopped
     image: redis
-    command: redis-server --requirepass "${REDIS_PASSWORD}"
+    command: redis-server --requirepass "${REDIS_PASSWORD:?Set a unique REDIS_PASSWORD in .env}"
     volumes:
       - redis_data:/data
 
   litellm-service:
     restart: unless-stopped
-    image: ghcr.io/berriai/litellm:main-v1.83.10-stable
-    ports:
-      - "${LITELLM_PORT:-4000}:4000"
+    image: ghcr.io/berriai/litellm:v1.109.1
     volumes:
       - ./litellm_config.yaml:/app/config.yaml
     environment:
-      DATABASE_URL: "postgresql://${LITELLM_DB_USER}:${LITELLM_DB_PASSWORD}@litellm-db:5432/${LITELLM_DB_NAME}"
+      DATABASE_URL: "postgresql://${LITELLM_DB_USER}:${LITELLM_DB_PASSWORD:?Set a unique LITELLM_DB_PASSWORD in .env}@litellm-db:5432/${LITELLM_DB_NAME}"
       STORE_MODEL_IN_DB: "True"
       LITELLM_REASONING_AUTO_SUMMARY: "true"
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
-      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set a unique LITELLM_MASTER_KEY in .env}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?Set a unique LITELLM_SALT_KEY in .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     command: ["--config", "/app/config.yaml"]
     depends_on:
       - litellm-db
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 http://localhost:4000/health/liveliness || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:4000/health/liveliness'')"',
+        ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -149,11 +158,12 @@ services:
     environment:
       POSTGRES_DB: ${LITELLM_DB_NAME}
       POSTGRES_USER: ${LITELLM_DB_USER}
-      POSTGRES_PASSWORD: ${LITELLM_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${LITELLM_DB_PASSWORD:?Set a unique LITELLM_DB_PASSWORD in .env}
     volumes:
       - litellm_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -d ${LITELLM_DB_NAME} -U ${LITELLM_DB_USER}"]
+      test:
+        ["CMD-SHELL", "pg_isready -d ${LITELLM_DB_NAME} -U ${LITELLM_DB_USER}"]
       interval: 1s
       timeout: 5s
       retries: 10

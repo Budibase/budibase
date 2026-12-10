@@ -901,13 +901,11 @@ if (descriptions.length) {
                   }).toContainExactly([{ name: "foo" }, { name: "bar" }])
                 })
 
-                // onEmptyFilter cannot be sent to view searches
-                !isView &&
-                  it("should return nothing if onEmptyFilter is RETURN_NONE", async () => {
-                    await expectQuery({
-                      onEmptyFilter: EmptyFilterOption.RETURN_NONE,
-                    }).toFindNothing()
-                  })
+                it("should return nothing if onEmptyFilter is RETURN_NONE", async () => {
+                  await expectQuery({
+                    onEmptyFilter: EmptyFilterOption.RETURN_NONE,
+                  }).toFindNothing()
+                })
 
                 it("should respect limit", async () => {
                   await expectSearch({
@@ -1038,21 +1036,30 @@ if (descriptions.length) {
                   }).toContainExactly([{ name: "foo" }, { name: "bar" }])
                 })
 
-                it("empty arrays returns all when onEmptyFilter is set to return 'all'", async () => {
+                it("empty arrays return all when onEmptyFilter is set to return 'all'", async () => {
                   await expectQuery({
                     onEmptyFilter: EmptyFilterOption.RETURN_ALL,
                     oneOf: { name: [] },
                   }).toContainExactly([{ name: "foo" }, { name: "bar" }])
                 })
 
-                // onEmptyFilter cannot be sent to view searches
-                !isView &&
-                  it("empty arrays returns all when onEmptyFilter is set to return 'none'", async () => {
-                    await expectQuery({
-                      onEmptyFilter: EmptyFilterOption.RETURN_NONE,
-                      oneOf: { name: [] },
-                    }).toContainExactly([])
-                  })
+                it("empty arrays return no rows when combined with another filter", async () => {
+                  await expectQuery({
+                    $and: {
+                      conditions: [
+                        { oneOf: { name: [] } },
+                        { equal: { name: "foo" } },
+                      ],
+                    },
+                  }).toContainExactly([])
+                })
+
+                it("empty arrays return no rows when onEmptyFilter is set to return 'none'", async () => {
+                  await expectQuery({
+                    onEmptyFilter: EmptyFilterOption.RETURN_NONE,
+                    oneOf: { name: [] },
+                  }).toContainExactly([])
+                })
               })
 
               describe("notOneOf", () => {
@@ -1584,6 +1591,63 @@ if (descriptions.length) {
                 })
               })
             })
+
+            isInternal &&
+              describe("datetime - ignore timezones", () => {
+                const BEFORE = "2026-08-05T23:58:00.000"
+                const EXACT = "2026-08-05T23:59:00.000"
+                const AFTER = "2026-08-06T00:00:00.000"
+
+                beforeAll(async () => {
+                  tableOrViewId = await createTableOrView({
+                    dateid: { name: "dateid", type: FieldType.STRING },
+                    date: {
+                      name: "date",
+                      type: FieldType.DATETIME,
+                      ignoreTimezones: true,
+                    },
+                  })
+
+                  await createRows([
+                    { dateid: "before", date: BEFORE },
+                    { dateid: "exact", date: EXACT },
+                    { dateid: "after", date: AFTER },
+                  ])
+                })
+
+                it("matches an exact timezone-less datetime", async () => {
+                  await expectQuery({
+                    equal: { date: EXACT },
+                  }).toContainExactly([{ dateid: "exact", date: EXACT }])
+                })
+
+                it("excludes an exact timezone-less datetime", async () => {
+                  await expectQuery({
+                    notEqual: { date: EXACT },
+                  }).toContainExactly([
+                    { dateid: "before", date: BEFORE },
+                    { dateid: "after", date: AFTER },
+                  ])
+                })
+
+                it("includes the high range boundary", async () => {
+                  await expectQuery({
+                    range: { date: { high: EXACT } },
+                  }).toContainExactly([
+                    { dateid: "before", date: BEFORE },
+                    { dateid: "exact", date: EXACT },
+                  ])
+                })
+
+                it("includes the low range boundary", async () => {
+                  await expectQuery({
+                    range: { date: { low: EXACT } },
+                  }).toContainExactly([
+                    { dateid: "exact", date: EXACT },
+                    { dateid: "after", date: AFTER },
+                  ])
+                })
+              })
 
             !isInternal &&
               describe("datetime - time only", () => {
@@ -3663,30 +3727,33 @@ if (descriptions.length) {
                   }).toContainExactly([row])
                 })
 
-                isInternal &&
-                  describe("search by _id for relations", () => {
-                    it("can filter by the related _id", async () => {
-                      await expectSearch({
-                        query: {
-                          equal: { "rel._id": row.rel[0]._id },
-                        },
-                      }).toContainExactly([row])
+                describe("search by _id for relations", () => {
+                  it("can filter by the related _id", async () => {
+                    await expectSearch({
+                      query: {
+                        equal: { "rel._id": row.rel[0]._id },
+                      },
+                    }).toContainExactly([row])
 
-                      await expectSearch({
-                        query: {
-                          equal: { "rel._id": row.rel[1]._id },
-                        },
-                      }).toContainExactly([row])
-                    })
-
-                    it("can filter by the related _id and find nothing", async () => {
-                      await expectSearch({
-                        query: {
-                          equal: { "rel._id": "rel_none" },
-                        },
-                      }).toFindNothing()
-                    })
+                    await expectSearch({
+                      query: {
+                        equal: { "rel._id": row.rel[1]._id },
+                      },
+                    }).toContainExactly([row])
                   })
+
+                  it("can filter by the related _id and find nothing", async () => {
+                    await expectSearch({
+                      query: {
+                        equal: {
+                          "rel._id": isInternal
+                            ? "rel_none"
+                            : generateRowIdField([2147483647]),
+                        },
+                      },
+                    }).toFindNothing()
+                  })
+                })
               })
 
             !isInternal &&
@@ -3892,18 +3959,16 @@ if (descriptions.length) {
                   )
                 })
 
-              // onEmptyFilter cannot be sent to view searches
-              !isView &&
-                it("returns no rows when onEmptyFilter set to none", async () => {
-                  await expectSearch({
-                    query: {
-                      onEmptyFilter: EmptyFilterOption.RETURN_NONE,
-                      $and: {
-                        conditions: [{ equal: { name: "" } }],
-                      },
+              it("returns no rows when onEmptyFilter set to none", async () => {
+                await expectSearch({
+                  query: {
+                    onEmptyFilter: EmptyFilterOption.RETURN_NONE,
+                    $and: {
+                      conditions: [{ equal: { name: "" } }],
                     },
-                  }).toFindNothing()
-                })
+                  },
+                }).toFindNothing()
+              })
 
               it("returns all rows when onEmptyFilter set to all", async () => {
                 await expectSearch({
@@ -4052,18 +4117,16 @@ if (descriptions.length) {
                 }).toContainExactly([{ age: 1, name: "Jane" }])
               })
 
-              // onEmptyFilter cannot be sent to view searches
-              !isView &&
-                it("returns no rows when onEmptyFilter set to none", async () => {
-                  await expectSearch({
-                    query: {
-                      onEmptyFilter: EmptyFilterOption.RETURN_NONE,
-                      $or: {
-                        conditions: [{ equal: { name: "" } }],
-                      },
+              it("returns no rows when onEmptyFilter set to none", async () => {
+                await expectSearch({
+                  query: {
+                    onEmptyFilter: EmptyFilterOption.RETURN_NONE,
+                    $or: {
+                      conditions: [{ equal: { name: "" } }],
                     },
-                  }).toFindNothing()
-                })
+                  },
+                }).toFindNothing()
+              })
 
               it("returns all rows when onEmptyFilter set to all", async () => {
                 await expectSearch({

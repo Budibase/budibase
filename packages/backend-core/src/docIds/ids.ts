@@ -1,3 +1,4 @@
+import type { CustomRestTemplateId } from "@budibase/types"
 import {
   DocumentType,
   InternalTable,
@@ -41,7 +42,7 @@ export function generateRowID(tableId: string, id?: string) {
  * Generates a new global user ID.
  * @returns The new user ID which the user doc can be stored under.
  */
-export function generateGlobalUserID(id?: any) {
+export function generateGlobalUserID(id?: string) {
   return `${DocumentType.USER}${SEPARATOR}${id || newid()}`
 }
 
@@ -125,16 +126,16 @@ export const generateAgentID = () => {
   return `${DocumentType.AGENT}${SEPARATOR}${newid()}`
 }
 
-export const generateChatAppID = () => {
-  return `${DocumentType.CHAT_APP}${SEPARATOR}${newid()}`
-}
-
 export const generateChatConversationID = () => {
   return `${DocumentType.CHAT_CONVERSATION}${SEPARATOR}${newid()}`
 }
 
 export const generateAgentRequestID = (id = newid()) => {
   return `${DocumentType.AGENT_REQUEST}${SEPARATOR}${id}`
+}
+
+export const generateRequestID = (id = newid()) => {
+  return `${DocumentType.REQUEST}${SEPARATOR}${id}`
 }
 
 export const getAgentTestSuiteID = (agentId: string) => {
@@ -192,4 +193,8 @@ export const generateProjectID = () => {
 
 export const generateKnowledgeBaseID = () => {
   return `${DocumentType.KNOWLEDGE_BASE}${SEPARATOR}${newid()}`
+}
+
+export const generateRestTemplateID = (): CustomRestTemplateId => {
+  return `${DocumentType.REST_TEMPLATE}${SEPARATOR}${newid()}`
 }

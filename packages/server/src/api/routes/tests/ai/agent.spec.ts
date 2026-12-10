@@ -1,5 +1,9 @@
-import { features } from "@budibase/backend-core"
-import { FeatureFlag } from "@budibase/types"
+import { context } from "@budibase/backend-core"
+import {
+  type Agent,
+  AgentKnowledgeSourceType,
+  ToolExecutionPrincipal,
+} from "@budibase/types"
 import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
 import { setupDefaultCompletionsAIConfig } from "../../../../tests/utilities/aiConfig"
 
@@ -21,14 +25,6 @@ describe("agent duplicate", () => {
     cleanupAIConfig = undefined
   })
 
-  const withMultipleOperationsEnabled = async <T>(f: () => Promise<T>) => {
-    return await features.testutils.withFeatureFlags(
-      config.getTenantId(),
-      { [FeatureFlag.MULTIPLE_OPERATIONS]: true },
-      f
-    )
-  }
-
   it("duplicates an agent with a unique copy name", async () => {
     const created = await config.api.agent.createWithOperation(
       {
@@ -36,6 +32,7 @@ describe("agent duplicate", () => {
         aiconfig: "default",
         description: "Support assistant",
         live: true,
+        allowConversationAttachments: false,
       },
       {
         id: "operation_1",
@@ -61,6 +58,59 @@ describe("agent duplicate", () => {
       created.operations?.[0]?.name
     )
     expect(duplicate.live).toEqual(created.live)
+    expect(duplicate.allowConversationAttachments).toBe(false)
+  })
+
+  it("does not copy operation knowledge to the duplicate", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "Knowledge Agent",
+        aiconfig: "default",
+      },
+      {
+        id: "operation_1",
+        name: "Knowledge",
+        live: false,
+        enabledTools: [],
+        allowKnowledgeSourceDownload: true,
+      }
+    )
+
+    await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const db = context.getWorkspaceDB()
+      const agent = await db.get<Agent>(created._id!)
+      await db.put({
+        ...agent,
+        operations: agent.operations?.map(operation => ({
+          ...operation,
+          knowledgeBases: ["knowledgebase_1"],
+          knowledgeSources: [
+            {
+              id: "sharepoint_site_1",
+              type: AgentKnowledgeSourceType.SHAREPOINT,
+              config: {
+                datasourceId: "datasource_1",
+                authConfigId: "auth_1",
+                site: { id: "site_1" },
+              },
+            },
+          ],
+        })),
+      })
+    })
+
+    const duplicate = await config.api.agent.duplicate(created._id!)
+
+    await config.doInContext(config.getDevWorkspaceId(), async () => {
+      const stored = await context.getWorkspaceDB().get<Agent>(duplicate._id!)
+      expect(stored.operations).toEqual([
+        expect.objectContaining({
+          id: "operation_1",
+          knowledgeBases: [],
+          knowledgeSources: [],
+        }),
+      ])
+    })
   })
 
   it("persists operation name on create and update", async () => {
@@ -91,6 +141,7 @@ describe("agent duplicate", () => {
     const { agents } = await config.api.agent.fetch()
     const fetched = agents.find(agent => agent._id === created._id)
     expect(fetched?.operations?.[0]?.name).toEqual("Escalation flow")
+    expect(fetched?.allowConversationAttachments).toBe(true)
   })
 
   it("creates, updates, and deletes an operation via dedicated endpoints", async () => {
@@ -132,79 +183,97 @@ describe("agent duplicate", () => {
     ).toBeUndefined()
   })
 
-  it("rejects creating an operation with a duplicate name for the same agent", async () => {
-    await withMultipleOperationsEnabled(async () => {
-      const created = await config.api.agent.createWithOperation(
-        {
-          name: "Duplicate Operation Agent",
-          aiconfig: "default",
-        },
-        {
-          id: "operation_1",
-          name: "Customer support",
-          live: false,
-          enabledTools: [],
-          allowKnowledgeSourceDownload: true,
-        }
-      )
-
-      await config.api.agent.createOperation(
-        created._id!,
-        {
-          id: "operation_2",
-          name: "  customer SUPPORT  ",
-          live: false,
-          enabledTools: [],
-          allowKnowledgeSourceDownload: true,
-        },
-        {
-          status: 400,
-          body: {
-            message: "Operation with name 'customer SUPPORT' already exists.",
-          },
-        }
-      )
+  it("removes retired escalation tools from operation mutations", async () => {
+    const created = await config.api.agent.create({
+      name: "Retired Tool Agent",
+      aiconfig: "default",
     })
+
+    const updated = await config.api.agent.createOperation(created._id!, {
+      id: "operation_1",
+      name: "Main operation",
+      live: false,
+      enabledTools: [
+        {
+          toolName: "escalate",
+          executionPrincipal: ToolExecutionPrincipal.ADMIN,
+        },
+      ],
+      allowKnowledgeSourceDownload: true,
+    })
+
+    expect(updated.operations?.[0].enabledTools).toEqual([])
   })
 
-  it("rejects renaming an operation to a duplicate name for the same agent", async () => {
-    await withMultipleOperationsEnabled(async () => {
-      const created = await config.api.agent.createWithOperation(
-        {
-          name: "Duplicate Rename Agent",
-          aiconfig: "default",
-        },
-        {
-          id: "operation_1",
-          name: "Customer support",
-          live: false,
-          enabledTools: [],
-          allowKnowledgeSourceDownload: true,
-        }
-      )
-
-      await config.api.agent.createOperation(created._id!, {
-        id: "operation_2",
-        name: "Escalation flow",
+  it("rejects creating an operation with a duplicate name for the same agent", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "Duplicate Operation Agent",
+        aiconfig: "default",
+      },
+      {
+        id: "operation_1",
+        name: "Customer support",
         live: false,
         enabledTools: [],
         allowKnowledgeSourceDownload: true,
-      })
+      }
+    )
 
-      await config.api.agent.updateOperation(
-        created._id!,
-        "operation_2",
-        {
-          name: " customer support ",
+    await config.api.agent.createOperation(
+      created._id!,
+      {
+        id: "operation_2",
+        name: "  customer SUPPORT  ",
+        live: false,
+        enabledTools: [],
+        allowKnowledgeSourceDownload: true,
+      },
+      {
+        status: 400,
+        body: {
+          message: "Operation with name 'customer SUPPORT' already exists.",
         },
-        {
-          status: 400,
-          body: {
-            message: "Operation with name 'customer support' already exists.",
-          },
-        }
-      )
+      }
+    )
+  })
+
+  it("rejects renaming an operation to a duplicate name for the same agent", async () => {
+    const created = await config.api.agent.createWithOperation(
+      {
+        name: "Duplicate Rename Agent",
+        aiconfig: "default",
+      },
+      {
+        id: "operation_1",
+        name: "Customer support",
+        live: false,
+        enabledTools: [],
+        allowKnowledgeSourceDownload: true,
+      }
+    )
+
+    await config.api.agent.createOperation(created._id!, {
+      id: "operation_2",
+      name: "Escalation flow",
+      live: false,
+      enabledTools: [],
+      allowKnowledgeSourceDownload: true,
     })
+
+    await config.api.agent.updateOperation(
+      created._id!,
+      "operation_2",
+      {
+        name: " customer support ",
+      },
+      {
+        status: 400,
+        body: {
+          message: "Operation with name 'customer support' already exists.",
+        },
+      }
+    )
   })
 
   it("returns 404 for unknown agent", async () => {

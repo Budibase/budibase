@@ -90,6 +90,14 @@ const authorized =
     resourcePath?: string
   ) =>
   async (ctx: UserCtx, next: any) => {
+    if (
+      ctx.state.embedSSOWorkspaceId &&
+      (permType === PermissionType.BUILDER ||
+        permType === PermissionType.CREATOR ||
+        permType === PermissionType.GLOBAL_BUILDER)
+    ) {
+      return ctx.throw(403, "Embed SSO sessions cannot access builder APIs")
+    }
     // webhooks don't need authentication, each webhook unique
     // also internal requests (between services) don't need authorized
     if (isWebhookEndpoint(ctx) || ctx.internal) {

@@ -1,11 +1,25 @@
 import workerFarm, { Workers, FarmOptions } from "worker-farm"
 import env from "../environment"
 import { AutomationJob } from "@budibase/types"
-import { QueryEvent } from "./definitions"
+import { type PublishWorkspaceJob, QueryEvent } from "./definitions"
 
 export enum ThreadType {
   QUERY = "query",
   AUTOMATION = "automation",
+  PUBLISH = "publish",
+}
+
+// child_process inherits the parent's execArgv when execArgv isn't given, which
+// duplicates flags that are only ever meant for the main process: --inspect
+// fights over the debugger port, and --max-semi-space-size reserves a whole
+// extra V8 young generation in every thread. Only forward what the threads
+// themselves need.
+const FORWARDED_EXEC_ARGV = ["--enable-source-maps"]
+
+function threadExecArgv() {
+  return process.execArgv.filter(arg =>
+    FORWARDED_EXEC_ARGV.some(flag => arg === flag || arg.startsWith(`${flag}=`))
+  )
 }
 
 function typeToFile(type: ThreadType) {
@@ -16,6 +30,9 @@ function typeToFile(type: ThreadType) {
       break
     case ThreadType.AUTOMATION:
       filename = "./automation"
+      break
+    case ThreadType.PUBLISH:
+      filename = "./publish"
       break
     default:
       throw "Unknown thread type"
@@ -57,11 +74,7 @@ export class Thread {
             FORKED_PROCESS: "1",
             FORKED_PROCESS_NAME: type,
           },
-          execArgv: process.execArgv.some(arg =>
-            arg.startsWith("--enable-source-maps")
-          )
-            ? ["--enable-source-maps"]
-            : undefined,
+          execArgv: threadExecArgv(),
         },
       }
       if (opts.timeoutMs) {
@@ -87,7 +100,7 @@ export class Thread {
     )
   }
 
-  run<T>(job: AutomationJob | QueryEvent): Promise<T> {
+  run<T>(job: AutomationJob | PublishWorkspaceJob | QueryEvent): Promise<T> {
     const timeout = this.timeoutMs
     return new Promise((resolve, reject) => {
       function fire(worker: any) {

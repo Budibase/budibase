@@ -1,15 +1,17 @@
 # syntax=docker/dockerfile:1
 ARG BASEIMG=budibase/database:2.1.0
-FROM node:22-slim AS build
+FROM budibase/minio:final AS minio
+
+FROM node:26.13.1-bookworm-slim AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
+RUN npm install --global yarn@1.22.22
 
 # Copy and install dependencies
 WORKDIR /app
 COPY package.json .
 COPY yarn.lock .
-COPY lerna.json .
 COPY .yarnrc .
 
 COPY packages/server/package.json packages/server/package.json
@@ -38,6 +40,8 @@ COPY packages/worker/pm2.config.js packages/worker/pm2.config.js
 FROM $BASEIMG AS runner
 ARG TARGETARCH
 ENV TARGETARCH=$TARGETARCH
+ENV COUCHDB_USER="" COUCHDB_PASSWORD=""
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 #TARGETBUILD can be set to single (for single docker image) or aas (for azure app service)
 # e.g. docker build --build-arg TARGETBUILD=aas ....
 ARG TARGETBUILD=single
@@ -45,7 +49,7 @@ ENV TARGETBUILD=$TARGETBUILD
 
 # Install base dependencies
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends software-properties-common nginx uuid-runtime redis-server libaio1 gettext-base python3-pip python3-venv \
+    apt-get install -y --no-install-recommends software-properties-common nginx uuid-runtime redis-server libatomic1 libaio1 gettext-base python3-pip python3-venv \
         procps \
         iproute2 \
         curl \
@@ -63,7 +67,7 @@ RUN apt-get update && \
 # Install litellm
 RUN python3 -m venv /opt/venv/litellm
 
-ARG LITELLM_PYPI_VERSION=1.83.10
+ARG LITELLM_PYPI_VERSION=1.109.1
 RUN /opt/venv/litellm/bin/pip install "litellm[proxy]==${LITELLM_PYPI_VERSION}"
 ENV PATH="/opt/venv/litellm/bin:${PATH}"
 RUN mkdir -p /litellm
@@ -90,6 +94,8 @@ RUN set -eux; \
     apt-get purge -y --auto-remove gnupg lsb-release; \
     rm -f /etc/apt/sources.list.d/postgresql.list
 
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+
 # We use pm2 in order to run multiple node processes in a single container
 RUN npm install --global pm2
 
@@ -103,6 +109,7 @@ RUN mkdir -p /var/log/nginx && \
 
 # Setup minio
 WORKDIR /minio
+COPY --from=minio /usr/bin/minio ./minio
 
 COPY scripts/install-minio.sh ./install.sh
 RUN chmod +x install.sh && ./install.sh
@@ -114,10 +121,6 @@ COPY hosting/single/redis.conf /etc/redis/redis.conf
 WORKDIR /
 COPY hosting/single/runner.sh .
 RUN chmod +x ./runner.sh
-COPY hosting/single/redis-runner.sh .
-RUN chmod +x ./redis-runner.sh
-COPY hosting/single/litellm-db-runner.sh .
-RUN chmod +x ./litellm-db-runner.sh
 COPY hosting/single/healthcheck.sh .
 RUN chmod +x ./healthcheck.sh
 RUN /opt/venv/litellm/bin/pip install prisma

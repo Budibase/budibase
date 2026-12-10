@@ -37,6 +37,8 @@ export enum ConstantQuotaName {
   AGENT_LOG_RETENTION_DAYS = "agentLogRetentionDays",
   AUTOMATION_LOG_RETENTION_DAYS = "automationLogRetentionDays",
   WORKSPACE_BACKUPS_RETENTION_DAYS = "appBackupRetentionDays",
+  ESCALATION_DURATION_DAYS = "escalationDurationDays",
+  PLATFORM_ACTIONS_RETENTION_DAYS = "platformActionsRetentionDays",
 }
 
 export type MeteredQuotaName = StaticQuotaName | MonthlyQuotaName
@@ -45,6 +47,7 @@ export type QuotaName = StaticQuotaName | MonthlyQuotaName | ConstantQuotaName
 export const isStaticQuota = (
   quotaType: QuotaType,
   usageType: QuotaUsageType,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   name: QuotaName
 ): name is StaticQuotaName => {
   return quotaType === QuotaType.USAGE && usageType === QuotaUsageType.STATIC
@@ -53,6 +56,7 @@ export const isStaticQuota = (
 export const isMonthlyQuota = (
   quotaType: QuotaType,
   usageType: QuotaUsageType,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   name: QuotaName
 ): name is MonthlyQuotaName => {
   return quotaType === QuotaType.USAGE && usageType === QuotaUsageType.MONTHLY
@@ -60,6 +64,7 @@ export const isMonthlyQuota = (
 
 export const isConstantQuota = (
   quotaType: QuotaType,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   name: QuotaName
 ): name is ConstantQuotaName => {
   return quotaType === QuotaType.CONSTANT
@@ -88,6 +93,8 @@ export type ConstantQuotas = {
   [ConstantQuotaName.AGENT_LOG_RETENTION_DAYS]: Quota
   [ConstantQuotaName.AUTOMATION_LOG_RETENTION_DAYS]: Quota
   [ConstantQuotaName.WORKSPACE_BACKUPS_RETENTION_DAYS]: Quota
+  [ConstantQuotaName.ESCALATION_DURATION_DAYS]: Quota
+  [ConstantQuotaName.PLATFORM_ACTIONS_RETENTION_DAYS]: Quota
 }
 
 export type Quotas = {

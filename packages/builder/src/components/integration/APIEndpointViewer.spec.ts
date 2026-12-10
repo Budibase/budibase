@@ -16,12 +16,6 @@ import {
   type UIInternalDatasource,
 } from "@budibase/types"
 
-// ! These could be moved to vitest.setup.js to apply globally across all specs.
-if (!Element.prototype.animate) {
-  Element.prototype.animate = () =>
-    ({ onfinish: null, cancel: () => {}, finished: Promise.resolve() }) as any
-}
-
 // bbui Popover mounts its content into .spectrum via svelte-portal.
 // Ensure the element exists before each test so portal renders don't throw.
 beforeEach(() => {
@@ -188,9 +182,17 @@ vi.mock("@/stores/builder", async () => {
 
   return {
     tables: writable({ list: [] }),
+    builderStore: {
+      propertyFocus: vi.fn(),
+    },
+    previewStore: {
+      ...writable({ selectedComponentContext: {} }),
+      requestComponentContext: vi.fn(),
+    },
+    snippets: writable([]),
     datasources,
     flags: writable({}),
-    appStore: writable({ appId: "app_test" }),
+    workspaceStore: writable({ appId: "app_test" }),
     workspaceAppStore: writable({
       selectedWorkspaceAppId: null,
       selectedWorkspaceApp: null,
@@ -207,6 +209,21 @@ vi.mock("@/stores/builder", async () => {
     roles: writable([]),
     oauth2,
     restTemplates,
+  }
+})
+
+vi.mock("@/stores/portal", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/stores/portal")>()
+  const { writable } = await import("svelte/store")
+  const projectsStore = {
+    ...writable([]),
+    ensureFetched: vi.fn().mockResolvedValue(undefined),
+  }
+
+  return {
+    ...actual,
+    featureFlags: writable({}),
+    projectsStore,
   }
 })
 
@@ -228,7 +245,10 @@ const REST_DS_ID_2 = "datasource_aaaabbbbccccdddd1111222233334444"
 
 const mockRestTemplates = (
   templates: Partial<
-    Record<RestTemplateId, Pick<RestTemplate, "id" | "name" | "icon">>
+    Record<
+      RestTemplateId,
+      Partial<RestTemplate> & Pick<RestTemplate, "id" | "name">
+    >
   >
 ) => {
   const fullTemplates = Object.fromEntries(
@@ -240,13 +260,13 @@ const mockRestTemplates = (
         ...template,
       },
     ])
-  ) as Partial<Record<RestTemplateId, RestTemplate>>
+  ) as Record<string, RestTemplate>
 
   vi.mocked(restTemplates.get).mockImplementation((templateId?: string) => {
     if (!templateId) {
       return undefined
     }
-    return fullTemplates[templateId as RestTemplateId]
+    return fullTemplates[templateId]
   })
   restTemplates.flatTemplates.splice(
     0,
@@ -406,6 +426,15 @@ describe("API Endpoint Viewer", () => {
     await waitFor(() => {
       expect(container.querySelector(".request-heading")).not.toBeNull()
       expect(notifications.error).not.toBeCalled()
+    })
+  })
+
+  it("hides project assignment controls when projects are disabled", async () => {
+    const { container } = setupDOM({ datasourceId: REST_DS_ID })
+
+    await waitFor(() => {
+      expect(container.querySelector(".request-heading")).not.toBeNull()
+      expect(container.textContent).not.toContain("Projects")
     })
   })
 
@@ -653,6 +682,27 @@ describe("API Endpoint Viewer", () => {
         expect(baseElement.textContent).toContain("Add connection - BambooHR")
       })
       expect(settingsSpy).not.toHaveBeenCalled()
+    })
+
+    it("opens the add connection settings when requested for a connector draft with no saved connection", async () => {
+      const settingsSpy = vi.spyOn(bb, "settings")
+      mockRestTemplates({
+        bamboohr: { id: "bamboohr", name: "BambooHR", icon: "bamboohr.svg" },
+      })
+
+      workspaceConnections.startDraft("bamboohr")
+      setupDOM({
+        saveAndClose: true,
+        settingsLocked: true,
+        openAddConnectionOnMount: true,
+      })
+
+      await waitFor(() => {
+        expect(settingsSpy).toHaveBeenCalledWith(
+          "/connections/apis/new/bamboohr",
+          { locked: "subtree" }
+        )
+      })
     })
 
     it("saves with authConfigId set when connection is changed on a new query", async () => {
@@ -1359,6 +1409,43 @@ describe("API Endpoint Viewer", () => {
       })
     })
 
+    it.each([
+      ["Bindings", "Add binding"],
+      ["Params", "Add param"],
+      ["Headers", "Add header"],
+    ])("enables JavaScript bindings for %s", async (tab, addButtonText) => {
+      const { container, baseElement } = setupDOM({ datasourceId: REST_DS_ID })
+
+      await waitFor(() => expect(getTab(container, tab)).toBeDefined())
+      await fireEvent.click(getTab(container, tab)!)
+
+      const addButton = await waitFor(() => {
+        const button = Array.from(container.querySelectorAll("button")).find(
+          button => button.textContent?.trim().includes(addButtonText)
+        )
+        expect(button).toBeDefined()
+        return button!
+      })
+      await fireEvent.click(addButton)
+
+      const bindingIcon = await waitFor(() => {
+        const icon = container.querySelector(
+          ".spectrum-Tabs-content .control .icon"
+        ) as HTMLElement | null
+        expect(icon).not.toBeNull()
+        return icon!
+      })
+      await fireEvent.click(bindingIcon)
+
+      await waitFor(() => {
+        expect(
+          Array.from(baseElement.querySelectorAll("button")).some(
+            button => button.textContent?.trim() === "JavaScript"
+          )
+        ).toBe(true)
+      })
+    })
+
     it("tabs are enabled when a datasource is selected", async () => {
       const { container } = setupDOM({ datasourceId: REST_DS_ID })
       await waitFor(() => {
@@ -1645,6 +1732,54 @@ describe("API Endpoint Viewer", () => {
       })
     })
 
+    it("opens a bindings drawer from the endpoint input", async () => {
+      const { container, baseElement } = setupDOM({ datasourceId: REST_DS_ID })
+      const bindingsButton = await waitFor(() => {
+        const button = container.querySelector(
+          'button[aria-label="Open bindings"]'
+        )
+        expect(button).not.toBeNull()
+        return button as HTMLButtonElement
+      })
+
+      await fireEvent.click(bindingsButton)
+
+      await waitFor(() => {
+        expect(baseElement.textContent).toContain("Bindings")
+        expect(
+          Array.from(baseElement.querySelectorAll("button")).some(
+            button => button.textContent?.trim() === "JavaScript"
+          )
+        ).toBe(true)
+      })
+    })
+
+    it("provides preview context to the endpoint binding drawer", async () => {
+      await setupDatasources({
+        ...REST_DS,
+        config: {
+          ...REST_DS.config,
+          staticVariables: { resource: "users" },
+        },
+      })
+      const { container, baseElement } = setupDOM({ datasourceId: REST_DS_ID })
+      const bindingsButton = await waitFor(() => {
+        const button = container.querySelector(
+          'button[aria-label="Open bindings"]'
+        )
+        expect(button).not.toBeNull()
+        return button as HTMLButtonElement
+      })
+
+      await fireEvent.click(bindingsButton)
+
+      await waitFor(() => {
+        expect(
+          baseElement.querySelector('.side-tabs [aria-label="play"]')
+        ).not.toBeNull()
+      })
+    })
+
     it("CustomEndpointInput is disabled when no datasource is selected", async () => {
       const { container } = setupDOM()
       await waitFor(() => {
@@ -1653,6 +1788,9 @@ describe("API Endpoint Viewer", () => {
             .querySelector(".input-wrap")
             ?.classList.contains("is-disabled")
         ).toBe(true)
+        expect(
+          container.querySelector('button[aria-label="Open bindings"]')
+        ).toBeDisabled()
       })
     })
 
@@ -1978,6 +2116,57 @@ describe("API Endpoint Viewer", () => {
       })
     })
 
+    it("loads endpoints for a custom OpenAPI template by template ID", async () => {
+      const templateId = "rest_template_github"
+      mockRestTemplates({
+        [templateId]: {
+          id: templateId,
+          name: "GitHub",
+          specs: [{ version: "custom" }],
+          custom: true,
+        },
+      })
+      await setupDatasources({
+        ...REST_DS,
+        restTemplateId: templateId,
+      })
+      vi.mocked(getRestTemplateIdentifier).mockReturnValue(templateId)
+      vi.spyOn(queries, "fetchImportInfo").mockResolvedValue({
+        name: "GitHub",
+        endpoints: [
+          {
+            id: "get-user",
+            operationId: "get-user",
+            name: "Get user",
+            method: "GET",
+            path: "/users/{username}",
+            queryVerb: "read",
+          },
+        ],
+      })
+
+      const { container } = setupDOM({ datasourceId: REST_DS_ID })
+
+      await waitFor(() => {
+        expect(queries.fetchImportInfo).toHaveBeenCalledWith({
+          restTemplateId: templateId,
+        })
+      })
+      const pickerTrigger = await waitFor(() => {
+        const element = container.querySelector(".input-wrap .spectrum-Picker")
+        expect(element).not.toBeNull()
+        return element
+      })
+      await fireEvent.click(pickerTrigger!)
+      await waitFor(() => {
+        expect(
+          Array.from(document.querySelectorAll(".spectrum-Menu-item")).some(
+            element => element.textContent?.includes("Get user")
+          )
+        ).toBe(true)
+      })
+    })
+
     it("TemplateEndpointInput is disabled when no datasource is selected", async () => {
       const { container } = setupDOM()
       await waitFor(() => {
@@ -2212,6 +2401,49 @@ describe("API Endpoint Viewer", () => {
           | undefined
         // The path stored should not include the query string
         expect(saved?.fields?.path).toBe("https://api.example.com/items")
+      })
+    })
+
+    it("includes JavaScript query params when sending a request", async () => {
+      queries.store.update(s => ({ ...s, list: [SAVED_QUERY] }))
+      vi.spyOn(queryModule, "runQuery").mockResolvedValue({
+        response: {
+          rows: [],
+          schema: {},
+          nestedSchemaFields: {},
+          info: {},
+          extra: {},
+        },
+        schema: {},
+        nestedSchemaFields: {},
+      })
+      const { container } = setupDOM({ queryId: QUERY_ID })
+      const urlInput = await waitFor(() => {
+        const input = container.querySelector(".url-input") as HTMLInputElement
+        expect(input).not.toBeNull()
+        return input
+      })
+
+      await fireEvent.input(urlInput, {
+        target: {
+          value:
+            'https://api.example.com/users?abc={{ js "cmV0dXJuIDEyMw==" }}',
+        },
+      })
+      await fireEvent.blur(urlInput)
+
+      const sendButton = await waitFor(() => {
+        const button = getSendButton(container)
+        expect(button?.classList.contains("is-disabled")).toBe(false)
+        return button!
+      })
+      await fireEvent.click(sendButton)
+
+      await waitFor(() => {
+        const query = vi.mocked(queryModule.runQuery).mock.calls[0]?.[0]
+        expect(query?.fields.queryString).toBe(
+          'abc={{ js "cmV0dXJuIDEyMw==" }}'
+        )
       })
     })
   })

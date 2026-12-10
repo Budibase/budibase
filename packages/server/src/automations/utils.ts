@@ -42,6 +42,15 @@ function isWorkspaceDatabaseMissing(err: unknown) {
   )
 }
 
+async function workspaceExists(workspaceId: string) {
+  try {
+    return await dbCore.dbExists(workspaceId)
+  } catch (err) {
+    console.log("Failed to check workspace existence", { workspaceId, err })
+    return true
+  }
+}
+
 function isLegacyRepeatableJobId(jobId?: string) {
   return !!jobId?.startsWith("repeat:")
 }
@@ -115,10 +124,19 @@ export async function processEvent(job: AutomationJob) {
       ? job.data.automation.definition.trigger
       : null
 
+    // A repeatable job is fired by the scheduler, never by a person - this is
+    // a transport fact, unlike the configured trigger, which a manual test
+    // run shares
+    if (job.opts.repeat) {
+      job.data.event.triggeredBy = isEmailTrigger(trigger)
+        ? { type: "system", id: "email" }
+        : { type: "schedule" }
+    }
+
     const task = async () => {
       try {
         return await tracer.trace("task", async () => {
-          if (isEmailTrigger(trigger)) {
+          if (isEmailTrigger(trigger) && !job.data.isResume) {
             const { proceed, ...checkMailResult } = await checkMail(
               job.data.automation._id!,
               trigger.inputs
@@ -162,7 +180,12 @@ export async function processEvent(job: AutomationJob) {
       } catch (err) {
         span.addTags({ error: true })
         console.warn(`automation was unable to run`, err, ...loggingArgs(job))
-        if (job.opts.repeat && job.id && isWorkspaceDatabaseMissing(err)) {
+        if (
+          job.opts.repeat &&
+          job.id &&
+          isWorkspaceDatabaseMissing(err) &&
+          !(await workspaceExists(workspaceId))
+        ) {
           await disableCronById(job.id)
         }
         return { err }

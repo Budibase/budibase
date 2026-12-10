@@ -7,6 +7,7 @@ import {
   ConnectionInfo,
 } from "@budibase/types"
 import {
+  AuthMechanism,
   Document,
   MongoClient,
   ObjectId,
@@ -22,6 +23,7 @@ import {
   InsertManyResult,
 } from "mongodb"
 import environment from "../environment"
+import { utils } from "@budibase/backend-core"
 import { HOST_ADDRESS } from "./utils"
 
 export interface MongoDBConfig {
@@ -349,17 +351,29 @@ const getSchema = () => {
 
 const SCHEMA: Integration = getSchema()
 
+export function buildMongoClientOptions(
+  config: MongoDBConfig
+): MongoClientOptions {
+  return environment.SELF_HOSTED
+    ? {
+        tlsCertificateKeyFile: config.tlsCertificateKeyFile || undefined,
+        tlsCAFile: config.tlsCAFile || undefined,
+      }
+    : {}
+}
+
 export class MongoIntegration implements IntegrationBase {
   private config: MongoDBConfig
   private client: MongoClient
 
   constructor(config: MongoDBConfig) {
     this.config = config
-    const options: MongoClientOptions = {
-      tlsCertificateKeyFile: config.tlsCertificateKeyFile || undefined,
-      tlsCAFile: config.tlsCAFile || undefined,
-    }
-    this.client = new MongoClient(config.connectionString, options)
+    this.client = new MongoClient(config.connectionString, {
+      ...buildMongoClientOptions(config),
+      // Checks every hostname the driver resolves, including ones found
+      // through SRV records, and connects to the checked IP.
+      lookup: utils.createSafeLookup(),
+    })
   }
 
   async testConnection() {
@@ -378,7 +392,43 @@ export class MongoIntegration implements IntegrationBase {
   }
 
   async connect() {
+    const { tlsCAFile, tlsCertificateKeyFile, tlsCRLFile } = this.client.options
+    if (
+      !environment.SELF_HOSTED &&
+      (tlsCAFile !== undefined ||
+        tlsCertificateKeyFile !== undefined ||
+        tlsCRLFile !== undefined)
+    ) {
+      throw new Error(
+        "MongoDB TLS file options are only supported on self-hosted installations"
+      )
+    }
+    await this.checkConnectionTargets()
     return this.client.connect()
+  }
+
+  private async checkConnectionTargets() {
+    const { hosts, proxyHost, credentials } = this.client.options
+    if (proxyHost) {
+      throw new Error("MongoDB proxy options are not supported")
+    }
+    // Without explicit credentials these mechanisms fetch the server's own
+    // cloud credentials from the metadata service and present them to the
+    // database host.
+    const usesServerCredentials =
+      credentials?.mechanism === AuthMechanism.MONGODB_OIDC ||
+      (credentials?.mechanism === AuthMechanism.MONGODB_AWS &&
+        !credentials.username)
+    if (!environment.SELF_HOSTED && usesServerCredentials) {
+      throw new Error(
+        "MongoDB authentication with the server's own cloud credentials is only supported on self-hosted installations"
+      )
+    }
+    // The lookup is not called for IP addresses or socket paths, so the
+    // hosts in the connection string are checked here.
+    for (const address of hosts) {
+      await utils.requireSafeHostIp(address.host ?? address.socketPath ?? "")
+    }
   }
 
   matchId(value?: string) {

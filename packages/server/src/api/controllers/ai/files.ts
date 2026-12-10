@@ -18,6 +18,7 @@ import {
   FetchAgentKnowledgeSourceOptionsResponse,
   FetchAgentKnowledgeSourceEntriesResponse,
   isKnowledgeFileSupported,
+  RetryAgentFileResponse,
   SyncAgentKnowledgeSourcesRequest,
   SyncAgentKnowledgeSourcesResponse,
   UserCtx,
@@ -94,6 +95,8 @@ const buildOperationKnowledgeResponse = ({
     {
       status?: AgentKnowledgeSourceSyncRunStatus
       lastRunAt?: string
+      lastStartedAt?: string
+      errorMessage?: string
     }
   >
 }): FetchAgentKnowledgeResponse => {
@@ -124,6 +127,8 @@ const buildOperationKnowledgeResponse = ({
         webUrl: site?.webUrl,
         runStatus: run?.status,
         lastRunAt: run?.lastRunAt,
+        lastStartedAt: run?.lastStartedAt,
+        errorMessage: run?.errorMessage,
         syncedCount,
         failedCount,
         processingCount,
@@ -160,6 +165,10 @@ export async function fetchAgentKnowledgeIndex(
 
   ctx.body = {
     operations: Object.fromEntries(knowledgeEntries),
+    configuration: {
+      knowledgeSearchConfigured:
+        await sdk.ai.knowledgeBase.isGeminiFileSearchConfigured(),
+    },
   }
   ctx.status = 200
 }
@@ -254,6 +263,23 @@ export async function deleteAgentFile(
   ctx.status = 200
 }
 
+export async function retryAgentFile(
+  ctx: UserCtx<
+    void,
+    RetryAgentFileResponse,
+    { agentId: string; operationId: string; fileId: string }
+  >
+) {
+  const { agentId, operationId, fileId } = ctx.params
+  const file = await sdk.ai.rag.retryFileForOperation({
+    agentId,
+    operationId,
+    fileId,
+  })
+  ctx.body = { file }
+  ctx.status = 200
+}
+
 export async function fetchAgentFileUrl(
   ctx: UserCtx<
     void,
@@ -298,7 +324,7 @@ export async function fetchAgentKnowledgeSourceOptions(
   ctx.status = 200
 }
 
-export async function fetchAgentKnowledgeSourceAllEntries(
+export async function fetchAgentKnowledgeSourceEntries(
   ctx: UserCtx<
     void,
     FetchAgentKnowledgeSourceEntriesResponse,
@@ -310,10 +336,19 @@ export async function fetchAgentKnowledgeSourceAllEntries(
   if (!siteId) {
     throw new HTTPError("siteId is required", 400)
   }
-  ctx.body = await sdk.ai.rag.fetchAllSharePointEntriesForOperation(
+  const driveId = String(ctx.query.driveId || "").trim() || undefined
+  const parentItemId = String(ctx.query.parentItemId || "").trim() || undefined
+  const parentPath = String(ctx.query.parentPath || "").trim()
+  if (parentItemId && !driveId) {
+    throw new HTTPError("driveId is required with parentItemId", 400)
+  }
+  ctx.body = await sdk.ai.rag.fetchSharePointEntriesForOperation(
     agentId,
     operationId,
-    siteId
+    siteId,
+    driveId,
+    parentItemId,
+    parentPath
   )
   ctx.status = 200
 }
@@ -338,19 +373,35 @@ export async function syncAgentKnowledgeSource(
   >
 ) {
   const { agentId, operationId, sourceId } = ctx.params
+  const agent = await sdk.ai.agents.getOrThrow(agentId)
+  const sharePointSources = getSharePointSourcesForOperation(agent, operationId)
+  if (sharePointSources.length === 0) {
+    throw new HTTPError("SharePoint is not connected for this operation", 400)
+  }
+  const source = sharePointSources.find(source => source.id === sourceId)
+  if (!source) {
+    throw new HTTPError(
+      "Specified SharePoint site is not connected for this operation",
+      400
+    )
+  }
 
   console.log("Agent knowledge source sync requested", {
     agentId,
     operationId,
     sourceId,
   })
-  const response = await sdk.ai.rag.syncSharePointSourcesForOperation(
+  await sdk.ai.rag.knowledgeSourceSyncQueue.enqueueAgentJobs(
     agentId,
-    operationId,
-    sourceId
+    AgentKnowledgeSourceType.SHAREPOINT,
+    [sourceId]
   )
-  ctx.body = response
-  ctx.status = 200
+  ctx.body = {
+    agentId,
+    sourceId,
+    status: AgentKnowledgeSourceSyncRunStatus.QUEUED,
+  }
+  ctx.status = 202
 }
 
 export async function connectAgentSharePointSite(
@@ -361,22 +412,49 @@ export async function connectAgentSharePointSite(
   >
 ) {
   const { agentId, operationId } = ctx.params
-  const { datasourceId, authConfigId, siteId, filters } = ctx.request.body
+  const { datasourceId, authConfigId, site, scope } = ctx.request.body
+  const siteId = site.id
   if (!siteId) {
     throw new HTTPError("siteId is required", 400)
   }
 
   const existingAgent = await sdk.ai.agents.getOrThrow(agentId)
-  const existingSites = new Set(
-    getSharePointSourcesForOperation(existingAgent, operationId)
-      .map(source => source.config.site.id.trim())
-      .filter((id): id is string => !!id)
-  )
-  if (existingSites.has(siteId)) {
-    ctx.body = await fetchSharePointOptionsForDatasourceAuthConfig(
-      datasourceId,
-      authConfigId
+  const existingSource = getSharePointSourcesForOperation(
+    existingAgent,
+    operationId
+  ).find(source => source.config.site.id.trim() === siteId)
+  if (existingSource) {
+    const availableOptions =
+      await fetchSharePointOptionsForDatasourceAuthConfig(
+        datasourceId,
+        authConfigId
+      )
+    const updated = await sdk.ai.agents.update({
+      ...existingAgent,
+      operations: updateOperationKnowledgeSources(
+        existingAgent,
+        operationId,
+        sources =>
+          sources.map(source =>
+            source.id === existingSource.id
+              ? {
+                  ...source,
+                  config: {
+                    ...source.config,
+                    scope,
+                  },
+                }
+              : source
+          )
+      ),
+    })
+    await sdk.ai.rag.knowledgeSourceSyncQueue.reconcileAgentJobs(updated)
+    await sdk.ai.rag.knowledgeSourceSyncQueue.enqueueAgentJobs(
+      agentId,
+      AgentKnowledgeSourceType.SHAREPOINT,
+      [existingSource.id]
     )
+    ctx.body = availableOptions
     ctx.status = 200
     return
   }
@@ -395,10 +473,10 @@ export async function connectAgentSharePointSite(
       authConfigId,
       site: {
         id: siteId,
-        name: selectedOption?.name,
-        webUrl: selectedOption?.webUrl,
+        name: selectedOption?.name || site.name,
+        webUrl: selectedOption?.webUrl || site.webUrl,
       },
-      filters: filters ? { patterns: filters } : undefined,
+      scope,
     },
   }
   console.log("Connecting SharePoint site to agent", {
@@ -455,7 +533,7 @@ export async function updateAgentSharePointSite(
     )
   }
 
-  const { filters } = ctx.request.body
+  const { scope } = ctx.request.body
   const updated = await sdk.ai.agents.update({
     ...existingAgent,
     operations: updateOperationKnowledgeSources(
@@ -473,7 +551,7 @@ export async function updateAgentSharePointSite(
                   ...existingSource,
                   config: {
                     ...existingSource.config,
-                    filters: filters ? { patterns: filters } : undefined,
+                    scope,
                   },
                 }
               : existingSource

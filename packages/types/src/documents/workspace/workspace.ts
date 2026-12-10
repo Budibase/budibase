@@ -46,6 +46,8 @@ export interface Workspace extends Document {
   // stores a list of IDs (automations, workspace apps, anything that can be published)
   // and when they were last published (timestamp)
   resourcesPublishedAt?: Record<string, string>
+  // Only these tables may resume seeding into a non-empty production table.
+  pendingTableSeeds?: string[]
   // stores a list of IDs (resources that were published while enabled/live)
   // and when they were last deployed live (timestamp)
   resourcesDeployedAt?: Record<string, string>
@@ -63,6 +65,8 @@ export interface EmbedSSOConfig {
   // PEM-encoded public key (ES256/RS256) or shared secret (HS256). Stored
   // encrypted at rest and never returned to the browser.
   key: string
+  // expected "aud" claim for tokens issued to this workspace.
+  audience?: string
   // optional expected issuer (the "iss" claim) to validate against.
   issuer?: string
   // dot-path into the token payload for the user's email, e.g. "userdata.email"

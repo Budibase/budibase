@@ -1,10 +1,17 @@
-import { constants, context, events, utils } from "@budibase/backend-core"
+import {
+  constants,
+  context,
+  events,
+  HTTPError,
+  utils,
+} from "@budibase/backend-core"
 import { quotas } from "@budibase/pro"
 import { utils as JsonUtils, ValidQueryNameRegex } from "@budibase/shared-core"
 import { findHBSBlocks } from "@budibase/string-templates"
 import {
   ActionFailureReason,
   ActionType,
+  Agent,
   ContextUser,
   CreateDatasourceRequest,
   Datasource,
@@ -22,9 +29,11 @@ import {
   JsonFieldSubType,
   PreviewQueryRequest,
   PreviewQueryResponse,
+  ProjectAssignmentResult,
   Query,
   QueryResponse,
   QuerySchema,
+  RestPreviewConfig,
   SaveQueryRequest,
   SaveQueryResponse,
   SessionCookie,
@@ -42,11 +51,14 @@ import { QueryEvent, QueryEventParameters } from "../../../threads/definitions"
 import { invalidateCachedVariable } from "../../../threads/utils"
 import { save as saveDatasource } from "../datasource"
 import {
-  resolveProjectIds,
-  resolveUpdatedProjectIds,
+  projectAssignmentResult,
+  mergeProjectAssignmentResults,
+  withoutProjectAssignmentResult,
 } from "../../../utilities/projects"
+import { builderSocket } from "../../../websockets"
 import { createImporter, getImportInfo } from "./import"
 import { ImportInfo } from "./import/sources/base"
+import { mergePreviewSchema } from "./schema"
 
 const Runner = new Thread(ThreadType.QUERY, {
   timeoutMs: env.QUERY_THREAD_TIMEOUT,
@@ -60,13 +72,25 @@ function sanitiseUserStructure(user: ContextUser) {
   return copiedUser
 }
 
+function containsHandlebarsBinding(value: unknown): boolean {
+  if (typeof value === "string") {
+    return findHBSBlocks(value).length !== 0
+  }
+  if (Array.isArray(value)) {
+    return value.some(containsHandlebarsBinding)
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).some(
+      ([key, nestedValue]) =>
+        containsHandlebarsBinding(key) || containsHandlebarsBinding(nestedValue)
+    )
+  }
+  return false
+}
+
 function validateQueryInputs(parameters: QueryEventParameters) {
-  for (let entry of Object.entries(parameters)) {
-    const [key, value] = entry
-    if (typeof value !== "string") {
-      continue
-    }
-    if (findHBSBlocks(value).length !== 0) {
+  for (const [key, value] of Object.entries(parameters)) {
+    if (containsHandlebarsBinding(value)) {
       throw new Error(
         `Parameter '${key}' input contains a handlebars binding - this is not allowed.`
       )
@@ -82,9 +106,12 @@ const _import = async (
   ctx: UserCtx<ImportRestQueryRequest, ImportRestQueryResponse>
 ) => {
   const body = ctx.request.body
-
-  const importer = await createImporter(body)
+  const importerInput = body.restTemplateId
+    ? { data: await sdk.restTemplates.getSpec(body.restTemplateId) }
+    : body
+  const importer = await createImporter(importerInput)
   const importInfo = importer.getInfo()
+  const projectAssignments: ProjectAssignmentResult[] = []
 
   let datasourceId
   if (!body.datasourceId) {
@@ -100,6 +127,7 @@ const _import = async (
       type: "datasource",
       source: rest.source || SourceName.REST,
       name: rest.name || importInfo?.name,
+      ...(body.restTemplateId ? { restTemplateId: body.restTemplateId } : {}),
       config: {
         ...config,
         defaultHeaders: config.defaultHeaders ?? {},
@@ -120,23 +148,91 @@ const _import = async (
     })
     await saveDatasource(datasourceCtx)
     datasourceId = datasourceCtx.body.datasource._id
+    if (datasourceCtx.body.projectAssignment) {
+      projectAssignments.push(datasourceCtx.body.projectAssignment)
+    }
   } else {
-    // use existing datasource
     datasourceId = body.datasourceId
   }
 
-  let importResult
-  try {
-    importResult = await importer.importQueries(
-      datasourceId,
-      body.selectedEndpointId
-    )
-  } catch (error: any) {
-    if (body.selectedEndpointId && error?.message) {
-      ctx.throw(400, error.message)
+  const importResult = await sdk.projects.doWithProjectAssignmentsLockIfEnabled(
+    async () => {
+      const importQueries = async (
+        staticVariables?: Record<string, string>
+      ) => {
+        try {
+          return await importer.importQueries({
+            datasourceId,
+            selectedEndpointId: body.selectedEndpointId,
+            staticVariables,
+          })
+        } catch (error) {
+          if (body.selectedEndpointId && error instanceof Error) {
+            ctx.throw(400, error.message)
+          }
+          throw error
+        }
+      }
+
+      let result
+      if (body.datasourceId && body.restTemplateId) {
+        result = await sdk.restTemplates.withCustomRestTemplateLock({
+          resource: body.restTemplateId,
+          task: async () => {
+            const templateExists = await sdk.restTemplates.exists(
+              body.restTemplateId!
+            )
+            if (!templateExists) {
+              throw new HTTPError("Custom REST template not found", 404)
+            }
+
+            const datasource = await sdk.datasources.get(body.datasourceId!)
+            if (datasource.source !== SourceName.REST) {
+              throw new HTTPError(
+                "Custom REST templates can only be associated with REST datasources",
+                400
+              )
+            }
+            importer.prepareDatasourceConfig(datasource)
+            datasource.restTemplateId = body.restTemplateId
+            const result = await importQueries(
+              datasource.config?.staticVariables
+            )
+            try {
+              const response = await context
+                .getWorkspaceDB()
+                .put(sdk.tables.populateExternalTableSchemas(datasource))
+              datasource._rev = response.rev
+              await events.datasource.updated(datasource)
+              builderSocket?.emitDatasourceUpdate(ctx, datasource)
+              return result
+            } catch (error) {
+              await importer.rollbackQueries(result.queries)
+              throw error
+            }
+          },
+        })
+      } else {
+        result = await importQueries()
+      }
+
+      const datasource = await sdk.datasources.get(datasourceId)
+      const projectAssignment = await projectAssignmentResult(
+        sdk.projects.propagateCreatedResourceDependencies({
+          rootResourceId: datasourceId,
+          projectIds: datasource.projectIds,
+          savedResources: result.queries,
+        })
+      )
+      return {
+        ...result,
+        projectAssignment: mergeProjectAssignmentResults([
+          ...projectAssignments,
+          projectAssignment,
+        ]),
+      }
     }
-    throw error
-  }
+  )
 
   ctx.body = {
     ...importResult,
@@ -151,12 +247,16 @@ export async function importInfo(
   const { body } = ctx.request
 
   let info: ImportInfo
-  if (body.data) {
+  if (body.restTemplateId) {
+    info = await getImportInfo({
+      data: await sdk.restTemplates.getSpec(body.restTemplateId),
+    })
+  } else if (body.data) {
     info = await getImportInfo({ data: body.data })
   } else if (body.url) {
     info = await getImportInfo({ url: body.url })
   } else {
-    ctx.throw(400, "Import data or url is required")
+    ctx.throw(400, "Import data, url, or REST template ID is required")
   }
   ctx.body = {
     name: info.name,
@@ -170,9 +270,10 @@ export async function importInfo(
   }
 }
 
-export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
+async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
   const db = context.getWorkspaceDB()
-  const query: Query = ctx.request.body
+  const query: Query = withoutProjectAssignmentResult(ctx.request.body)
+  delete query.projectIds
 
   // Validate query name
   if (!query?.name.match(ValidQueryNameRegex)) {
@@ -182,8 +283,9 @@ export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
   const datasource = await sdk.datasources.get(query.datasourceId)
 
   let eventFn
+  let existingQuery: Query | undefined
+  let existingDatasource = datasource
   if (!query._id && !query._rev) {
-    query.projectIds = await resolveProjectIds(query.projectIds)
     query._id = generateQueryID(query.datasourceId)
     // flag to state whether the default bindings are empty strings (old behaviour) or null
     query.nullDefaultSupport = true
@@ -191,21 +293,73 @@ export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
   } else {
     // check if flag has previously been set, don't let it change
     // allow it to be explicitly set to false via API incase this is ever needed
-    const existingQuery = await db.get<Query>(query._id)
-    if (existingQuery.nullDefaultSupport && query.nullDefaultSupport == null) {
+    const persistedQuery = await db.get<Query>(query._id)
+    if (persistedQuery._rev !== query._rev) {
+      ctx.throw(409, "Query revision does not match.")
+    }
+    existingQuery = persistedQuery
+    if (persistedQuery.datasourceId !== datasource._id) {
+      existingDatasource = await sdk.datasources.get(
+        persistedQuery.datasourceId
+      )
+    }
+    if (persistedQuery.nullDefaultSupport && query.nullDefaultSupport == null) {
       query.nullDefaultSupport = true
     }
-    query.projectIds = await resolveUpdatedProjectIds(
-      query.projectIds,
-      existingQuery.projectIds
-    )
     eventFn = () => events.query.updated(datasource, query)
+  }
+  if (existingDatasource.source !== datasource.source) {
+    ctx.throw(400, "Cannot change the integration type of an existing query")
+  }
+  const datasourceChanged =
+    existingQuery?.datasourceId !== undefined &&
+    existingQuery.datasourceId !== datasource._id
+  let referencingAgents: Agent[] = []
+  if (
+    existingQuery &&
+    (datasourceChanged || existingQuery.name !== query.name)
+  ) {
+    referencingAgents = await sdk.ai.agents.migrateQueryToolReferences({
+      existingDatasource,
+      updatedDatasource: datasource,
+      existingQuery,
+      updatedQuery: query,
+    })
   }
   const response = await db.put(query)
   await eventFn()
   query._rev = response.rev
 
-  ctx.body = query
+  let projectAssignment
+  if (!existingQuery || existingQuery.datasourceId === datasource._id) {
+    projectAssignment = await projectAssignmentResult(
+      sdk.projects.propagateProjectDependencyChanges({
+        rootResourceId: datasource._id!,
+        currentProjectIds: datasource.projectIds,
+        previousProjectIds: datasource.projectIds,
+        previousResource: existingQuery,
+        savedResource: query,
+      })
+    )
+  } else {
+    projectAssignment = await projectAssignmentResult(
+      sdk.projects.propagateMovedQueryDependencies({
+        existingDatasource,
+        datasource,
+        existingQuery,
+        query,
+        referencingAgents,
+      })
+    )
+  }
+
+  ctx.body = { ...query, projectAssignment }
+}
+
+export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
+  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
+    saveUnlocked(ctx)
+  )
 }
 
 export async function find(ctx: UserCtx<void, FindQueryResponse>) {
@@ -249,17 +403,33 @@ function enrichParameters(
   return requestParameters
 }
 
+function getParameterBindings(query: Query, inputs: QueryEventParameters = {}) {
+  return query.parameters
+    .filter(
+      parameter =>
+        inputs[parameter.name] == null || inputs[parameter.name] === ""
+    )
+    .map(parameter => parameter.name)
+}
+
 export async function preview(
   ctx: UserCtx<PreviewQueryRequest, PreviewQueryResponse>
 ) {
-  const { datasource, envVars } = await sdk.datasources.getWithEnvVars(
-    ctx.request.body.datasourceId
-  )
+  const rawDatasource = await sdk.datasources.get(ctx.request.body.datasourceId)
+  const { datasource, envVars } =
+    await sdk.datasources.enrichDatasourceWithValues(rawDatasource)
+  // Kept unresolved so the request preview can show bindings rather than the
+  // values they resolve to
+  const previewConfig: RestPreviewConfig = {
+    url: rawDatasource.config?.url,
+    defaultHeaders: rawDatasource.config?.defaultHeaders,
+    defaultQueryParameters: rawDatasource.config?.defaultQueryParameters,
+  }
   // preview may not have a queryId as it hasn't been saved, but if it does
   // this stops dynamic variables from calling the same query
   const queryId = ctx.request.body.queryId
   // the body contains the makings of a query, which has not been saved yet
-  const query: Query = ctx.request.body
+  const query: Query = withoutProjectAssignmentResult(ctx.request.body)
   // hasn't been saved, new query
   if (!queryId && !query._id) {
     query.nullDefaultSupport = true
@@ -377,11 +547,14 @@ export async function preview(
     queryVerb: query.queryVerb,
     fields: query.fields,
     parameters: enrichParameters(query),
+    parameterBindings: getParameterBindings(query),
     transformer: query.transformer,
     schema: query.schema,
     nullDefaultSupport: query.nullDefaultSupport,
     queryId,
     datasource,
+    includeRequest: true,
+    previewConfig,
     // have to pass down to the thread runner - can't put into context now
     environmentVariables: envVars,
     ctx: {
@@ -401,21 +574,18 @@ export async function preview(
   const { rows, keys, info, extra } = queryResponse
   const { previewSchema, nestedSchemaFields } = getSchemaFields(rows, keys)
 
-  // if existing schema, update to include any previous schema keys
-  if (existingSchema) {
-    for (let key of Object.keys(existingSchema)) {
-      if (!previewSchema[key]) {
-        previewSchema[key] = existingSchema[key]
-      }
-    }
-  }
+  const schema = mergePreviewSchema({
+    previewSchema,
+    existingSchema,
+    firstRow: rows?.[0],
+  })
   // remove configuration before sending event
   delete datasource.config
   await events.query.previewed(datasource, ctx.request.body)
   ctx.body = {
     rows,
     nestedSchemaFields,
-    schema: previewSchema,
+    schema,
     info,
     extra,
   }
@@ -442,6 +612,10 @@ async function execute(
 
   // call the relevant CRUD method on the integration class
   try {
+    const parameterBindings = getParameterBindings(
+      query,
+      ctx.request.body.parameters
+    )
     const inputs: QueryEvent = {
       appId: ctx.appId,
       datasource,
@@ -449,6 +623,7 @@ async function execute(
       fields: query.fields,
       pagination: ctx.request.body.pagination,
       parameters: enrichParameters(query, ctx.request.body.parameters),
+      parameterBindings,
       transformer: query.transformer,
       queryId: ctx.params.queryId,
       // have to pass down to the thread runner - can't put into context now

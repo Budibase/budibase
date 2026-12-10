@@ -3,6 +3,7 @@ import * as pro from "@budibase/pro"
 import {
   Automation,
   AutomationActionStepId,
+  AutomationStatus,
   AutomationIOType,
   BuildWebhookSchemaRequest,
   BuildWebhookSchemaResponse,
@@ -19,10 +20,8 @@ import {
 import * as triggers from "../../automations/triggers"
 import { getWebhookParams } from "../../db/utils"
 import sdk from "../../sdk"
-import { discordWebhook } from "./webhook/discord"
 import { MSTeamsWebhook } from "./webhook/ms-teams"
 import { slackWebhook } from "./webhook/slack"
-import { telegramWebhook } from "./webhook/telegram"
 
 const toJsonSchema = require("to-json-schema")
 const validate = require("jsonschema").validate
@@ -175,6 +174,7 @@ export async function trigger(
               body: ctx.request.body,
             },
             appId: prodAppId,
+            triggeredBy: { type: "webhook" },
           },
           { getResponses: true }
         )
@@ -184,7 +184,11 @@ export async function trigger(
             step => step.stepId === AutomationActionStepId.COLLECT
           )
 
-          ctx.body = collectedValue?.outputs
+          ctx.body = collectedValue?.outputs ?? {
+            success:
+              response.status === AutomationStatus.SUCCESS ||
+              response.status === AutomationStatus.STOPPED,
+          }
         } else {
           ctx.throw(400, "Automation did not have a collect block.")
         }
@@ -195,6 +199,7 @@ export async function trigger(
             body: ctx.request.body,
           },
           appId: prodAppId,
+          triggeredBy: { type: "webhook" },
         })
         ctx.body = {
           message: "Webhook trigger fired successfully",
@@ -204,7 +209,5 @@ export async function trigger(
   })
 }
 
-export const discord = discordWebhook
 export const MSTeams = MSTeamsWebhook
 export const slack = slackWebhook
-export const telegram = telegramWebhook

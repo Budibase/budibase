@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     Button,
     Label,
@@ -10,61 +10,69 @@
   } from "@budibase/bbui"
   import { admin } from "@/stores/portal/admin"
   import { API } from "@/api"
-  import { cloneDeep } from "lodash/fp"
   import { onMount } from "svelte"
-  import { fetchSmtp } from "@/settings/pages/email/utils"
+  import { fetchSmtp, newSmtpConfig } from "@/settings/pages/email/utils"
+  import type { SMTPForm } from "@/settings/pages/email/types"
 
-  const ConfigTypes = {
-    SMTP: "smtp",
-  }
-
-  let smtpConfig
-  let requireAuth = false
+  let smtpConfig = $state<SMTPForm | null>(null)
+  let requireAuth = $state(false)
 
   async function saveSmtp() {
-    // clone it so we can remove stuff if required
-    const smtp = cloneDeep(smtpConfig)
-    if (!requireAuth) {
-      delete smtp.config.auth
+    if (!smtpConfig) {
+      return
     }
+    // copy it so the sign in can be left out if it's not required
+    const smtp = $state.snapshot(smtpConfig)
+    const { auth: _auth, ...configWithoutAuth } = smtp.config
     // Save your SMTP config
     try {
-      const savedConfig = await API.saveConfig(smtp)
+      const savedConfig = await API.saveConfig({
+        ...smtp,
+        config: requireAuth ? smtp.config : configWithoutAuth,
+      })
       smtpConfig._rev = savedConfig._rev
       smtpConfig._id = savedConfig._id
       await admin.getChecklist()
       notifications.success(`Settings saved`)
     } catch (error) {
       notifications.error(
-        `Failed to save email settings, reason: ${error?.message || "Unknown"}`
+        `Failed to save email settings, reason: ${getMessage(error)}`
       )
     }
   }
 
   async function deleteSmtp() {
+    const { _id, _rev } = smtpConfig ?? {}
+    if (!_id || !_rev) {
+      return
+    }
     // Delete the SMTP config
     try {
-      await API.deleteConfig(smtpConfig._id, smtpConfig._rev)
-      smtpConfig = {
-        type: ConfigTypes.SMTP,
-        config: {
-          secure: true,
-        },
-      }
+      await API.deleteConfig(_id, _rev)
+      // as a load with nothing saved shows it
+      smtpConfig = newSmtpConfig()
+      requireAuth = true
       await admin.getChecklist()
       notifications.success(`Settings cleared`)
     } catch (error) {
       notifications.error(
-        `Failed to clear email settings, reason: ${error?.message || "Unknown"}`
+        `Failed to clear email settings, reason: ${getMessage(error)}`
       )
     }
   }
 
-  onMount(async () => {
-    smtpConfig = await fetchSmtp()
+  // API errors are plain { message } objects, not Error instances
+  function getMessage(error: unknown) {
+    if (error && typeof error === "object" && "message" in error) {
+      return error.message || "Unknown"
+    }
+    return "Unknown"
+  }
 
-    requireAuth =
-      smtpConfig && "config" in smtpConfig && smtpConfig.config.auth != null
+  onMount(async () => {
+    const fetched = await fetchSmtp()
+    smtpConfig = fetched?.smtpConfig ?? null
+    requireAuth = fetched?.requireAuth ?? false
   })
 </script>
 
@@ -90,7 +98,12 @@
         <Input type="number" bind:value={smtpConfig.config.port} />
       </div>
       <div class="form-row">
-        <Label size="L">From email address</Label>
+        <Label
+          size="L"
+          tooltip="Used by system emails and SMTP automations that do not specify Send From. Your SMTP provider may restrict or rewrite this address."
+        >
+          Default from email address
+        </Label>
         <Input type="email" bind:value={smtpConfig.config.from} />
       </div>
       <div class="form-row">
@@ -110,12 +123,8 @@
     </Layout>
     <div class="spectrum-ButtonGroup spectrum-Settings-buttonGroup">
       <Button cta on:click={saveSmtp}>Save</Button>
-      <Button
-        secondary
-        on:click={deleteSmtp}
-        disabled={!$admin.checklist?.smtp?.checked}
-      >
-        Reset
+      <Button secondary on:click={deleteSmtp} disabled={!smtpConfig._id}>
+        Clear
       </Button>
     </div>
   {/if}
@@ -124,7 +133,7 @@
 <style>
   .form-row {
     display: grid;
-    grid-template-columns: 120px 1fr;
+    grid-template-columns: 200px 1fr;
     grid-gap: var(--spacing-l);
     align-items: center;
   }

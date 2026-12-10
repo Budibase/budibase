@@ -21,10 +21,18 @@ export const IntegrationNames = {
   ELASTICSEARCH: "ElasticSearch",
   SQL_SERVER: "SQL Server",
   AIRTABLE: "Airtable",
-  ARANGODB: "ArangoDB",
   ORACLE: "Oracle",
   GOOGLE_SHEETS: "Google Sheets",
 }
+
+export const ToolBindingPrefix = {
+  BUDIBASE: "budibase",
+  EXTERNAL: "external",
+  SEARCH: "search",
+  TOOL: "tool",
+}
+
+export const RETIRED_TOOL_BINDING_NAMESPACES = ["escalation"]
 
 // fields on the user table that cannot be edited
 export const UNEDITABLE_USER_FIELDS = [

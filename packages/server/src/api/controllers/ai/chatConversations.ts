@@ -2,48 +2,85 @@ import {
   context,
   events,
   docIds,
+  features,
   getErrorMessage,
   HTTPError,
+  roles,
 } from "@budibase/backend-core"
 import { v4 } from "uuid"
 import {
   ActionFailureReason,
   Agent,
   ChatAgentRequest,
-  ChatApp,
   ChatConversation,
   ChatConversationRequest,
-  CreateChatConversationRequest,
-  DocumentType,
-  FetchAgentHistoryResponse,
-  FetchAgentFileUrlResponse,
+  ApprovalToolResultStatus,
+  FeatureFlag,
   ContextUser,
+  PlatformActionUserOrigin,
   UserCtx,
   WebhookChatCompleteResult,
 } from "@budibase/types"
 import {
   consumeStream,
+  isToolUIPart,
   readUIMessageStream,
   type LanguageModelUsage,
   type UIMessage,
   type UIMessageChunk,
 } from "ai"
 import sdk from "../../../sdk"
+
+const buildAgentSessionActionContext = ({
+  sessionId,
+  requestId,
+}: {
+  sessionId: string
+  requestId?: string
+}) => ({
+  sourceType: "agent_session" as const,
+  sourceId: sessionId,
+  sessionId,
+  requestId,
+})
+import { isDevWorkspaceID } from "../../../db/utils"
 import {
   buildAgentMessageUsage,
   formatIncompleteToolCallError,
-  getLiveOperations,
   prepareAgentChatRun,
+  type AgentChatRun,
 } from "../../../sdk/workspace/ai/agents"
 import { sdk as usersSdk } from "@budibase/shared-core"
 import {
-  assertChatAppIsLiveForUser,
-  canAccessChatAppAgentForUser,
-} from "./chatApps"
-import {
-  prepareChatConversationForSave,
+  getRecentChatContext,
   truncateTitle,
 } from "../../../sdk/workspace/ai/chatConversations"
+import {
+  determineTrigger,
+  resolvePreviewSessionId,
+} from "../../../sdk/workspace/ai/agentLogs/shared"
+
+const markAgentSessionActive = async ({
+  agentId,
+  sessionId,
+}: {
+  agentId: string
+  sessionId: string
+}) => {
+  await events.platformActions
+    .enqueuePlatformActionSessionLifecycle({
+      sourceType: "agent_session",
+      sourceId: sessionId,
+      signal: "active",
+    })
+    .catch(error => {
+      console.error("Failed to mark agent session active", {
+        agentId,
+        sessionId,
+        error,
+      })
+    })
+}
 
 const getGlobalUserId = (ctx: UserCtx) => {
   const userId = ctx.user?.globalId || ctx.user?.userId || ctx.user?._id
@@ -53,147 +90,287 @@ const getGlobalUserId = (ctx: UserCtx) => {
   return userId as string
 }
 
-const getRecentChatContext = (
-  messages: ChatConversation["messages"],
-  limit = 6
-) => {
-  return messages
-    .flatMap(message => {
-      if (message.role !== "user" && message.role !== "assistant") {
-        return []
-      }
+type AgentRequestTrackingHandle = { requestId: string } | undefined
 
-      const content = (message.parts || [])
-        .filter(
-          (
-            part
-          ): part is Extract<
-            (typeof message.parts)[number],
-            { type: "text" }
-          > => part.type === "text"
-        )
-        .map(part => part.text)
-        .join("\n")
-        .trim()
-
-      if (!content) {
-        return []
-      }
-
-      return [{ role: message.role, content }]
-    })
-    .slice(-limit)
-}
-
-const findLiveOperation = (agent: Agent, operationId: string) =>
-  getLiveOperations(agent).find(operation => operation.id === operationId)
-
-const resolveRequestedAgentId = async (ctx: UserCtx, chatApp: ChatApp) => {
-  const rawAgentId = ctx.query.agentId
-  if (rawAgentId === undefined) {
+const startAgentRequestTracking = async ({
+  agentId,
+  sessionId,
+  run,
+  userId,
+  chatMessages,
+}: {
+  agentId: string
+  sessionId: string
+  run: AgentChatRun
+  userId: string
+  chatMessages: ChatConversation["messages"]
+}): Promise<AgentRequestTrackingHandle> => {
+  if (
+    !context.isProdWorkspace() ||
+    !(await features.isEnabled(FeatureFlag.AI_AGENT_ACTIVITY))
+  ) {
     return undefined
   }
-  if (typeof rawAgentId !== "string" || rawAgentId.trim().length === 0) {
-    throw new HTTPError("agentId must be a non-empty string", 400)
+
+  const operation =
+    run.selectedOperation && run.operationIntent !== "query"
+      ? {
+          id: run.selectedOperation.id,
+          name: run.selectedOperation.name,
+          prompt: run.selectedOperation.promptInstructions || "",
+        }
+      : undefined
+
+  let trackingHandle: AgentRequestTrackingHandle
+
+  if (operation) {
+    trackingHandle = await sdk.ai.agentRequests
+      .initActiveRequest({
+        agentId,
+        sessionId,
+        latestPrompt: run.latestQuestion,
+        operation,
+        userId,
+        source: determineTrigger(sessionId),
+        recentChatContext: getRecentChatContext({ messages: chatMessages }),
+      })
+      .catch(error => {
+        console.error("Failed to init active agent request", {
+          agentId,
+          sessionId,
+          error,
+        })
+        return undefined
+      })
+
+    sdk.ai.agentRequests
+      .enqueueRequestTracking({
+        agentId,
+        sessionId,
+        latestUserPrompt: run.latestQuestion,
+        recentChatContext: getRecentChatContext({ messages: chatMessages }),
+        operation,
+        userId,
+        existingRequestId: trackingHandle?.requestId,
+      })
+      .catch(error => {
+        console.error("Failed to enqueue agent request tracking", {
+          agentId,
+          sessionId,
+          userId,
+          error,
+        })
+      })
   }
 
-  const agentId = rawAgentId.trim()
-  const chatAgentConfig = getEnabledChatAgentConfig(chatApp, agentId)
-  await assertCanAccessChatAgent(ctx, chatAgentConfig)
-  return agentId
+  return trackingHandle
 }
 
-const getEnabledChatAgentConfig = (chatApp: ChatApp, agentId: string) => {
-  const chatAgentConfig = chatApp.agents?.find(
-    agent => agent.agentId === agentId
-  )
-  if (!chatAgentConfig?.isEnabled) {
-    throw new HTTPError("agentId is not enabled for this chat app", 400)
+const buildToolCallTrackingHandler = ({
+  trackingHandle,
+  agentId,
+  sessionId,
+  toolDisplayNames,
+}: {
+  trackingHandle: AgentRequestTrackingHandle
+  agentId: string
+  sessionId: string
+  toolDisplayNames: Record<string, string>
+}) => {
+  // recordToolCall awaits an LLM summary internally, and the runtime awaits
+  // onToolCallCompleted between steps. Returning its promise would stall
+  // every step on that summary. Instead, chain the calls in the background
+  // (preserving completion order) and let finalization flush() the tail
+  // before writing the terminal status.
+  let chain = Promise.resolve()
+  let needsInputUpdate = Promise.resolve()
+  let awaitingEscalation = false
+
+  const onToolCallCompleted = ({
+    toolName,
+    status,
+    input,
+    output,
+  }: {
+    toolName: string
+    status: "success" | "error"
+    input?: unknown
+    output?: unknown
+  }) => {
+    const approvalOutput = output as
+      | { status?: string; escalationId?: string }
+      | undefined
+    const pendingApproval =
+      approvalOutput?.status === ApprovalToolResultStatus.PENDING_APPROVAL &&
+      !!approvalOutput.escalationId
+    if (pendingApproval) {
+      awaitingEscalation = true
+    }
+    if (!trackingHandle) {
+      return
+    }
+    if (pendingApproval) {
+      needsInputUpdate = needsInputUpdate.then(() =>
+        sdk.ai.agentRequests
+          .updateRequestStatus({
+            requestId: trackingHandle.requestId,
+            status: "needs_input",
+          })
+          .catch(error => {
+            console.error(
+              "Failed to update agent request status to needs_input",
+              { agentId, sessionId, error }
+            )
+          })
+      )
+    }
+    chain = chain.then(() =>
+      sdk.ai.agentRequests
+        .recordToolCall({
+          requestId: trackingHandle.requestId,
+          agentId,
+          sessionId,
+          toolName,
+          status,
+          readableName: toolDisplayNames[toolName],
+          input,
+          output,
+        })
+        .catch(error => {
+          console.error("Failed to record agent request tool call", {
+            agentId,
+            sessionId,
+            toolName,
+            error,
+          })
+        })
+    )
   }
 
-  return chatAgentConfig
+  return {
+    onToolCallCompleted,
+    flush: () => Promise.all([chain, needsInputUpdate]),
+    isAwaitingEscalation: () => awaitingEscalation,
+  }
 }
 
-const getConfiguredChatAgentConfig = (chatApp: ChatApp, agentId: string) => {
-  const chatAgentConfig = chatApp.agents?.find(
-    agent => agent.agentId === agentId
-  )
-  if (!chatAgentConfig) {
-    throw new HTTPError("agentId is not configured for this chat app", 400)
+const markAgentRequestFailed = async ({
+  trackingHandle,
+  agentId,
+  sessionId,
+  errorMessage,
+}: {
+  trackingHandle: AgentRequestTrackingHandle
+  agentId: string
+  sessionId: string
+  errorMessage: string
+}) => {
+  if (!trackingHandle) {
+    return
   }
-
-  return chatAgentConfig
+  await sdk.ai.agentRequests
+    .updateRequestStatus({
+      requestId: trackingHandle.requestId,
+      status: "failed",
+      error: errorMessage,
+    })
+    .catch(updateError => {
+      console.error("Failed to update agent request status on error", {
+        agentId,
+        sessionId,
+        error: updateError,
+      })
+    })
 }
 
-const assertCanAccessChatAgent = async (
-  ctx: UserCtx,
-  chatAgentConfig: NonNullable<NonNullable<ChatApp["agents"]>[number]>
-) => {
-  if (!(await canAccessChatAppAgentForUser(ctx, chatAgentConfig))) {
-    throw new HTTPError("Forbidden", 403)
+const finalizeAgentRequestTracking = async ({
+  trackingHandle,
+  agentId,
+  sessionId,
+  toolCallsIncomplete,
+  unrecoveredToolFailures,
+  finalResponse,
+}: {
+  trackingHandle: AgentRequestTrackingHandle
+  agentId: string
+  sessionId: string
+  toolCallsIncomplete: boolean
+  unrecoveredToolFailures: Set<string>
+  finalResponse: string
+}) => {
+  if (!trackingHandle) {
+    return
   }
+  const outcome = await sdk.ai.agentRequests.resolveFinalRequestOutcome({
+    requestId: trackingHandle.requestId,
+    agentId,
+    sessionId,
+    toolCallsIncomplete,
+    unrecoveredToolFailures,
+    finalResponse,
+  })
+  if (!outcome) {
+    return
+  }
+  await sdk.ai.agentRequests
+    .updateRequestStatus({
+      requestId: trackingHandle.requestId,
+      status: outcome.status,
+      ...(outcome.error !== undefined ? { error: outcome.error } : {}),
+    })
+    .catch(updateError => {
+      console.error("Failed to update agent request status on finish", {
+        agentId,
+        sessionId,
+        error: updateError,
+      })
+    })
 }
 
-const getChatConversation = async (
-  db: ReturnType<typeof context.getWorkspaceDB>,
-  ctx: UserCtx,
-  chatApp: ChatApp,
-  chatAppId: string,
-  chatConversationId: string,
-  requestedAgentId: string | undefined,
-  userId: string
-) => {
-  const chat = await db.tryGet<ChatConversation>(chatConversationId)
-  if (
-    !chat ||
-    chat.chatAppId !== chatAppId ||
-    !!chat.channel ||
-    (requestedAgentId && chat.agentId !== requestedAgentId)
-  ) {
-    throw new HTTPError("chat not found", 404)
+const emitAgentRunFinished = ({
+  agentId,
+  sessionId,
+  requestId,
+  awaitingEscalation,
+  toolCallsIncomplete,
+}: {
+  agentId: string
+  sessionId: string
+  requestId?: string
+  awaitingEscalation: boolean
+  toolCallsIncomplete: boolean
+}) => {
+  const source = {
+    agentId,
+    ...buildAgentSessionActionContext({ sessionId, requestId }),
   }
-
-  if (chat.userId && chat.userId !== userId) {
-    throw new HTTPError("Forbidden", 403)
+  if (awaitingEscalation) {
+    events.action.aiAgentExecuted({ ...source, awaitingEscalation: true })
+  } else if (toolCallsIncomplete) {
+    events.action.aiAgentFailed({
+      ...source,
+      reason: ActionFailureReason.ERROR,
+      errorMessage: formatIncompleteToolCallError([]),
+    })
+  } else {
+    events.action.aiAgentExecuted(source)
   }
-
-  const chatAgentConfig = chatApp.agents?.find(
-    agent => agent.agentId === chat.agentId
-  )
-  if (
-    !chatAgentConfig ||
-    !(await canAccessChatAppAgentForUser(ctx, chatAgentConfig))
-  ) {
-    throw new HTTPError("chat not found", 404)
-  }
-
-  return chat
 }
 
 interface ResolvedChatStreamRequest {
   agentId: string
-  canUsePreview: boolean
   chat: ChatAgentRequest
-  chatAppId?: string
-  existingChat?: ChatConversation
   userId: string
-}
-
-interface getExistingChatForStreamParams {
-  canUsePreview: boolean
-  chat: ChatAgentRequest
-  chatAppId?: string
-  db: ReturnType<typeof context.getWorkspaceDB>
-  userId: string
+  user: ContextUser
 }
 
 const applyChatStreamPathParams = (
   chat: ChatAgentRequest,
   params: UserCtx<ChatAgentRequest, void>["params"]
 ) => {
-  const chatAppId = params?.chatAppId
-  if (chatAppId && chat.chatAppId && chat.chatAppId !== chatAppId) {
-    throw new HTTPError("chatAppId in body does not match path", 400)
+  const agentId = params?.agentId
+  if (agentId && chat.agentId && chat.agentId !== agentId) {
+    throw new HTTPError("agentId in body does not match path", 400)
   }
 
   const chatConversationId = params?.chatConversationId
@@ -206,40 +383,12 @@ const applyChatStreamPathParams = (
     throw new HTTPError("chatConversationId in body does not match path", 400)
   }
 
-  if (chatAppId) {
-    chat.chatAppId = chatAppId
+  if (agentId) {
+    chat.agentId = agentId
   }
   if (chatConversationId && chatConversationId !== "new") {
     chat._id = chatConversationId
   }
-}
-
-const getExistingChatForStream = async ({
-  canUsePreview,
-  chat,
-  chatAppId,
-  db,
-  userId,
-}: getExistingChatForStreamParams) => {
-  if (!chat._id) {
-    return undefined
-  }
-
-  const existingChat = await db.tryGet<ChatConversation>(chat._id)
-  if (!existingChat) {
-    throw new HTTPError("chat not found", 404)
-  }
-  if (!canUsePreview && existingChat.chatAppId !== chatAppId) {
-    throw new HTTPError("chat does not belong to this chat app", 400)
-  }
-  if (existingChat.userId && existingChat.userId !== userId) {
-    throw new HTTPError("Forbidden", 403)
-  }
-  if (chat.agentId && chat.agentId !== existingChat.agentId) {
-    throw new HTTPError("agentId cannot be changed", 400)
-  }
-
-  return existingChat
 }
 
 const resolveChatStreamRequest = async (
@@ -249,57 +398,49 @@ const resolveChatStreamRequest = async (
   const userId = getGlobalUserId(ctx)
   applyChatStreamPathParams(chat, ctx.params)
 
-  const db = context.getWorkspaceDB()
-  const chatAppId = chat.chatAppId
-  const isBuilderOrAdmin = usersSdk.users.isAdminOrBuilder(ctx.user)
-  const requestedPreview = chat.isPreview === true
+  const workspaceId = context.getWorkspaceId()
+  if (!workspaceId) {
+    throw new HTTPError("Workspace context is required", 400)
+  }
+  const isBuilderOrAdmin = usersSdk.users.isAdminOrBuilder(
+    ctx.user,
+    workspaceId
+  )
 
-  if (requestedPreview && !isBuilderOrAdmin) {
+  if (chat.isPreview !== true) {
+    throw new HTTPError("Preview mode is required", 400)
+  }
+
+  if (!isBuilderOrAdmin) {
     throw new HTTPError("Forbidden", 403)
   }
 
-  const canUsePreview = requestedPreview
-
-  if (!canUsePreview && !chatAppId) {
-    throw new HTTPError("chatAppId is required", 400)
+  if (!isDevWorkspaceID(workspaceId)) {
+    throw new HTTPError("Preview mode requires a development workspace", 400)
   }
 
-  let chatApp: ChatApp | undefined
-  if (!canUsePreview) {
-    chatApp = await db.tryGet<ChatApp>(chatAppId)
-    if (!chatApp) {
-      throw new HTTPError("Chat app not found", 404)
+  let user = ctx.user
+  if (chat.previewRoleId) {
+    const previewRole = await roles.getRole(chat.previewRoleId)
+    if (!previewRole?._id) {
+      throw new HTTPError("Preview role not found", 400)
     }
-    assertChatAppIsLiveForUser(ctx, chatApp)
+    user = {
+      ...ctx.user,
+      roleId: previewRole._id,
+    }
   }
 
-  const existingChat = await getExistingChatForStream({
-    canUsePreview,
-    chat,
-    chatAppId,
-    db,
-    userId,
-  })
-
-  const agentId = existingChat?.agentId || chat.agentId
+  const agentId = chat.agentId
   if (!agentId) {
     throw new HTTPError("agentId is required", 400)
   }
 
-  if (!canUsePreview && chatApp) {
-    const chatAgentConfig = getEnabledChatAgentConfig(chatApp, agentId)
-    await assertCanAccessChatAgent(ctx, chatAgentConfig)
-  }
-
-  chat.agentId = agentId
-
   return {
     agentId,
-    canUsePreview,
     chat,
-    chatAppId,
-    existingChat,
     userId,
+    user,
   }
 }
 
@@ -309,6 +450,49 @@ const getAssistantMessageText = (assistantMessage?: UIMessage) =>
   assistantMessage?.parts
     ?.flatMap(part => (part.type === "text" ? [part.text] : []))
     .join("") || ""
+
+const hasSettledToolCall = <T extends UIMessage>(
+  assistantMessage?: T
+): assistantMessage is T =>
+  !!assistantMessage?.parts.some(
+    part =>
+      isToolUIPart(part) &&
+      (part.state === "output-available" || part.state === "output-error")
+  )
+
+const isSettledToolPart = (part: UIMessage["parts"][number]) =>
+  !isToolUIPart(part) ||
+  part.state === "approval-responded" ||
+  (part.state === "output-available" && part.preliminary !== true) ||
+  part.state === "output-error" ||
+  part.state === "output-denied"
+
+const buildFailedWebhookChatResult = ({
+  chat,
+  assistantMessage,
+  title,
+  error,
+}: {
+  chat: ChatConversationRequest
+  assistantMessage: ChatConversation["messages"][number]
+  title?: string
+  error: unknown
+}): WebhookChatCompleteResult => {
+  const failedMessage = {
+    ...assistantMessage,
+    parts: assistantMessage.parts.filter(isSettledToolPart),
+    metadata: {
+      ...assistantMessage.metadata,
+      error: getErrorMessage(error),
+    },
+  }
+  return {
+    messages: [...chat.messages, failedMessage],
+    assistantText: getAssistantMessageText(failedMessage),
+    title,
+    failed: true,
+  }
+}
 
 const createAssistantTextStream = async function* (
   stream: ReadableStream<UIMessageChunk>
@@ -333,37 +517,64 @@ const createAssistantTextStream = async function* (
   }
 }
 
-export async function webhookChat({
-  chat,
-  user,
-  onAssistantStream,
-}: {
+interface WebhookChatParams {
   chat: ChatConversationRequest
   user: ContextUser
+  triggeredBy: PlatformActionUserOrigin
   onAssistantStream?: (stream: WebhookAssistantStream) => Promise<void>
-}): Promise<WebhookChatCompleteResult> {
-  const db = context.getWorkspaceDB()
-  const chatAppId = chat.chatAppId
+}
 
-  if (!chatAppId) {
-    throw new HTTPError("chatAppId is required", 400)
-  }
-
-  const chatApp = await db.tryGet<ChatApp>(chatAppId)
-  if (!chatApp) {
-    throw new HTTPError("Chat app not found", 404)
-  }
-
+export async function webhookChat({
+  triggeredBy,
+  ...params
+}: WebhookChatParams): Promise<WebhookChatCompleteResult> {
+  const { chat, user } = params
   const agentId = chat.agentId
   if (!agentId) {
     throw new HTTPError("agentId is required", 400)
   }
 
-  getConfiguredChatAgentConfig(chatApp, agentId)
   const agent = await sdk.ai.agents.getOrThrow(agentId)
-  const providerPrefix = chat.channel?.provider || "chat"
+  const provider = chat.channel?.provider
+  if (!provider) {
+    throw new HTTPError("channel.provider is required", 400)
+  }
   const chatId = chat._id ?? docIds.generateChatConversationID()
-  const sessionId = `${providerPrefix}:${chatId}`
+  const sessionId = `${provider}:${chatId}`
+
+  return await sdk.users.doInUserIdentity({
+    userId: user.globalId || user.userId || user._id,
+    task: () =>
+      sdk.platformActions.doInAgentSessionScope({
+        sessionId,
+        agentId,
+        agentName: agent.name,
+        triggeredBy,
+        task: () => runWebhookChat({ ...params, agentId, agent, sessionId }),
+      }),
+  })
+}
+
+const runWebhookChat = async ({
+  chat,
+  user,
+  onAssistantStream,
+  agentId,
+  agent,
+  sessionId,
+}: Omit<WebhookChatParams, "triggeredBy"> & {
+  agentId: string
+  agent: Agent
+  sessionId: string
+}): Promise<WebhookChatCompleteResult> => {
+  const suspendedModelMessages =
+    await sdk.ai.chatConversations.prepareModelMessages(chat.messages)
+  const modelMessages =
+    await sdk.ai.chatConversations.addConversationAttachmentsToModelMessages({
+      messages: suspendedModelMessages,
+      conversation: chat,
+    })
+  let trackingHandle: AgentRequestTrackingHandle
   const run = await prepareAgentChatRun({
     agent,
     agentId,
@@ -371,16 +582,42 @@ export async function webhookChat({
     errorLabel: "webhook chat",
     sessionId,
     user,
+    modelMessages,
+    getRequestId: () => trackingHandle?.requestId,
   })
   const title = run.latestQuestion
     ? truncateTitle(run.latestQuestion)
     : chat.title
 
-  const result = await run.stream()
+  const userId = user.globalId || user.userId || user._id || ""
+  trackingHandle = await startAgentRequestTracking({
+    agentId,
+    sessionId,
+    run,
+    userId,
+    chatMessages: chat.messages,
+  })
+
+  const pendingToolCalls = new Set<string>()
+  const unrecoveredToolFailures = new Set<string>()
+  const toolCallTracking = buildToolCallTrackingHandler({
+    trackingHandle,
+    agentId,
+    sessionId,
+    toolDisplayNames: run.toolDisplayNames,
+  })
+
+  await markAgentSessionActive({ agentId, sessionId })
+  const result = await run.stream({
+    pendingToolCalls,
+    unrecoveredToolFailures,
+    onToolCallCompleted: toolCallTracking.onToolCallCompleted,
+  })
 
   const uiMessageStream = result.toUIMessageStream({
     generateMessageId: v4,
     sendReasoning: true,
+    onError: getErrorMessage,
   })
   let assistantStreamForCapture: ReadableStream<UIMessageChunk> =
     uiMessageStream
@@ -391,34 +628,33 @@ export async function webhookChat({
     streamTask = onAssistantStream(createAssistantTextStream(deliveryStream))
   }
 
+  let latestAssistantMessage: ChatConversation["messages"][number] | undefined
   const assistantMessageTask = (async () => {
-    let assistantMessage: ChatConversation["messages"][number] | undefined
     for await (const message of readUIMessageStream<
       ChatConversation["messages"][number]
     >({
+      // An error after a completed step doesn't reject result.response or
+      // result.finishReason, so this is the only place that surfaces it.
+      terminateOnError: true,
       stream: assistantStreamForCapture,
     })) {
-      assistantMessage = message
+      latestAssistantMessage = message
     }
-    return assistantMessage
+    return latestAssistantMessage
   })()
 
-  const [assistantMessageResult, responseResult, streamOutcome] =
-    await Promise.allSettled([
-      assistantMessageTask,
-      result.response,
-      streamTask,
-    ])
+  const [
+    assistantMessageResult,
+    responseResult,
+    streamOutcome,
+    finishReasonResult,
+  ] = await Promise.allSettled([
+    assistantMessageTask,
+    result.response,
+    streamTask,
+    result.finishReason,
+  ])
 
-  if (streamOutcome.status === "rejected") {
-    console.error("Chat webhook stream delivery failed", streamOutcome.reason)
-    events.action.aiAgentFailed({
-      agentId,
-      reason: ActionFailureReason.ERROR,
-      errorMessage: getErrorMessage(streamOutcome.reason),
-    })
-    throw streamOutcome.reason
-  }
   const requestId =
     responseResult.status === "fulfilled"
       ? (responseResult.value.id ?? undefined)
@@ -426,36 +662,92 @@ export async function webhookChat({
   run.sessionLogIndexer.addRequestId(requestId)
   await run.sessionLogIndexer.index()
 
+  if (streamOutcome.status === "rejected") {
+    console.error("Chat webhook stream delivery failed", streamOutcome.reason)
+    events.action.aiAgentFailed({
+      agentId,
+      ...buildAgentSessionActionContext({
+        sessionId,
+        requestId: trackingHandle?.requestId,
+      }),
+      reason: ActionFailureReason.ERROR,
+      errorMessage: getErrorMessage(streamOutcome.reason),
+    })
+    await toolCallTracking.flush()
+    await markAgentRequestFailed({
+      trackingHandle,
+      agentId,
+      sessionId,
+      errorMessage: getErrorMessage(streamOutcome.reason),
+    })
+    if (hasSettledToolCall(latestAssistantMessage)) {
+      return buildFailedWebhookChatResult({
+        chat,
+        assistantMessage: latestAssistantMessage,
+        title,
+        error: streamOutcome.reason,
+      })
+    }
+    throw streamOutcome.reason
+  }
+
   if (assistantMessageResult.status === "rejected") {
     console.error("Agent streaming error", {
       agentId,
-      chatAppId,
       sessionId,
       error: assistantMessageResult.reason,
     })
     events.action.aiAgentFailed({
       agentId,
+      ...buildAgentSessionActionContext({
+        sessionId,
+        requestId: trackingHandle?.requestId,
+      }),
       reason: ActionFailureReason.ERROR,
       errorMessage: getErrorMessage(assistantMessageResult.reason),
     })
+    await toolCallTracking.flush()
+    await markAgentRequestFailed({
+      trackingHandle,
+      agentId,
+      sessionId,
+      errorMessage: getErrorMessage(assistantMessageResult.reason),
+    })
+    if (hasSettledToolCall(latestAssistantMessage)) {
+      return buildFailedWebhookChatResult({
+        chat,
+        assistantMessage: latestAssistantMessage,
+        title,
+        error: assistantMessageResult.reason,
+      })
+    }
     throw assistantMessageResult.reason
   }
   if (responseResult.status === "rejected") {
     console.error("Agent response metadata error", {
       agentId,
-      chatAppId,
       sessionId,
       error: responseResult.reason,
     })
     events.action.aiAgentFailed({
       agentId,
+      ...buildAgentSessionActionContext({
+        sessionId,
+        requestId: trackingHandle?.requestId,
+      }),
       reason: ActionFailureReason.ERROR,
+      errorMessage: getErrorMessage(responseResult.reason),
+    })
+    await toolCallTracking.flush()
+    await markAgentRequestFailed({
+      trackingHandle,
+      agentId,
+      sessionId,
       errorMessage: getErrorMessage(responseResult.reason),
     })
     throw responseResult.reason
   }
 
-  events.action.aiAgentExecuted({ agentId })
   const ragSources = run.getUsedKnowledgeSourcesMetadata()
 
   const finalAssistantMessage =
@@ -470,6 +762,27 @@ export async function webhookChat({
     ...finalAssistantMessage,
   }
 
+  const toolCallsIncomplete =
+    pendingToolCalls.size > 0 ||
+    (finishReasonResult.status === "fulfilled" &&
+      finishReasonResult.value === "tool-calls")
+  await toolCallTracking.flush()
+  await finalizeAgentRequestTracking({
+    trackingHandle,
+    agentId,
+    sessionId,
+    toolCallsIncomplete,
+    unrecoveredToolFailures,
+    finalResponse: assistantText,
+  })
+  emitAgentRunFinished({
+    agentId,
+    sessionId,
+    requestId: trackingHandle?.requestId ?? requestId,
+    awaitingEscalation: toolCallTracking.isAwaitingEscalation(),
+    toolCallsIncomplete,
+  })
+
   return {
     messages: [...chat.messages, assistantMessage],
     assistantText: assistantText || "",
@@ -482,10 +795,37 @@ export async function webhookChat({
 }
 
 export async function agentChatStream(ctx: UserCtx<ChatAgentRequest, void>) {
-  const db = context.getWorkspaceDB()
-  const { agentId, chat, chatAppId, userId } =
-    await resolveChatStreamRequest(ctx)
+  const request = await resolveChatStreamRequest(ctx)
+  const { agentId, chat } = request
+  const agent = await sdk.ai.agents.getOrThrow(agentId)
+  const sessionId = resolvePreviewSessionId({
+    sessionId: chat.sessionId,
+    fallbackId: chat._id ?? docIds.generateChatConversationID(),
+  })
 
+  await sdk.platformActions.doInAgentSessionScope({
+    sessionId,
+    agentId,
+    agentName: agent.name,
+    // The developer who started the chat, regardless of the preview role
+    triggeredBy: sdk.platformActions.getUserOrigin(ctx.user),
+    task: () => streamAgentChat({ ctx, ...request, agent, sessionId }),
+  })
+}
+
+const streamAgentChat = async ({
+  ctx,
+  agentId,
+  chat,
+  userId,
+  user,
+  agent,
+  sessionId,
+}: ResolvedChatStreamRequest & {
+  ctx: UserCtx<ChatAgentRequest, void>
+  agent: Agent
+  sessionId: string
+}) => {
   ctx.status = 200
   ctx.set("Content-Type", "text/event-stream")
   ctx.set("Cache-Control", "no-cache")
@@ -494,52 +834,45 @@ export async function agentChatStream(ctx: UserCtx<ChatAgentRequest, void>) {
   ctx.res.setHeader("X-Accel-Buffering", "no")
   ctx.res.setHeader("Transfer-Encoding", "chunked")
 
-  const agent = await sdk.ai.agents.getOrThrow(agentId)
   await sdk.ai.agents.assertAgentHasValidConfig(agent)
 
+  let trackingHandle: AgentRequestTrackingHandle
+
   try {
-    const chatId = chat._id ?? docIds.generateChatConversationID()
-    const sessionId = chat.transient ? chat.sessionId || chatId : chatId
     const run = await prepareAgentChatRun({
       agent,
       agentId,
       chat,
       errorLabel: "chat stream",
       sessionId,
-      user: ctx.user,
+      user,
+      getRequestId: () => trackingHandle?.requestId,
     })
-    sdk.ai.agentRequests
-      .enqueueRequestTracking({
-        agentId,
-        sessionId,
-        latestUserPrompt: run.latestQuestion,
-        recentChatContext: getRecentChatContext(chat.messages),
-        operation: run.selectedOperation
-          ? {
-              name: run.selectedOperation.name,
-              prompt: run.selectedOperation.promptInstructions || "",
-            }
-          : undefined,
-        userId,
-      })
-      .catch(error => {
-        console.error("Failed to enqueue agent request tracking", {
-          agentId,
-          sessionId,
-          userId,
-          error,
-        })
-      })
+
+    trackingHandle = await startAgentRequestTracking({
+      agentId,
+      sessionId,
+      run,
+      userId,
+      chatMessages: chat.messages,
+    })
 
     const pendingToolCalls = new Set<string>()
-
-    const result = await run.stream({
-      pendingToolCalls,
+    const unrecoveredToolFailures = new Set<string>()
+    const streamResult = { toolCallsIncomplete: false, errored: false }
+    const toolCallTracking = buildToolCallTrackingHandler({
+      trackingHandle,
+      agentId,
+      sessionId,
+      toolDisplayNames: run.toolDisplayNames,
     })
 
-    const title = run.latestQuestion
-      ? truncateTitle(run.latestQuestion)
-      : chat.title
+    await markAgentSessionActive({ agentId, sessionId })
+    const result = await run.stream({
+      pendingToolCalls,
+      unrecoveredToolFailures,
+      onToolCallCompleted: toolCallTracking.onToolCallCompleted,
+    })
 
     ctx.respond = false
     const streamStartTime = Date.now()
@@ -559,6 +892,37 @@ export async function agentChatStream(ctx: UserCtx<ChatAgentRequest, void>) {
     result.pipeUIMessageStreamToResponse(ctx.res, {
       originalMessages: chat.messages,
       messageMetadata: ({ part }) => {
+        // UI onError also formats tool failures; only a stream error aborts the run.
+        if (part.type === "error" && !streamResult.errored) {
+          streamResult.errored = true
+          run.sessionLogIndexer.index().catch(indexError => {
+            console.error("Failed to index agent session after stream error", {
+              agentId,
+              sessionId,
+              error: indexError,
+            })
+          })
+          console.error("Agent streaming error", {
+            agentId,
+            sessionId,
+            error: part.error,
+          })
+          events.action.aiAgentFailed({
+            agentId,
+            ...buildAgentSessionActionContext({
+              sessionId,
+              requestId: trackingHandle?.requestId,
+            }),
+            reason: ActionFailureReason.ERROR,
+            errorMessage: getErrorMessage(part.error),
+          })
+          markAgentRequestFailed({
+            trackingHandle,
+            agentId,
+            sessionId,
+            errorMessage: getErrorMessage(part.error),
+          })
+        }
         if (part.type === "start") {
           return {
             ...sharedMetadata,
@@ -569,7 +933,7 @@ export async function agentChatStream(ctx: UserCtx<ChatAgentRequest, void>) {
           const usedKnowledgeSources = run.getUsedKnowledgeSourcesMetadata()
           // Check if model ended in a tool-call state or steps were incomplete
           const finishReason = (part as { finishReason?: string }).finishReason
-          const toolCallsIncomplete =
+          streamResult.toolCallsIncomplete =
             pendingToolCalls.size > 0 || finishReason === "tool-calls"
 
           const finishPart = part as {
@@ -590,57 +954,43 @@ export async function agentChatStream(ctx: UserCtx<ChatAgentRequest, void>) {
             createdAt: streamStartTime,
             completedAt: Date.now(),
             ...(usage ? { usage } : {}),
-            ...(toolCallsIncomplete && {
+            ...(streamResult.toolCallsIncomplete && {
               error: formatIncompleteToolCallError([]),
             }),
           }
         }
       },
-      onError: error => {
-        run.sessionLogIndexer.index().catch(indexError => {
-          console.error("Failed to index agent session after stream error", {
-            agentId,
-            chatAppId,
-            sessionId,
-            error: indexError,
-          })
-        })
-        console.error("Agent streaming error", {
-          agentId,
-          chatAppId,
-          sessionId,
-          error,
-        })
-        events.action.aiAgentFailed({
-          agentId,
-          reason: ActionFailureReason.ERROR,
-          errorMessage: getErrorMessage(error),
-        })
-        return getErrorMessage(error)
-      },
+      onError: getErrorMessage,
       onFinish: async ({ messages }) => {
         await run.sessionLogIndexer.index()
-        events.action.aiAgentExecuted({ agentId })
+        await toolCallTracking.flush()
 
-        if (chat.transient || !chatAppId) {
+        // The SDK also calls onFinish when the stream closes after an error,
+        // which the error stream part has already reported as the end of this run.
+        if (streamResult.errored) {
           return
         }
 
-        const existingChat = chat._id
-          ? await db.tryGet<ChatConversation>(chat._id)
-          : null
-
-        const chatToSave = prepareChatConversationForSave({
-          chatId,
-          chatAppId,
-          userId,
-          title,
-          messages,
-          chat,
-          existingChat,
+        const finalAssistantMessage = [...messages]
+          .reverse()
+          .find(message => message.role === "assistant")
+        await finalizeAgentRequestTracking({
+          trackingHandle,
+          agentId,
+          sessionId,
+          toolCallsIncomplete: streamResult.toolCallsIncomplete,
+          unrecoveredToolFailures,
+          finalResponse: getAssistantMessageText(finalAssistantMessage),
         })
-
-        await db.put(chatToSave)
+        emitAgentRunFinished({
+          agentId,
+          sessionId,
+          requestId:
+            trackingHandle?.requestId ??
+            run.sessionLogIndexer.getRequestIds().at(-1),
+          awaitingEscalation: toolCallTracking.isAwaitingEscalation(),
+          toolCallsIncomplete: streamResult.toolCallsIncomplete,
+        })
       },
       consumeSseStream: consumeStream,
       sendReasoning: true,
@@ -648,217 +998,15 @@ export async function agentChatStream(ctx: UserCtx<ChatAgentRequest, void>) {
     return
   } catch (error: any) {
     const message = error?.message || "Agent action failed"
+    markAgentRequestFailed({
+      trackingHandle,
+      agentId,
+      sessionId,
+      errorMessage: message,
+    })
     ctx.res.write(
       `data: ${JSON.stringify({ type: "error", errorText: message })}\n\n`
     )
     ctx.res.end()
   }
-}
-
-export async function fetchChatAppAgentFileUrl(
-  ctx: UserCtx<
-    void,
-    FetchAgentFileUrlResponse,
-    {
-      chatAppId: string
-      agentId: string
-      operationId: string
-      fileId: string
-    }
-  >
-) {
-  const { chatAppId, agentId, operationId, fileId } = ctx.params
-
-  const chatApp = await sdk.ai.chatApps.getOrThrow(chatAppId)
-  assertChatAppIsLiveForUser(ctx, chatApp)
-
-  const chatAgentConfig = chatApp.agents?.find(
-    agent => agent.agentId === agentId
-  )
-  if (!chatAgentConfig?.isEnabled) {
-    throw new HTTPError("chat agent not found", 404)
-  }
-
-  if (!(await canAccessChatAppAgentForUser(ctx, chatAgentConfig))) {
-    throw new HTTPError("Forbidden", 403)
-  }
-
-  const agent = await sdk.ai.agents.getOrThrow(agentId)
-  const operation = findLiveOperation(agent, operationId)
-
-  if (!operation) {
-    throw new HTTPError("Operation not found", 404)
-  }
-
-  if (!operation.allowKnowledgeSourceDownload) {
-    throw new HTTPError(
-      "Knowledge source downloads are disabled for this agent",
-      403
-    )
-  }
-
-  const url = await sdk.ai.rag.getFileUrlForOperation(
-    agentId,
-    operation.id,
-    fileId
-  )
-  ctx.body = { url }
-  ctx.status = 200
-}
-
-export async function createChatConversation(
-  ctx: UserCtx<CreateChatConversationRequest, ChatConversation>
-) {
-  const { title, agentId } = ctx.request.body
-  const chatAppId = ctx.request.body.chatAppId || ctx.params.chatAppId
-  const userId = getGlobalUserId(ctx)
-
-  if (!chatAppId) {
-    throw new HTTPError("chatAppId is required", 400)
-  }
-
-  if (!agentId) {
-    throw new HTTPError("agentId is required", 400)
-  }
-
-  const chatApp = await sdk.ai.chatApps.getOrThrow(chatAppId)
-  assertChatAppIsLiveForUser(ctx, chatApp)
-  const chatAgentConfig = getEnabledChatAgentConfig(chatApp, agentId)
-  await assertCanAccessChatAgent(ctx, chatAgentConfig)
-
-  const db = context.getWorkspaceDB()
-  const chatId = docIds.generateChatConversationID()
-
-  const newChat = prepareChatConversationForSave({
-    chatId,
-    chatAppId,
-    userId,
-    title,
-    messages: [],
-    chat: {
-      _id: chatId,
-      chatAppId,
-      agentId,
-      title,
-      messages: [],
-    },
-  })
-
-  await db.put(newChat)
-
-  ctx.status = 201
-  ctx.body = newChat
-}
-
-export async function removeChatConversation(ctx: UserCtx<void, void>) {
-  const db = context.getWorkspaceDB()
-
-  const chatConversationId = ctx.params.chatConversationId
-  const chatAppId = ctx.params.chatAppId
-  const userId = getGlobalUserId(ctx)
-  if (!chatConversationId) {
-    throw new HTTPError("chatConversationId is required", 400)
-  }
-  if (!chatAppId) {
-    throw new HTTPError("chatAppId is required", 400)
-  }
-
-  const chatApp = await sdk.ai.chatApps.getOrThrow(chatAppId)
-  assertChatAppIsLiveForUser(ctx, chatApp)
-  const requestedAgentId = await resolveRequestedAgentId(ctx, chatApp)
-  const chat = await getChatConversation(
-    db,
-    ctx,
-    chatApp,
-    chatAppId,
-    chatConversationId,
-    requestedAgentId,
-    userId
-  )
-
-  await db.remove(chat)
-  ctx.status = 204
-}
-
-export async function fetchChatHistory(
-  ctx: UserCtx<void, FetchAgentHistoryResponse, { chatAppId: string }>
-) {
-  const db = context.getWorkspaceDB()
-  const chatAppId = ctx.params.chatAppId
-  const userId = getGlobalUserId(ctx)
-
-  if (!chatAppId) {
-    throw new HTTPError("chatAppId is required", 400)
-  }
-
-  const chatApp = await sdk.ai.chatApps.getOrThrow(chatAppId)
-  assertChatAppIsLiveForUser(ctx, chatApp)
-  const requestedAgentId = await resolveRequestedAgentId(ctx, chatApp)
-  const accessibleAgentIds = new Set<string>()
-  for (const chatAgent of chatApp.agents || []) {
-    if (!chatAgent.isEnabled) {
-      continue
-    }
-    if (await canAccessChatAppAgentForUser(ctx, chatAgent)) {
-      accessibleAgentIds.add(chatAgent.agentId)
-    }
-  }
-
-  const allChats = await db.allDocs<ChatConversation>(
-    docIds.getDocParams(DocumentType.CHAT_CONVERSATION, undefined, {
-      include_docs: true,
-    })
-  )
-
-  ctx.body = allChats.rows
-    .map(row => row.doc!)
-    .filter(
-      chat =>
-        chat.chatAppId === chatAppId &&
-        !chat.channel &&
-        (!chat.userId || chat.userId === userId) &&
-        (!requestedAgentId || chat.agentId === requestedAgentId)
-    )
-    .filter(chat => accessibleAgentIds.has(chat.agentId))
-    .sort((a, b) => {
-      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0
-      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0
-      return timeB - timeA
-    })
-}
-
-export async function fetchChatConversation(
-  ctx: UserCtx<
-    void,
-    ChatConversation,
-    { chatAppId: string; chatConversationId: string }
-  >
-) {
-  const db = context.getWorkspaceDB()
-  const chatAppId = ctx.params.chatAppId
-  const chatConversationId = ctx.params.chatConversationId
-  const userId = getGlobalUserId(ctx)
-
-  if (!chatAppId) {
-    throw new HTTPError("chatAppId is required", 400)
-  }
-  if (!chatConversationId) {
-    throw new HTTPError("chatConversationId is required", 400)
-  }
-
-  const chatApp = await sdk.ai.chatApps.getOrThrow(chatAppId)
-  assertChatAppIsLiveForUser(ctx, chatApp)
-  const requestedAgentId = await resolveRequestedAgentId(ctx, chatApp)
-
-  const chat = await getChatConversation(
-    db,
-    ctx,
-    chatApp,
-    chatAppId,
-    chatConversationId,
-    requestedAgentId,
-    userId
-  )
-
-  ctx.body = chat
 }

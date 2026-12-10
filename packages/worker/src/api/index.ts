@@ -55,11 +55,6 @@ const PUBLIC_ENDPOINTS = [
   },
   // TODO: This should be an internal api
   {
-    route: "/api/global/users/tenant/:id",
-    method: "GET",
-  },
-  // TODO: This should be an internal api
-  {
     route: "/api/system/restored",
     method: "POST",
   },
@@ -152,6 +147,12 @@ router
   )
   .use("/health", ctx => (ctx.status = 200))
   .use(auth.buildAuthMiddleware(PUBLIC_ENDPOINTS))
+  .use((ctx, next) => {
+    if (ctx.state.embedSSOWorkspaceId && !ctx.publicEndpoint) {
+      return ctx.throw(403, "Embed SSO sessions cannot access global APIs")
+    }
+    return next()
+  })
   .use(auth.buildTenancyMiddleware(PUBLIC_ENDPOINTS, NO_TENANCY_ENDPOINTS))
   .use(middleware.activeTenant(ALLOW_INACTIVE_TENANT_ENDPOINTS))
   .use(auth.buildCsrfMiddleware({ noCsrfPatterns: NO_CSRF_ENDPOINTS }))

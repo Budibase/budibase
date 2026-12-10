@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     AbsTooltip,
+    Body,
     Button,
     DatePicker,
     Icon,
@@ -29,6 +30,7 @@
   import { createEventDispatcher, getContext, onMount } from "svelte"
   import { cloneDeep } from "lodash/fp"
   import { datasources, tables } from "@/stores/builder"
+  import { agentsStore } from "@/stores/portal"
   import { TableNames, UNEDITABLE_USER_FIELDS } from "@/constants"
   import {
     DB_TYPE_EXTERNAL,
@@ -54,7 +56,9 @@
   import OptionsEditor from "./OptionsEditor.svelte"
   import { getUserBindings } from "@/dataBinding"
   import type {
+    Agent,
     Table,
+    ToolMetadata,
     Datasource,
     FieldSchema,
     UIField,
@@ -62,6 +66,9 @@
     FormulaResponseType,
     FieldSchemaConfig,
     UIFieldSchema,
+    SearchFilterGroup,
+    UISearchFilter,
+    ViewV2,
   } from "@budibase/types"
 
   export let field: FieldSchema
@@ -399,6 +406,9 @@
         field: saveColumn as FieldSchema,
         hasPrimaryDisplay,
       })
+      if (operationsWithColumnRules && originalName !== saveColumn.name) {
+        agentsStore.fetchAgents().catch(() => {})
+      }
       dispatch("updatecolumns")
       gridDispatch("close-edit-column")
 
@@ -420,6 +430,97 @@
     }
     gridDispatch("close-edit-column")
   }
+
+  const collectFilterFields = (
+    group: SearchFilterGroup | UISearchFilter
+  ): string[] => {
+    if (group.groups) {
+      return group.groups.flatMap(collectFilterFields)
+    }
+    if ("filters" in group && group.filters) {
+      return group.filters
+        .map(filter => ("field" in filter ? filter.field : undefined))
+        .filter((field): field is string => field != null)
+    }
+    return []
+  }
+
+  const getViewFilterFields = (view: ViewV2): string[] => {
+    if (view.queryUI) {
+      return collectFilterFields(view.queryUI)
+    }
+    if (Array.isArray(view.query)) {
+      return view.query
+        .map(filter => ("field" in filter ? filter.field : undefined))
+        .filter((field): field is string => field != null)
+    }
+    return []
+  }
+
+  const filterUsesColumn = (field: string, column: string): boolean => {
+    const key = field.replace(/^\d+:/, "")
+    return key === column || key.startsWith(`${column}.`)
+  }
+
+  const getViewsFilteringOnColumn = (
+    table: Table | undefined,
+    column: string | undefined
+  ): string[] => {
+    if (!table?.views || !column) {
+      return []
+    }
+    return Object.values(table.views)
+      .filter(helpers.views.isV2)
+      .filter(view =>
+        getViewFilterFields(view).some(field => filterUsesColumn(field, column))
+      )
+      .map(view => view.name)
+  }
+
+  $: viewsFilteringOnColumn = getViewsFilteringOnColumn(
+    $tables.selected,
+    originalName
+  )
+
+  const countOperationsWithColumnRules = ({
+    tableId,
+    column,
+    agents,
+    tools,
+  }: {
+    tableId: string | undefined
+    column: string | undefined
+    agents: Agent[]
+    tools: ToolMetadata[]
+  }): number => {
+    if (!tableId || !column) {
+      return 0
+    }
+    const toolNames = new Set(
+      tools.filter(tool => tool.sourceId === tableId).map(tool => tool.name)
+    )
+    return agents
+      .flatMap(agent => agent.operations ?? [])
+      .filter(operation =>
+        (operation.enabledTools ?? []).some(
+          tool =>
+            toolNames.has(tool.toolName) &&
+            tool.executionRules?.some(rule =>
+              rule.conditions?.some(condition => condition.field === column)
+            )
+        )
+      ).length
+  }
+
+  $: operationsWithColumnRules = countOperationsWithColumnRules({
+    tableId: $tables.selected?._id,
+    column: originalName,
+    agents: $agentsStore.agents,
+    tools: $agentsStore.tools,
+  })
+  $: operationsWithColumnRulesLabel = `${operationsWithColumnRules} ${
+    operationsWithColumnRules === 1 ? "agent operation" : "agent operations"
+  }`
 
   async function deleteColumn() {
     try {
@@ -696,6 +797,13 @@
 
   onMount(() => {
     mounted = true
+    if (
+      originalName &&
+      !$agentsStore.toolsLoaded &&
+      !$agentsStore.toolsLoading
+    ) {
+      agentsStore.fetchTools()
+    }
   })
 
   // Helper: checks if it's the first column being added
@@ -1016,6 +1124,21 @@
       allowJS
     />
   {/if}
+  {#if operationsWithColumnRules}
+    <div class="approval-rules-note">
+      <Body size="XS" color="var(--spectrum-global-color-gray-700)">
+        <Icon
+          size="S"
+          name="warning"
+          color="var(--spectrum-global-color-yellow-400)"
+          weight="fill"
+        />
+        Used in approval rules in
+        <strong>{operationsWithColumnRulesLabel}</strong>. Changing the type can
+        cause breaking changes to pending approvals.
+      </Body>
+    </div>
+  {/if}
 </Layout>
 
 <div class="action-buttons">
@@ -1069,6 +1192,22 @@
     Your data will be deleted and this action cannot be undone - enter the column
     name to confirm.
   </p>
+  {#if viewsFilteringOnColumn.length}
+    <p>
+      This column is used in filters for the following
+      {viewsFilteringOnColumn.length === 1 ? "view" : "views"}:
+      <strong>{viewsFilteringOnColumn.join(", ")}</strong>. These views will
+      show no data until their filters are updated.
+    </p>
+  {/if}
+  {#if operationsWithColumnRules}
+    <p>
+      This column is used in approval rules in
+      <strong>{operationsWithColumnRulesLabel}</strong>. Those tools will refuse
+      calls until the rules are updated, and pending approvals that use this
+      column will fail.
+    </p>
+  {/if}
   <Input bind:value={deleteColName} placeholder={originalName} />
 </ConfirmDialog>
 
@@ -1109,5 +1248,15 @@
   .save-loading {
     display: flex;
     justify-content: center;
+  }
+  .approval-rules-note :global(i) {
+    display: inline-block;
+    vertical-align: text-bottom;
+    margin-right: var(--spacing-xs);
+  }
+  .approval-rules-note {
+    padding: var(--spacing-m);
+    border: 1px solid var(--spectrum-global-color-gray-300);
+    border-radius: 4px;
   }
 </style>

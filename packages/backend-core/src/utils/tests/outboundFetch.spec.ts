@@ -1,6 +1,11 @@
 import fetch, { Headers } from "node-fetch"
 import { isBlacklisted, resolveAddress } from "../../blacklist"
-import { fetchWithBlacklist } from "../outboundFetch"
+import {
+  createPinnedLookup,
+  createSafeLookup,
+  fetchWithBlacklist,
+  requireSafeHostIp,
+} from "../outboundFetch"
 import { generator } from "../../../tests"
 
 // Expose the real Headers class so the redirect header-stripping logic works
@@ -79,7 +84,8 @@ describe("outboundFetch", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "https://example.com/spec.json",
-      expect.objectContaining({ redirect: "manual" })
+      expect.objectContaining({ redirect: "manual" }),
+      expect.any(String)
     )
     expect(result).toBe(response)
   })
@@ -150,6 +156,29 @@ describe("outboundFetch", () => {
       fetchWithBlacklist("https://example.com/start")
     ).rejects.toThrow("URL is blocked or could not be resolved safely.")
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("passes the validated pinned IP to a custom fetchFn", async () => {
+    isBlacklistedMock.mockResolvedValue(false)
+    resolveAddressMock.mockResolvedValue(["203.0.113.10"])
+
+    const customFetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      headers: { get: jest.fn() },
+    })
+
+    await fetchWithBlacklist(
+      "https://example.com/start",
+      {},
+      { fetchFn: customFetch as any }
+    )
+
+    expect(customFetch).toHaveBeenCalledWith(
+      "https://example.com/start",
+      expect.objectContaining({ redirect: "manual" }),
+      "203.0.113.10"
+    )
   })
 
   it("supports lookup callback when all=true", async () => {
@@ -279,7 +308,8 @@ describe("outboundFetch", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "https://example.com/other/path",
-      expect.objectContaining({ redirect: "manual" })
+      expect.objectContaining({ redirect: "manual" }),
+      expect.any(String)
     )
   })
 
@@ -458,5 +488,222 @@ describe("outboundFetch", () => {
       fetchMock.mock.calls[1][1]?.headers as any
     )
     expect(secondCallHeaders.get("authorization")).toBe("Bearer token")
+  })
+
+  it("rejects a cross-origin redirect when rejectCrossOriginRedirects is true", async () => {
+    isBlacklistedMock.mockResolvedValue(false)
+    const resume = jest.fn()
+
+    fetchMock.mockResolvedValueOnce({
+      status: 302,
+      headers: {
+        get: jest.fn().mockReturnValue("https://leak.budibase.com/final"),
+      },
+      body: { resume },
+    } as any)
+
+    await expect(
+      fetchWithBlacklist("https://budibase.com/resource", undefined, {
+        rejectCrossOriginRedirects: true,
+      })
+    ).rejects.toThrow("Redirect to a different origin is not permitted.")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("still follows a same-origin redirect when rejectCrossOriginRedirects is true", async () => {
+    isBlacklistedMock.mockResolvedValue(false)
+    const resume = jest.fn()
+
+    fetchMock
+      .mockResolvedValueOnce({
+        status: 302,
+        headers: {
+          get: jest
+            .fn()
+            .mockReturnValue("https://budibase.com/same-origin-path"),
+        },
+        body: { resume },
+      } as any)
+      .mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        headers: { get: jest.fn() },
+      } as any)
+
+    const response = await fetchWithBlacklist(
+      "https://budibase.com/resource",
+      undefined,
+      { rejectCrossOriginRedirects: true }
+    )
+
+    expect(response.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  // ─── Pinned lookup ────────────────────────────────────────────────────────
+
+  describe("createPinnedLookup", () => {
+    it("resolves any hostname to the pinned IPv4 address", async () => {
+      const lookup = createPinnedLookup("203.0.113.10")
+
+      await new Promise<void>((resolve, reject) => {
+        lookup(
+          "attacker-controlled.example.com",
+          {},
+          (err, address, family) => {
+            try {
+              expect(err).toBeNull()
+              expect(address).toBe("203.0.113.10")
+              expect(family).toBe(4)
+              resolve()
+            } catch (error) {
+              reject(error)
+            }
+          }
+        )
+      })
+    })
+
+    it("resolves to the pinned IPv6 address with family 6", async () => {
+      const lookup = createPinnedLookup("2001:db8::1")
+
+      await new Promise<void>((resolve, reject) => {
+        lookup(
+          "attacker-controlled.example.com",
+          {},
+          (err, address, family) => {
+            try {
+              expect(err).toBeNull()
+              expect(address).toBe("2001:db8::1")
+              expect(family).toBe(6)
+              resolve()
+            } catch (error) {
+              reject(error)
+            }
+          }
+        )
+      })
+    })
+
+    it("returns the pinned address as an array when all=true", async () => {
+      const lookup = createPinnedLookup("203.0.113.10")
+
+      await new Promise<void>((resolve, reject) => {
+        lookup(
+          "attacker-controlled.example.com",
+          { all: true },
+          (err, addresses) => {
+            try {
+              expect(err).toBeNull()
+              expect(addresses).toEqual([
+                { address: "203.0.113.10", family: 4 },
+              ])
+              resolve()
+            } catch (error) {
+              reject(error)
+            }
+          }
+        )
+      })
+    })
+  })
+
+  // ─── Host-level check (non-HTTP connections) ──────────────────────────────
+
+  describe("requireSafeHostIp", () => {
+    it.each([
+      "/var/run/postgresql",
+      "http://db.example.com",
+      "db.example.com:5432",
+      "user@db.example.com",
+      "db.example.com/path",
+      "",
+    ])("rejects %p without resolving it", async hostname => {
+      resolveAddressMock.mockResolvedValue(["203.0.113.10"])
+      isBlacklistedMock.mockResolvedValue(false)
+
+      await expect(requireSafeHostIp(hostname)).rejects.toThrow(
+        "Host is blocked or could not be resolved safely."
+      )
+      expect(resolveAddressMock).not.toHaveBeenCalled()
+    })
+
+    it("returns the checked address for an allowed host", async () => {
+      resolveAddressMock.mockResolvedValue(["203.0.113.10"])
+      isBlacklistedMock.mockResolvedValue(false)
+
+      expect(await requireSafeHostIp("db.example.com")).toEqual("203.0.113.10")
+    })
+
+    it("rejects a host that resolves to a blocked address", async () => {
+      resolveAddressMock.mockResolvedValue(["169.254.169.254"])
+      isBlacklistedMock.mockResolvedValue(true)
+
+      await expect(
+        requireSafeHostIp("169.254.169.254.example.com")
+      ).rejects.toThrow("Host is blocked or could not be resolved safely.")
+    })
+
+    it("rejects a host when only one of its addresses is blocked", async () => {
+      resolveAddressMock.mockResolvedValue(["203.0.113.10", "10.0.0.5"])
+      isBlacklistedMock.mockImplementation(
+        async address => address === "10.0.0.5"
+      )
+
+      await expect(requireSafeHostIp("db.example.com")).rejects.toThrow(
+        "Host is blocked or could not be resolved safely."
+      )
+    })
+
+    it("rejects a host that does not resolve", async () => {
+      resolveAddressMock.mockResolvedValue([])
+
+      await expect(requireSafeHostIp("db.example.com")).rejects.toThrow(
+        "Host is blocked or could not be resolved safely."
+      )
+    })
+
+    it("prefers IPv4 when a host has both address families", async () => {
+      resolveAddressMock.mockResolvedValue(["2001:db8::1", "203.0.113.10"])
+      isBlacklistedMock.mockResolvedValue(false)
+
+      expect(await requireSafeHostIp("db.example.com")).toEqual("203.0.113.10")
+    })
+
+    it("returns IPv6 when it is the only address family", async () => {
+      resolveAddressMock.mockResolvedValue(["2001:db8::1"])
+      isBlacklistedMock.mockResolvedValue(false)
+
+      expect(await requireSafeHostIp("db.example.com")).toEqual("2001:db8::1")
+    })
+  })
+
+  describe("createSafeLookup", () => {
+    const lookupAddress = (hostname: string) =>
+      new Promise<string>((resolve, reject) => {
+        createSafeLookup()(hostname, {}, (err, address) => {
+          if (err) {
+            reject(err)
+            return
+          }
+          resolve(address as string)
+        })
+      })
+
+    it("resolves an allowed host to its checked address", async () => {
+      resolveAddressMock.mockResolvedValue(["203.0.113.10"])
+      isBlacklistedMock.mockResolvedValue(false)
+
+      expect(await lookupAddress("db.example.com")).toEqual("203.0.113.10")
+    })
+
+    it("fails the lookup for a blocked host", async () => {
+      resolveAddressMock.mockResolvedValue(["10.0.0.5"])
+      isBlacklistedMock.mockResolvedValue(true)
+
+      await expect(lookupAddress("internal.example.com")).rejects.toThrow(
+        "Host is blocked or could not be resolved safely."
+      )
+    })
   })
 })

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte"
-  import { createEventDispatcher } from "svelte"
-  import { Layout, Body, Input, notifications } from "@budibase/bbui"
+  import { Layout, Body, Input, Helpers, notifications } from "@budibase/bbui"
   import { BindableCombobox } from "@/components/common/bindings"
   import { getAuthBindings, getEnvironmentBindings } from "@/dataBinding"
   import { environment, licensing } from "@/stores/portal"
@@ -15,10 +14,17 @@
   type HTTPRestAuthConfig = BasicRestAuthConfig | BearerRestAuthConfig
   import { cloneDeep } from "lodash/fp"
 
-  export let config: HTTPRestAuthConfig | undefined = undefined
-  export let existingConfigs: HTTPRestAuthConfig[] = []
+  interface Props {
+    config?: HTTPRestAuthConfig
+    existingConfigs?: HTTPRestAuthConfig[]
+    onupdate?: (config: HTTPRestAuthConfig) => void
+  }
 
-  const dispatch = createEventDispatcher()
+  let {
+    config = undefined,
+    existingConfigs = [],
+    onupdate = undefined,
+  }: Props = $props()
 
   interface FormData {
     _id?: string
@@ -31,12 +37,12 @@
     }
   }
 
-  let data: FormData = {
+  let data = $state<FormData>({
     type: RestAuthType.BASIC,
     config: {},
-  }
-  let errors: Record<string, string> = {}
-  let blurred: Record<string, boolean> = {}
+  })
+  let errors = $state<Record<string, string>>({})
+  let blurred = $state<Record<string, boolean>>({})
 
   onMount(async () => {
     try {
@@ -100,7 +106,7 @@
 
     if (data.type === RestAuthType.BASIC) {
       return {
-        _id: data._id || crypto.randomUUID(),
+        _id: data._id || Helpers.uuid(),
         name: data.name!,
         type: RestAuthType.BASIC,
         config: {
@@ -110,7 +116,7 @@
       }
     } else {
       return {
-        _id: data._id || crypto.randomUUID(),
+        _id: data._id || Helpers.uuid(),
         name: data.name!,
         type: RestAuthType.BEARER,
         config: {
@@ -122,7 +128,9 @@
 
   const onFieldChange = () => {
     validate()
-    dispatch("update", data)
+    // The form is a draft of the config. It is only saved once getConfig
+    // returns it as valid
+    onupdate?.($state.snapshot(data) as HTTPRestAuthConfig)
   }
 </script>
 

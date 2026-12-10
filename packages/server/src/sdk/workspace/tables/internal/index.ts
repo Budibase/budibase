@@ -24,6 +24,7 @@ import { EventType, updateLinks } from "../../../../db/linkedRows"
 import { generateTableID, getRowParams } from "../../../../db/utils"
 import * as viewsSdk from "../../views"
 import { getTable } from "../getters"
+import { ensureValidPrimaryDisplay } from "../utils"
 import { checkAutoColumns } from "./utils"
 
 export async function create(
@@ -72,6 +73,7 @@ export async function save(
     rowsToImport?: Row[]
     renaming?: RenameColumn
     isImport?: boolean
+    skipDefinitionRebuildLock?: boolean
   }
 ) {
   const db = context.getWorkspaceDB()
@@ -136,6 +138,8 @@ export async function save(
 
   table = await tableSaveFunctions.mid(table, renaming)
 
+  ensureValidPrimaryDisplay(table)
+
   // update schema of non-statistics views when new columns are added
   for (let view in table.views) {
     const tableView = table.views[view]
@@ -184,7 +188,9 @@ export async function save(
   table._rev = result.rev
   const savedTable = cloneDeep(table)
 
-  table = await tableSaveFunctions.after(table)
+  table = await tableSaveFunctions.after(table, {
+    skipDefinitionRebuildLock: opts?.skipDefinitionRebuildLock,
+  })
   // the table may be updated as part of the table save after functionality - need to write it
   if (!isEqual(savedTable, table)) {
     result = await db.put(table)

@@ -2,13 +2,21 @@ import { API } from "@/api"
 import { downloadStream } from "@budibase/frontend-core"
 import type {
   CreateProjectRequest,
+  ExportProjectRequest,
   ImportProjectRequest,
   ImportProjectResponse,
+  PreviewProjectAssignmentRequest,
   ProjectResponse,
+  UpdateProjectAssignmentRequest,
   UpdateProjectRequest,
 } from "@budibase/types"
 import { BudiStore } from "../BudiStore"
 import { get } from "svelte/store"
+
+const sortProjectsByName = (projects: ProjectResponse[]) =>
+  [...projects].sort(
+    (a, b) => a.name.localeCompare(b.name) || a._id.localeCompare(b._id)
+  )
 
 export class ProjectsStore extends BudiStore<ProjectResponse[]> {
   private loaded = false
@@ -35,11 +43,12 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     const promise = API.projects
       .fetch()
       .then(({ projects }) => {
+        const sortedProjects = sortProjectsByName(projects)
         if (this.fetchPromise === promise && this.workspaceId === workspaceId) {
           this.loaded = true
-          this.set(projects)
+          this.set(sortedProjects)
         }
-        return projects
+        return sortedProjects
       })
       .finally(() => {
         if (this.fetchPromise === promise) {
@@ -74,16 +83,14 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
       return response.project
     }
     this.invalidateFetch()
-    this.update(state => [...state, response.project])
+    this.update(state => sortProjectsByName([...state, response.project]))
     return response.project
   }
 
-  exportProject = async (
-    id: string,
-    body?: {
-      encryptPassword?: string
-    }
-  ) => {
+  exportProject = async ({
+    id,
+    ...body
+  }: ExportProjectRequest & { id: string }) => {
     const response = await API.projects.exportBundle(id, body)
     await downloadStream(response)
   }
@@ -92,12 +99,16 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     file: File,
     body?: ImportProjectRequest
   ): Promise<ImportProjectResponse> => {
+    const workspaceId = this.workspaceId
     const response = await API.projects.importBundle(file, body)
-    try {
-      await this.fetch(this.workspaceId)
-    } catch (err) {
-      this.loaded = false
-      console.warn("Failed to refresh projects after import", err)
+    if (this.workspaceId === workspaceId) {
+      this.invalidateFetch()
+      this.update(state =>
+        sortProjectsByName([
+          ...state.filter(project => project._id !== response.project._id),
+          response.project,
+        ])
+      )
     }
     return response
   }
@@ -110,12 +121,25 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     }
     this.invalidateFetch()
     this.update(state =>
-      state.map(existing =>
-        existing._id === response.project._id ? response.project : existing
+      sortProjectsByName(
+        state.map(existing =>
+          existing._id === response.project._id ? response.project : existing
+        )
       )
     )
     return response.project
   }
+
+  previewAssignment = async (request: PreviewProjectAssignmentRequest) =>
+    await API.projects.previewAssignment(request)
+
+  updateAssignment = async ({
+    resourceId,
+    request,
+  }: {
+    resourceId: string
+    request: UpdateProjectAssignmentRequest
+  }) => await API.projects.updateAssignment({ resourceId, request })
 
   deleteProject = async (id: string, rev: string) => {
     const workspaceId = this.workspaceId

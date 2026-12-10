@@ -1,8 +1,8 @@
 import { createOpenAI } from "@ai-sdk/openai"
-import type { LanguageModelV3StreamResult } from "@ai-sdk/provider"
+import type { LanguageModelV4StreamResult } from "@ai-sdk/provider"
 import type {
-  LanguageModelV3StreamPart,
-  LanguageModelV3Usage,
+  LanguageModelV4StreamPart,
+  LanguageModelV4Usage,
 } from "@ai-sdk/provider"
 import { constants, context, env, HTTPError } from "@budibase/backend-core"
 import {
@@ -19,6 +19,21 @@ import { Readable } from "stream"
 import { blob } from "stream/consumers"
 import { unwrapLiteLLMFileId } from "./litellm"
 
+// The OpenAI client resolves its API key lazily, so an undefined key would
+// otherwise surface later as a misleading "OpenAI API key is missing" error.
+// Validate up front so a missing key fails with an explicit message.
+export function getBBAIKey(): string {
+  const apiKey = environment.BBAI_LITELLM_KEY
+  if (!apiKey) {
+    throw new HTTPError(
+      "Budibase AI is not configured in this environment (BBAI_LITELLM_KEY is missing). " +
+        "Ensure the key is available to every service that runs agents, including the automation worker.",
+      500
+    )
+  }
+  return apiKey
+}
+
 interface OpenAIUsage {
   prompt_tokens?: number
   completion_tokens?: number
@@ -32,7 +47,7 @@ const calculateBudibaseAICredits = (
 ): number => outputTokens * 3 + inputTokens
 
 const incrementBudibaseAICreditsFromUsage = async (
-  usage?: LanguageModelV3Usage
+  usage?: LanguageModelV4Usage
 ) => {
   if (!usage) {
     return
@@ -92,6 +107,7 @@ const createBBAIFetch = (
 
         if (sessionId) {
           body.litellm_session_id = sessionId
+          body.litellm_trace_id = sessionId
           body.metadata = {
             ...body.metadata,
             session_id: sessionId,
@@ -161,14 +177,14 @@ export async function createBBAIClient(
   }
 
   const client = createOpenAI({
-    apiKey: environment.BBAI_LITELLM_KEY,
+    apiKey: getBBAIKey(),
     baseURL: baseUrl,
     fetch: createBBAIFetch(sessionId, reasoningEffort, agentId),
   })
   const chat = wrapLanguageModel({
     model: client.chat(model),
     middleware: {
-      specificationVersion: "v3",
+      specificationVersion: "v4",
       async wrapGenerate({ doGenerate }) {
         await quotas.throwIfBudibaseAICreditsExceeded()
         const result = await doGenerate()
@@ -179,8 +195,8 @@ export async function createBBAIClient(
         await quotas.throwIfBudibaseAICreditsExceeded()
         const result = await doStream()
         const transformStream = new TransformStream<
-          LanguageModelV3StreamPart,
-          LanguageModelV3StreamPart
+          LanguageModelV4StreamPart,
+          LanguageModelV4StreamPart
         >({
           async transform(chunk, controller) {
             controller.enqueue(chunk)
@@ -197,7 +213,7 @@ export async function createBBAIClient(
           ...result,
           stream: result.stream.pipeThrough(
             transformStream
-          ) as LanguageModelV3StreamResult["stream"],
+          ) as LanguageModelV4StreamResult["stream"],
         }
       },
     },
@@ -228,7 +244,7 @@ export async function createBBAIClient(
         const response = await fetch(`${liteLLMBaseUrl}/v1/files`, {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${environment.BBAI_LITELLM_KEY}`,
+            Authorization: `Bearer ${getBBAIKey()}`,
           },
           body: formdata,
         })

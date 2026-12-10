@@ -1,7 +1,7 @@
-import { roles, utils } from "@budibase/backend-core"
+import { db, roles, utils } from "@budibase/backend-core"
 import { checkPermissionsEndpoint } from "./utilities/TestFunctions"
 import * as setup from "./utilities"
-import { UserMetadata } from "@budibase/types"
+import { SSOProviderType, UserMetadata, UserSSO } from "@budibase/types"
 
 jest.mock("../../../utilities/workerRequests", () => ({
   getGlobalUsers: jest.fn(() => {
@@ -78,6 +78,36 @@ describe("/users", () => {
       expect(res2.ok).toEqual(true)
     })
 
+    it("should strip sensitive fields from user metadata updates", async () => {
+      const user = await config.createUser()
+      const metadata: UserMetadata & Partial<UserSSO> = {
+        ...user,
+        oauth2: { accessToken: "access", refreshToken: "refresh" },
+        provider: "google",
+        providerType: SSOProviderType.GOOGLE,
+        profile: { displayName: "Metadata User" },
+        thirdPartyProfile: { id: "external" },
+        ssoId: "sso-user",
+        forceResetPassword: false,
+      }
+      delete metadata._rev
+
+      await config.api.user.update(metadata)
+
+      const found = await config.api.user.find(user._id!)
+      for (const field of [
+        "oauth2",
+        "provider",
+        "providerType",
+        "profile",
+        "thirdPartyProfile",
+        "ssoId",
+        "forceResetPassword",
+      ]) {
+        expect(found).not.toHaveProperty(field)
+      }
+    })
+
     it("should require the _rev field for multiple updates", async () => {
       const user = await config.createUser()
       delete user._rev
@@ -91,6 +121,53 @@ describe("/users", () => {
         { status: 409 }
       )
     })
+
+    it("rejects a query document ID", async () => {
+      const user = await config.createUser()
+
+      await config.api.user.update(
+        { ...user, _id: `qu_${utils.newid()}` },
+        { status: 400 }
+      )
+    })
+
+    it("accepts a user metadata row ID", async () => {
+      const user = await config.createUser()
+      const metadataId = db.generateUserMetadataID(user._id!)
+
+      const result = await config.api.user.update({
+        ...user,
+        _id: metadataId,
+        _rev: undefined,
+      })
+
+      expect(result.id).toBe(metadataId)
+    })
+
+    it("does not persist fields that turn metadata into another document type", async () => {
+      const user = await config.createUser()
+      delete user._rev
+      const metadata = {
+        ...user,
+        type: "automation",
+        definition: { trigger: { stepId: "APP" } },
+        datasourceId: "datasource_plus_test",
+        queryVerb: "read",
+        fields: { sql: "SELECT 1" },
+        tableId: "ta_attacker",
+      }
+
+      const { id } = await config.api.user.update(metadata)
+
+      const workspaceDb = db.getDB(config.getDevWorkspaceId())
+      const stored = await workspaceDb.get<UserMetadata>(id)
+      expect(stored).not.toHaveProperty("type")
+      expect(stored).not.toHaveProperty("definition")
+      expect(stored).not.toHaveProperty("datasourceId")
+      expect(stored).not.toHaveProperty("queryVerb")
+      expect(stored).not.toHaveProperty("fields")
+      expect(stored.tableId).toBe("ta_users")
+    })
   })
 
   describe("destroy", () => {
@@ -98,6 +175,12 @@ describe("/users", () => {
       const user = await config.createUser()
       const res = await config.api.user.destroy(user._id!)
       expect(res.message).toBeDefined()
+    })
+
+    it("rejects deletion of a non-user document", async () => {
+      await config.createUser()
+
+      await config.api.user.destroy(`qu_${utils.newid()}`, { status: 400 })
     })
   })
 

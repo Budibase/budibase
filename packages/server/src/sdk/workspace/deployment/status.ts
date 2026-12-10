@@ -2,11 +2,13 @@ import { context } from "@budibase/backend-core"
 import {
   Agent,
   AgentOperation,
+  AgentSharePointKnowledgeSourceScope,
   Automation,
   KnowledgeBaseFile,
   PublishResourceState,
   PublishStatusResource,
   Screen,
+  SharePointScopeMode,
   Table,
   Workspace,
   WorkspaceApp,
@@ -54,7 +56,24 @@ export async function status() {
     tables: [],
   }
 
-  const normalizeArray = <T>(items: T[]) => [...items].sort()
+  const toComparableSharePointScope = (
+    scope?: AgentSharePointKnowledgeSourceScope
+  ) => {
+    if (!scope || scope.mode === SharePointScopeMode.ALL) {
+      return scope
+    }
+    const targets = scope.targets.map(target =>
+      Object.fromEntries(
+        Object.entries(target).sort(([a], [b]) => a.localeCompare(b))
+      )
+    )
+    return {
+      mode: scope.mode,
+      targets: targets.sort((a, b) =>
+        JSON.stringify(a).localeCompare(JSON.stringify(b))
+      ),
+    }
+  }
 
   const toComparableKnowledgeSource = (
     source: NonNullable<AgentOperation["knowledgeSources"]>[number]
@@ -69,11 +88,7 @@ export async function status() {
             webUrl: source.config.site.webUrl,
           }
         : undefined,
-      filters: source.config.filters
-        ? {
-            patterns: normalizeArray(source.config.filters.patterns || []),
-          }
-        : undefined,
+      scope: toComparableSharePointScope(source.config.scope),
     },
   })
 
@@ -107,26 +122,13 @@ export async function status() {
       aiconfig: agent.aiconfig,
       goal: agent.goal,
       live: agent.live,
-      discordIntegration: agent.discordIntegration
-        ? {
-            applicationId: agent.discordIntegration.applicationId,
-            publicKey: agent.discordIntegration.publicKey,
-            botToken: agent.discordIntegration.botToken,
-            guildId: agent.discordIntegration.guildId,
-            interactionsEndpointUrl:
-              agent.discordIntegration.interactionsEndpointUrl,
-            chatAppId: agent.discordIntegration.chatAppId,
-            idleTimeoutMinutes: agent.discordIntegration.idleTimeoutMinutes,
-            requireUserLink: agent.discordIntegration.requireUserLink,
-          }
-        : undefined,
+      allowConversationAttachments: agent.allowConversationAttachments,
       MSTeamsIntegration: agent.MSTeamsIntegration
         ? {
             appId: agent.MSTeamsIntegration.appId,
             appPassword: agent.MSTeamsIntegration.appPassword,
             tenantId: agent.MSTeamsIntegration.tenantId,
             messagingEndpointUrl: agent.MSTeamsIntegration.messagingEndpointUrl,
-            chatAppId: agent.MSTeamsIntegration.chatAppId,
             idleTimeoutMinutes: agent.MSTeamsIntegration.idleTimeoutMinutes,
             requireUserLink: agent.MSTeamsIntegration.requireUserLink,
           }
@@ -136,7 +138,6 @@ export async function status() {
             botToken: agent.slackIntegration.botToken,
             signingSecret: agent.slackIntegration.signingSecret,
             messagingEndpointUrl: agent.slackIntegration.messagingEndpointUrl,
-            chatAppId: agent.slackIntegration.chatAppId,
             idleTimeoutMinutes: agent.slackIntegration.idleTimeoutMinutes,
             requireUserLink: agent.slackIntegration.requireUserLink,
           }
@@ -246,6 +247,10 @@ export async function status() {
   const tables: Record<string, PublishStatusResource> = {}
   for (const table of developmentState.tables) {
     processResource(tables, prodTableIds, table)
+    if (metadata?.pendingTableSeeds?.includes(table._id!)) {
+      tables[table._id!].seedPending = true
+      tables[table._id!].unpublishedChanges = true
+    }
   }
 
   const workspaceApps: Record<string, PublishStatusResource> = {}

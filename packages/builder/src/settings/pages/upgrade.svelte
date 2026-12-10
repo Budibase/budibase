@@ -22,6 +22,7 @@
   import { onMount } from "svelte"
   import { sdk, helpers } from "@budibase/shared-core"
   import { getFormattedPlanName } from "@/helpers/planTitle"
+  import Spinner from "@/components/common/Spinner.svelte"
 
   $: license = $auth.user.license
   const { accountPortalUpgradeUrl } = helpers
@@ -40,9 +41,11 @@
 
   let offlineLicenseIdentifier = ""
   let offlineLicense = undefined
+  let processingOfflineLicense = false
   const offlineLicenseExtensions = [".txt"]
 
   let installInfo
+  let refreshingLicense = false
 
   // LICENSE KEY
 
@@ -127,11 +130,13 @@
     try {
       await API.activateOfflineLicense(offlineLicenseToken)
       await auth.getSelf()
-      await getOfflineLicense()
       notifications.success("Successfully activated")
     } catch (e) {
       console.error(e)
-      notifications.error("Error activating offline license")
+      notifications.error(e?.message || "Error activating offline license")
+    } finally {
+      processingOfflineLicense = false
+      await getOfflineLicense()
     }
   }
 
@@ -139,31 +144,29 @@
     try {
       await API.deleteOfflineLicense()
       await auth.getSelf()
-      await getOfflineLicense()
       notifications.success("Successfully removed ofline license")
     } catch (e) {
       console.error(e)
       notifications.error("Error upload offline license")
+    } finally {
+      processingOfflineLicense = false
+      await getOfflineLicense()
     }
   }
 
   async function onOfflineLicenseChange(event) {
+    processingOfflineLicense = true
     if (event.detail) {
-      // prevent file preview jitter by assigning constant
-      // as soon as possible
-      offlineLicense = {
-        name: "license",
-      }
       const reader = new FileReader()
       reader.readAsText(event.detail)
       reader.onload = () => activateOfflineLicense(reader.result)
     } else {
-      offlineLicense = undefined
       await deleteOfflineLicense()
     }
   }
 
   const refresh = async () => {
+    refreshingLicense = true
     try {
       await API.refreshLicense()
       await auth.getSelf()
@@ -173,6 +176,8 @@
     } catch (err) {
       console.error(err)
       notifications.error("Error refreshing license")
+    } finally {
+      refreshingLicense = false
     }
   }
 
@@ -228,9 +233,10 @@
             title="Upload license"
             extensions={offlineLicenseExtensions}
             value={offlineLicense}
+            loading={processingOfflineLicense}
+            hideButtonWhenSet={true}
             on:change={onOfflineLicenseChange}
             allowClear={true}
-            disabled={!!offlineLicense}
           />
         </div>
       </Layout>
@@ -280,7 +286,14 @@
         </div>
       </Layout>
       <div class="refresh-button">
-        <Button primary on:click={refresh}>Refresh</Button>
+        <Button primary on:click={refresh} disabled={refreshingLicense}>
+          <div class="button-content">
+            {#if refreshingLicense}
+              <Spinner size="10" />
+            {/if}
+            Refresh
+          </div>
+        </Button>
       </div>
       <Body size="XS">
         {processStringSync("Updated {{ duration time 'millisecond' }} ago", {
@@ -330,6 +343,11 @@
   }
   .refresh-button {
     margin: 12px 0;
+  }
+  .button-content {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-m);
   }
   .split-heading {
     display: flex;

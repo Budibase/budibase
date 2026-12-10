@@ -53,16 +53,17 @@ const buildHelperInfoNode = (helper: Helper) => {
   return ele
 }
 
-const toSpectrumIcon = (name: string) => {
-  return `
-    <i class="ph ph-${name}"
-       style="color:var(--spectrum-global-color-gray-700); font-size: 14px;" 
-       aria-label="${name}-section-icon"
-       aria-hidden="false"></i>
-  `
+const buildSpectrumIcon = (name: string) => {
+  const icon = document.createElement("i")
+  icon.className = `ph ph-${name}`
+  icon.style.color = "var(--spectrum-global-color-gray-700)"
+  icon.style.fontSize = "14px"
+  icon.setAttribute("aria-label", `${name}-section-icon`)
+  icon.setAttribute("aria-hidden", "false")
+  return icon
 }
 
-const buildSectionHeader = (
+export const buildSectionHeader = (
   type: string | null,
   sectionName: string,
   icon: string,
@@ -73,7 +74,9 @@ const buildSectionHeader = (
   if (type) {
     ele.classList.add(type)
   }
-  ele.innerHTML = `${toSpectrumIcon(icon)}<span>${sectionName}</span>`
+  const label = document.createElement("span")
+  label.textContent = sectionName
+  ele.append(buildSpectrumIcon(icon), label)
   return {
     name: sectionName,
     header: () => ele,
@@ -131,13 +134,16 @@ export const snippetAutoComplete = (snippets: Snippet[]): BindingCompletion => {
 
 const bindingFilter = (options: BindingCompletionOption[], query: string) => {
   return options.filter(completion => {
-    const section_parsed = completion.section?.toString().toLowerCase()
-    const label_parsed = completion.label.toLowerCase()
-    const query_parsed = query.toLowerCase()
+    const section =
+      typeof completion.section === "string"
+        ? completion.section
+        : completion.section?.name
+    const parsedSection = section?.toLowerCase()
+    const parsedLabel = completion.label.toLowerCase()
+    const parsedQuery = query.toLowerCase()
 
     return (
-      section_parsed?.includes(query_parsed) ||
-      label_parsed.includes(query_parsed)
+      parsedSection?.includes(parsedQuery) || parsedLabel.includes(parsedQuery)
     )
   })
 }

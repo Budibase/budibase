@@ -1,6 +1,7 @@
 export * from "./ai"
 export * from "./api"
 export * from "./chat"
+export * from "./escalation"
 export * from "./fields"
 export * from "./rows"
 export * from "./colors"
@@ -108,6 +109,8 @@ export enum BuilderSocketEvent {
   AutomationTestProgress = "AutomationTestProgress",
   RoleChange = "RoleChange",
   WorkspaceAppChange = "WorkspaceAppChange",
+  AgentRequestChange = "AgentRequestChange",
+  ActionSessionChange = "ActionSessionChange",
 }
 
 export const SocketSessionTTL = 60

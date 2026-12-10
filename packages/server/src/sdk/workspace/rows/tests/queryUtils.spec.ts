@@ -1,12 +1,20 @@
 import {
+  EmptyFilterOption,
   FieldType,
   RelationshipType,
   SearchFilters,
   Table,
+  TableSourceType,
 } from "@budibase/types"
+import _ from "lodash"
 import { structures } from "../../../../api/routes/tests/utilities"
 import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
-import { getQueryableFields, validateFilters } from "../queryUtils"
+import sdk from "../../.."
+import {
+  findInvalidFilterFields,
+  getQueryableFields,
+  validateFilters,
+} from "../queryUtils"
 
 describe("query utils", () => {
   describe("validateFilters", () => {
@@ -132,6 +140,63 @@ describe("query utils", () => {
     })
   })
 
+  describe("findInvalidFilterFields", () => {
+    it("returns nothing for filters on valid fields", () => {
+      const filters: SearchFilters = {
+        onEmptyFilter: EmptyFilterOption.RETURN_ALL,
+        equal: { one: "foo" },
+        $and: {
+          conditions: [{ equal: { one: "foo2" }, notEmpty: { two: null } }],
+        },
+      }
+
+      expect(findInvalidFilterFields(filters, ["one", "two"])).toEqual([])
+    })
+
+    it("finds filters on unknown fields", () => {
+      const filters: SearchFilters = {
+        onEmptyFilter: EmptyFilterOption.RETURN_ALL,
+        equal: { one: "foo", deleted: "bar" },
+      }
+
+      expect(findInvalidFilterFields(filters, ["one"])).toEqual(["deleted"])
+    })
+
+    it("finds unknown fields nested in logical operators", () => {
+      const filters: SearchFilters = {
+        $or: {
+          conditions: [
+            { $and: { conditions: [{ equal: { deleted: "foo" } }] } },
+            { equal: { one: "foo", missing: "bar" } },
+          ],
+        },
+      }
+
+      expect(findInvalidFilterFields(filters, ["one"])).toEqual([
+        "deleted",
+        "missing",
+      ])
+    })
+
+    it("handles numbered field prefixes", () => {
+      const filters: SearchFilters = {
+        equal: { "1:one": "foo", "2:deleted": "bar" },
+      }
+
+      expect(findInvalidFilterFields(filters, ["one"])).toEqual(["2:deleted"])
+    })
+
+    it("does not mutate the original filters", () => {
+      const filters: SearchFilters = {
+        equal: { one: "foo", deleted: "bar" },
+      }
+      const original = _.cloneDeep(filters)
+
+      findInvalidFilterFields(filters, ["one"])
+      expect(filters).toEqual(original)
+    })
+  })
+
   describe("getQueryableFields", () => {
     const config = new TestConfiguration()
 
@@ -163,6 +228,21 @@ describe("query utils", () => {
 
       const result = await getQueryableFields(table)
       expect(result).toEqual(["_id", "name"])
+    })
+
+    it("includes hidden fields when includeHidden is set", async () => {
+      const table: Table = await config.api.table.save({
+        ...structures.basicTable(),
+        schema: {
+          name: { name: "name", type: FieldType.STRING },
+          age: { name: "age", type: FieldType.NUMBER, visible: false },
+        },
+      })
+
+      const result = await getQueryableFields(table, undefined, {
+        includeHidden: true,
+      })
+      expect(result).toEqual(["_id", "name", "age"])
     })
 
     it("includes relationship fields", async () => {
@@ -206,6 +286,85 @@ describe("query utils", () => {
         "other",
       ])
     })
+
+    it.each([
+      {
+        name: "internal table",
+        sourceType: TableSourceType.INTERNAL,
+        primary: undefined,
+        relatedIds: ["person._id", "persons._id"],
+      },
+      {
+        name: "external table with a single primary key",
+        sourceType: TableSourceType.EXTERNAL,
+        primary: ["person_id"],
+        relatedIds: ["person._id", "persons._id"],
+      },
+      {
+        name: "external table with a composite primary key",
+        sourceType: TableSourceType.EXTERNAL,
+        primary: ["person_id", "tenant_id"],
+        relatedIds: [],
+      },
+      {
+        name: "external table with no primary key metadata",
+        sourceType: TableSourceType.EXTERNAL,
+        primary: undefined,
+        relatedIds: [],
+      },
+      {
+        name: "external table with an empty primary key",
+        sourceType: TableSourceType.EXTERNAL,
+        primary: [],
+        relatedIds: [],
+      },
+    ])(
+      "returns queryable relationship fields for an $name",
+      async ({ sourceType, primary, relatedIds }) => {
+        const relatedTable: Table = {
+          ...structures.basicTable(),
+          _id: "ta_persons",
+          name: "persons",
+          sourceType,
+          primary,
+          schema: {
+            person_id: { name: "person_id", type: FieldType.STRING },
+            tenant_id: { name: "tenant_id", type: FieldType.STRING },
+          },
+        }
+        const table: Table = {
+          ...structures.basicTable(),
+          schema: {
+            person: {
+              name: "person",
+              type: FieldType.LINK,
+              tableId: relatedTable._id!,
+              relationshipType: RelationshipType.MANY_TO_ONE,
+              fieldName: "profiles",
+            },
+          },
+        }
+        const getTable = jest
+          .spyOn(sdk.tables, "getTable")
+          .mockResolvedValue(relatedTable)
+
+        try {
+          const result = await getQueryableFields(table)
+
+          expect(result).toEqual([
+            "_id",
+            "person",
+            ...relatedIds,
+            "person.person_id",
+            "persons.person_id",
+            "person.tenant_id",
+            "persons.tenant_id",
+          ])
+        } finally {
+          getTable.mockRestore()
+        }
+      }
+    )
 
     it("excludes hidden relationship fields", async () => {
       const aux: Table = await config.api.table.save({

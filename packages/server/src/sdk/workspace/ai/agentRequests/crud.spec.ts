@@ -1,18 +1,80 @@
+import { context, db as dbCore } from "@budibase/backend-core"
+import {
+  DocumentType,
+  ApprovalToolResultStatus,
+  EscalationNotificationChannel,
+  EscalationSource,
+  SEPARATOR,
+} from "@budibase/types"
+import type { AgentRequest } from "@budibase/types"
 import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
-import { createOrUpdateRequestForPrompt, fetchRequestsByAgent } from "./crud"
-import { analyzeAgentRequestLink } from "./helpers"
+import { builderSocket } from "../../../../websockets"
+import backfillOperationIds from "../../../../workspaceMigrations/migrations/20261006164506_backfill_agent_request_operation_ids"
+import moveRequestsToTenantDb from "../../../../workspaceMigrations/migrations/20261015162044_move_agent_requests_to_tenant_db"
+import {
+  createOrUpdateRequestForPrompt,
+  deleteWorkspaceRequests,
+  fetchRequests,
+  fetchRequestsByAgent,
+  fetchRequestsSummary,
+  initActiveRequest,
+  recordEscalationResolved,
+  recordToolCall,
+  resolveFinalRequestOutcome,
+  resolveFinalRequestStatus,
+  updateRequestStatus,
+} from "./crud"
+import {
+  analyzeAgentRequestLink,
+  generateAgentRequestTitle,
+  generateInteractionSummary,
+  generateRequestOutcome,
+  generateToolCallSummary,
+} from "./helpers"
 
 jest.mock("./helpers", () => ({
   analyzeAgentRequestLink: jest.fn(),
+  generateAgentRequestTitle: jest.fn(),
+  generateInteractionSummary: jest.fn(),
+  generateRequestOutcome: jest.fn(),
+  generateToolCallSummary: jest.fn(),
+}))
+
+jest.mock("../../../../websockets", () => ({
+  initialise: jest.fn(),
+  builderSocket: new Proxy(
+    {},
+    {
+      get: (target: Record<string, jest.Mock>, prop: string) => {
+        target[prop] ??= jest.fn()
+        return target[prop]
+      },
+    }
+  ),
 }))
 
 describe("agentRequests crud", () => {
   const config = new TestConfiguration()
 
   const analyzeAgentRequestLinkMock = analyzeAgentRequestLink as jest.Mock
+  const generateAgentRequestTitleMock = generateAgentRequestTitle as jest.Mock
+  const generateInteractionSummaryMock = generateInteractionSummary as jest.Mock
+  const generateToolCallSummaryMock = generateToolCallSummary as jest.Mock
+  const generateRequestOutcomeMock = generateRequestOutcome as jest.Mock
+  const emitAgentRequestChangeMock =
+    builderSocket?.emitAgentRequestChange as jest.Mock
 
   beforeEach(async () => {
     analyzeAgentRequestLinkMock.mockReset()
+    analyzeAgentRequestLinkMock.mockResolvedValue({ decision: "new_thread" })
+    generateAgentRequestTitleMock.mockReset()
+    generateAgentRequestTitleMock.mockResolvedValue("Generated title")
+    generateInteractionSummaryMock.mockReset()
+    generateInteractionSummaryMock.mockResolvedValue("User asked something")
+    generateToolCallSummaryMock.mockReset()
+    generateToolCallSummaryMock.mockResolvedValue("Did something useful")
+    generateRequestOutcomeMock.mockReset()
+    emitAgentRequestChangeMock.mockReset()
     await config.newTenant()
   })
 
@@ -20,231 +82,2583 @@ describe("agentRequests crud", () => {
     config.end()
   })
 
-  it("creates one thread document for the first prompt", async () => {
-    analyzeAgentRequestLinkMock.mockResolvedValue({
-      decision: "new_thread",
+  describe("initActiveRequest", () => {
+    it("creates a request with active status and generated title", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const result = await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        })
+
+        expect(result?.requestId).toMatch(/^req_/)
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("active")
+        expect(request.title).toEqual("Generated title")
+        expect(request.entries[0].status).toEqual("active")
+      })
     })
 
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
-      const created = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_1",
-        latestUserPrompt: "Show me the holidays company policy",
-        operation: {
-          name: "Support",
-          prompt: "Help users with company policy questions.",
-        },
-        source: "Chat",
-        userId: "user_1",
-      })
+    it("emits AgentRequestChange with the full request on creation", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        emitAgentRequestChangeMock.mockClear()
 
-      expect(created?.request._id).toContain("agentrequest_")
-      expect(created?.request.entries).toHaveLength(1)
-      expect(created?.request.entries[0]).toEqual({
-        sessionId: "session_1",
-        source: "Chat",
-        operationNames: ["Support"],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        status: "completed",
+        const result = await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(emitAgentRequestChangeMock).toHaveBeenCalledWith(
+          config.getDevWorkspaceId(),
+          request
+        )
+        expect(request._id).toEqual(result?.requestId)
+        expect(request.title).toEqual("Generated title")
       })
-      expect(created?.request.createdAt).toEqual(expect.any(String))
-      expect(created?.request.updatedAt).toEqual(expect.any(String))
-      expect(created?.created).toEqual(true)
+    })
+
+    it("reuses a request when boundary analysis identifies a follow-up", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const first = await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        })
+
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first!.requestId,
+          entryAction: "append_latest_entry",
+        })
+
+        const second = await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        })
+
+        expect(second?.requestId).toEqual(first?.requestId)
+        expect(await fetchRequestsByAgent("agent_1")).toHaveLength(1)
+      })
+    })
+
+    it("keeps a follow-up on the same request after its operation is renamed", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const inputs = {
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          source: "Slack",
+        }
+        const first = (await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Raise a chips expense",
+          operation: {
+            id: "op_expenses",
+            name: "Expenses",
+            prompt: "Create expenses.",
+          },
+        }))!
+        await updateRequestStatus({
+          requestId: first.requestId,
+          status: "needs_input",
+        })
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first.requestId,
+          entryAction: "append_latest_entry",
+        })
+        const followUp = await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Change that expense to 25 pounds",
+          operation: {
+            id: "op_expenses",
+            name: "Purchases",
+            prompt: "Create expenses.",
+          },
+        })
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(followUp?.requestId).toEqual(first.requestId)
+        expect(requests).toHaveLength(1)
+        expect(requests[0]).toEqual(
+          expect.objectContaining({
+            operationId: "op_expenses",
+            status: "needs_input",
+            entries: [
+              expect.objectContaining({
+                status: "needs_input",
+              }),
+            ],
+          })
+        )
+      })
+    })
+
+    it("separates operations with identical display names", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const inputs = {
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          source: "Chat",
+        }
+        const first = (await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Raise a chips expense",
+          operation: {
+            id: "op_expenses",
+            name: "Create",
+            prompt: "Create expenses.",
+          },
+        }))!
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first.requestId,
+          entryAction: "append_latest_entry",
+        })
+        await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Create a book",
+          operation: {
+            id: "op_books",
+            name: "Create",
+            prompt: "Create books.",
+          },
+        })
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(requests).toHaveLength(2)
+        expect(requests.map(request => request.operationId).sort()).toEqual([
+          "op_books",
+          "op_expenses",
+        ])
+      })
+    })
+
+    it.each(["completed", "other_operation"] as const)(
+      "finds an older open request behind ten newer %s requests",
+      async newerRequestKind => {
+        await config.doInContext(config.getProdWorkspaceId(), async () => {
+          const inputs = {
+            agentId: "agent_1",
+            userId: "user_1",
+            sessionId: "session_1",
+            source: "Slack",
+            operation: {
+              id: "op_expenses",
+              name: "Expenses",
+              prompt: "Create expenses.",
+            },
+          }
+          const first = (await initActiveRequest({
+            ...inputs,
+            latestPrompt: "Raise a chips expense",
+          }))!
+          const [request] = await fetchRequestsByAgent("agent_1")
+          const baseTime = Date.now()
+          await context.getRequestsDB().put({
+            ...request,
+            updatedAt: new Date(baseTime - 60000).toISOString(),
+          })
+          for (let index = 0; index < 10; index++) {
+            await context.getRequestsDB().put({
+              ...request,
+              _id: `req_newer_${index}`,
+              _rev: undefined,
+              operationId:
+                newerRequestKind === "other_operation"
+                  ? "op_books"
+                  : "op_expenses",
+              status: newerRequestKind === "completed" ? "completed" : "active",
+              updatedAt: new Date(baseTime + index).toISOString(),
+            })
+          }
+          analyzeAgentRequestLinkMock.mockImplementationOnce(
+            async ({
+              candidateRequests,
+            }: Parameters<typeof analyzeAgentRequestLink>[0]) => {
+              if (
+                candidateRequests.some(
+                  candidate => candidate._id === first.requestId
+                )
+              ) {
+                return {
+                  decision: "existing_thread",
+                  requestId: first.requestId,
+                  entryAction: "append_latest_entry",
+                }
+              }
+              return { decision: "new_thread" }
+            }
+          )
+          const followUp = await initActiveRequest({
+            ...inputs,
+            latestPrompt: "Change that expense to 25 pounds",
+          })
+
+          const requests = await fetchRequestsByAgent("agent_1")
+          expect(followUp?.requestId).toEqual(first.requestId)
+          expect(requests).toHaveLength(11)
+        })
+      }
+    )
+
+    it("creates a fresh tracked request if the selected request is deleted during analysis", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const inputs = {
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          source: "Slack",
+          operation: {
+            id: "op_expenses",
+            name: "Expenses",
+            prompt: "Create expenses.",
+          },
+        }
+        const first = (await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Raise a chips expense",
+        }))!
+        analyzeAgentRequestLinkMock.mockImplementationOnce(async () => {
+          const db = context.getRequestsDB()
+          const request = await db.get(first.requestId)
+          await db.remove(request)
+          return {
+            decision: "existing_thread",
+            requestId: first.requestId,
+            entryAction: "append_latest_entry",
+          }
+        })
+        const followUp = await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Change that expense to 25 pounds",
+        })
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(requests).toHaveLength(1)
+        expect(followUp?.requestId).toEqual(requests[0]._id)
+        expect(followUp?.requestId).not.toEqual(first.requestId)
+        expect(requests[0].operationId).toEqual("op_expenses")
+      })
+    })
+
+    it("links a follow-up to a legacy open request after its operation ID is migrated", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const db = context.getWorkspaceDB()
+        await db.put({
+          _id: "agent_1",
+          name: "Purchasing agent",
+          aiconfig: "config_1",
+          operations: [
+            {
+              id: "op_expenses",
+              name: "Expenses",
+              live: true,
+              allowKnowledgeSourceDownload: false,
+            },
+          ],
+        })
+        await db.put({
+          _id: "agentrequest_legacy",
+          agentId: "agent_1",
+          userId: "user_1",
+          status: "needs_input",
+          updatedAt: new Date().toISOString(),
+          entries: [
+            {
+              sessionId: "session_1",
+              source: "Slack",
+              operationNames: ["Expenses"],
+              status: "needs_input",
+            },
+          ],
+        })
+        await backfillOperationIds()
+        await moveRequestsToTenantDb()
+        analyzeAgentRequestLinkMock.mockImplementationOnce(
+          async ({
+            candidateRequests,
+          }: Parameters<typeof analyzeAgentRequestLink>[0]) => {
+            const existing = candidateRequests.find(
+              request => request._id === "req_legacy"
+            )
+            return existing
+              ? {
+                  decision: "existing_thread",
+                  requestId: existing._id,
+                  entryAction: "append_latest_entry",
+                }
+              : { decision: "new_thread" }
+          }
+        )
+        const followUp = await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          source: "Slack",
+          latestPrompt: "Change that expense to 25 pounds",
+          operation: {
+            id: "op_expenses",
+            name: "Expenses",
+            prompt: "Create expenses.",
+          },
+        })
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(followUp?.requestId).toEqual("req_legacy")
+        expect(requests).toHaveLength(1)
+        expect(requests[0].operationId).toEqual("op_expenses")
+        expect(requests[0].status).toEqual("needs_input")
+      })
+    })
+
+    it("tracks four independent asks and their approvals in one session", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const asks = [
+          { prompt: "Raise a chips expense", operation: "Expenses" },
+          { prompt: "Raise a mayonnaise expense", operation: "Expenses" },
+          { prompt: "Create the first book", operation: "Books" },
+          { prompt: "Create the second book", operation: "Books" },
+        ]
+        for (const [index, ask] of asks.entries()) {
+          generateAgentRequestTitleMock.mockResolvedValueOnce(ask.prompt)
+          const { requestId } = (await initActiveRequest({
+            agentId: "agent_1",
+            userId: "user_1",
+            sessionId: "session_1",
+            latestPrompt: ask.prompt,
+            operation: {
+              id: ask.operation,
+              name: ask.operation,
+              prompt: "Create rows.",
+            },
+            source: "Slack",
+          }))!
+          await createOrUpdateRequestForPrompt({
+            agentId: "agent_1",
+            userId: "user_1",
+            sessionId: "session_1",
+            latestUserPrompt: ask.prompt,
+            operation: {
+              id: ask.operation,
+              name: ask.operation,
+              prompt: "Create rows.",
+            },
+            source: "Slack",
+            existingRequestId: requestId,
+          })
+          const escalationId = `esc_${index}`
+          await context.getWorkspaceDB().put({
+            _id: `${DocumentType.ESCALATION_CONTEXT}${SEPARATOR}${escalationId}`,
+            source: EscalationSource.OPERATION,
+            appId: config.getProdWorkspaceId(),
+            tenantId: config.getTenantId(),
+            agentId: "agent_1",
+            sessionId: "session_1",
+            requestId,
+            delay: 1000,
+            resolution: "pending",
+            recipients: [],
+          })
+          await recordToolCall({
+            requestId,
+            agentId: "agent_1",
+            sessionId: "session_1",
+            toolName: "create_row",
+            status: "success",
+            output: {
+              status: ApprovalToolResultStatus.PENDING_APPROVAL,
+              escalationId,
+            },
+          })
+          await updateRequestStatus({ requestId, status: "needs_input" })
+        }
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(requests).toHaveLength(4)
+        for (const [index, ask] of asks.entries()) {
+          const request = requests.find(
+            request => request.title === ask.prompt
+          )!
+          expect(request).toEqual(
+            expect.objectContaining({
+              status: "needs_input",
+              entries: [
+                expect.objectContaining({
+                  sessionId: "session_1",
+                }),
+              ],
+              actions: [
+                expect.objectContaining({ type: "user_message" }),
+                expect.objectContaining({
+                  type: "escalation_raised",
+                  escalationId: `esc_${index}`,
+                }),
+                expect.objectContaining({ type: "status_changed" }),
+              ],
+            })
+          )
+        }
+
+        const first = requests.find(
+          request => request.title === asks[0].prompt
+        )!
+        await updateRequestStatus({
+          requestId: first._id!,
+          status: "completed",
+          isHumanResponse: true,
+        })
+        const afterApproval = await fetchRequestsByAgent("agent_1")
+        expect(
+          afterApproval.find(request => request._id === first._id)?.status
+        ).toEqual("completed")
+        expect(
+          afterApproval
+            .filter(request => request._id !== first._id)
+            .map(request => request.status)
+        ).toEqual(["needs_input", "needs_input", "needs_input"])
+      })
+    })
+
+    it("keeps requests from different operations separate", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const first = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Raise a chips expense",
+          operation: {
+            id: "op_expenses",
+            name: "Expenses",
+            prompt: "Create expenses.",
+          },
+          source: "Slack",
+        }))!
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first.requestId,
+          entryAction: "append_latest_entry",
+        })
+        await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Create a book",
+          operation: { id: "op_books", name: "Books", prompt: "Create books." },
+          source: "Slack",
+        })
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(requests).toHaveLength(2)
+        expect(requests.map(request => request.operationId).sort()).toEqual([
+          "op_books",
+          "op_expenses",
+        ])
+      })
+    })
+
+    it("retries a follow-up save that conflicts with approval tracking", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const inputs = {
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          operation: {
+            id: "op_expenses",
+            name: "Expenses",
+            prompt: "Create expenses.",
+          },
+          source: "Slack",
+        }
+        const first = (await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Raise a chips expense",
+        }))!
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first.requestId,
+          entryAction: "append_latest_entry",
+        })
+        const db = context.getWorkspaceDB()
+        const putSpy = jest
+          .spyOn(dbCore.DatabaseImpl.prototype, "put")
+          .mockImplementationOnce(async doc => {
+            putSpy.mockRestore()
+            await updateRequestStatus({
+              requestId: first.requestId,
+              status: "needs_input",
+            })
+            return db.put(doc)
+          })
+        try {
+          const result = await initActiveRequest({
+            ...inputs,
+            latestPrompt: "Change that expense to 20 pounds",
+          })
+          const requests = await fetchRequestsByAgent("agent_1")
+          expect(result?.requestId).toEqual(first.requestId)
+          expect(requests).toHaveLength(1)
+          expect(requests[0].status).toEqual("needs_input")
+          expect(requests[0].actions).toEqual([
+            expect.objectContaining({
+              type: "status_changed",
+              to: "needs_input",
+            }),
+          ])
+        } finally {
+          putSpy.mockRestore()
+        }
+      })
+    })
+
+    it("creates a new request when boundary analysis fails", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const inputs = {
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          operation: {
+            id: "op_expenses",
+            name: "Expenses",
+            prompt: "Create expenses.",
+          },
+          source: "Slack",
+        }
+        const first = (await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Raise a chips expense",
+        }))!
+        await updateRequestStatus({
+          requestId: first.requestId,
+          status: "needs_input",
+        })
+        analyzeAgentRequestLinkMock.mockRejectedValueOnce(
+          new Error("Invalid analysis")
+        )
+        await initActiveRequest({
+          ...inputs,
+          latestPrompt: "Raise a mayonnaise expense",
+        })
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(requests).toHaveLength(2)
+        expect(
+          requests.find(request => request._id === first.requestId)?.status
+        ).toEqual("needs_input")
+        expect(
+          requests.find(request => request._id !== first.requestId)?.entries
+        ).toEqual([
+          expect.objectContaining({
+            status: "active",
+          }),
+        ])
+      })
+    })
+
+    it("updates entry metadata for a follow-up in another session", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const inputs = {
+          agentId: "agent_1",
+          userId: "user_1",
+          operation: {
+            id: "op_expenses",
+            name: "Expenses",
+            prompt: "Create expenses.",
+          },
+        }
+        const first = (await initActiveRequest({
+          ...inputs,
+          sessionId: "session_1",
+          source: "Slack",
+          latestPrompt: "Raise a chips expense",
+        }))!
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first.requestId,
+          entryAction: "create_new_entry",
+        })
+        await initActiveRequest({
+          ...inputs,
+          sessionId: "session_2",
+          source: "Chat",
+          latestPrompt: "Change that expense to 20 pounds",
+          recentChatContext: [
+            { role: "user", content: "Raise a chips expense" },
+          ],
+        })
+
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(requests).toHaveLength(1)
+        expect(requests[0].entries).toEqual([
+          expect.objectContaining({
+            sessionId: "session_1",
+            source: "Slack",
+          }),
+          expect.objectContaining({
+            sessionId: "session_2",
+            source: "Chat",
+          }),
+        ])
+      })
+    })
+
+    it("returns undefined when no operation is provided", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const result = await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Hello",
+          operation: undefined,
+          source: "Chat",
+        })
+
+        expect(result).toBeUndefined()
+        expect(await fetchRequestsByAgent("agent_1")).toHaveLength(0)
+      })
+    })
+
+    it("creates the request even if title generation fails", async () => {
+      generateAgentRequestTitleMock.mockRejectedValue(new Error("LLM error"))
+
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const result = await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        })
+
+        expect(result?.requestId).toMatch(/^req_/)
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("active")
+        expect(request.title).toBeUndefined()
+      })
     })
   })
 
-  it("appends a follow-up prompt to the latest entry", async () => {
-    analyzeAgentRequestLinkMock.mockResolvedValueOnce({
-      decision: "new_thread",
+  describe("updateRequestStatus", () => {
+    it("marks a request as completed with completedAt", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "completed" })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("completed")
+        expect(request.completedAt).toEqual(expect.any(String))
+        expect(request.entries[0].status).toEqual("completed")
+        expect(request.entries[0].completedAt).toEqual(expect.any(String))
+        expect(request.title).toEqual("Generated title")
+      })
     })
 
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
-      const first = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_1",
-        latestUserPrompt: "Show me the holidays company policy",
-        operation: {
-          name: "Support",
-          prompt: "Help users with company policy questions.",
-        },
-        source: "Chat",
-        userId: "user_1",
-      })
+    it("emits AgentRequestChange over the builder socket to the request's dev workspace room", async () => {
+      // Agent activity runs in the prod workspace context, but the builder's
+      // Activity tab (and its socket room) only ever exists in dev.
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+        emitAgentRequestChangeMock.mockClear()
 
-      analyzeAgentRequestLinkMock.mockResolvedValueOnce({
-        decision: "existing_thread",
-        requestId: first!.request._id,
-        entryAction: "append_latest_entry",
-      })
+        await updateRequestStatus({ requestId, status: "completed" })
 
-      const second = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_2",
-        latestUserPrompt: "summarise it in 50 words",
-        operation: {
-          name: "Support",
-          prompt: "Summarise company policies clearly.",
-        },
-        source: "Slack",
-        userId: "user_1",
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(emitAgentRequestChangeMock).toHaveBeenCalledWith(
+          config.getDevWorkspaceId(),
+          request
+        )
       })
+    })
 
-      expect(second?.request._id).toEqual(first?.request._id)
-      expect(second?.request.entries).toHaveLength(1)
-      expect(second?.request.entries[0]).toEqual({
-        sessionId: "session_2",
-        source: "Slack",
-        operationNames: ["Support"],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        status: "completed",
+    it("marks a request as failed with error message", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({
+          requestId,
+          status: "failed",
+          error: "Tool calls incomplete",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("failed")
+        expect(request.error).toEqual("Tool calls incomplete")
+        expect(request.completedAt).toEqual(expect.any(String))
+        expect(request.entries[0].status).toEqual("failed")
+        expect(request.entries[0].error).toEqual("Tool calls incomplete")
       })
-      expect(second?.request.updatedAt).toEqual(expect.any(String))
-      expect(second?.created).toEqual(false)
+    })
+
+    it("marks a request as needs_input without completedAt", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Approve this purchase",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "needs_input" })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("needs_input")
+        expect(request.completedAt).toBeUndefined()
+        expect(request.entries[0].status).toEqual("needs_input")
+        expect(request.entries[0].completedAt).toBeUndefined()
+      })
+    })
+
+    it.each(["append_latest_entry", "create_new_entry"] as const)(
+      "keeps request and entry needs_input for a follow-up using %s",
+      async entryAction => {
+        await config.doInContext(config.getProdWorkspaceId(), async () => {
+          const first = (await initActiveRequest({
+            agentId: "agent_1",
+            userId: "user_1",
+            sessionId: "session_1",
+            latestPrompt: "Approve this purchase",
+            operation: {
+              id: "op_procurement",
+              name: "Procurement",
+              prompt: "Handle procurement requests.",
+            },
+            source: "Chat",
+          }))!
+
+          await updateRequestStatus({
+            requestId: first.requestId,
+            status: "needs_input",
+          })
+
+          analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+            decision: "existing_thread",
+            requestId: first.requestId,
+            entryAction,
+          })
+
+          const second = await initActiveRequest({
+            agentId: "agent_1",
+            userId: "user_1",
+            sessionId: "session_1",
+            latestPrompt: "Approve this purchase",
+            operation: {
+              id: "op_procurement",
+              name: "Procurement",
+              prompt: "Handle procurement requests.",
+            },
+            source: "Chat",
+          })
+
+          expect(second?.requestId).toEqual(first.requestId)
+          await updateRequestStatus({
+            requestId: first.requestId,
+            status: "needs_input",
+          })
+          const requests = await fetchRequestsByAgent("agent_1")
+          expect(requests).toHaveLength(1)
+          expect(requests[0].status).toEqual("needs_input")
+          expect(requests[0].entries.map(entry => entry.status)).toEqual(
+            entryAction === "append_latest_entry"
+              ? ["needs_input"]
+              : ["needs_input", "needs_input"]
+          )
+        })
+      }
+    )
+
+    it("does not overwrite a request that is already failed", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({
+          requestId,
+          status: "failed",
+          error: "Tool calls incomplete",
+        })
+        await updateRequestStatus({ requestId, status: "completed" })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("failed")
+        expect(request.error).toEqual("Tool calls incomplete")
+      })
+    })
+
+    it("does not overwrite a request that is already completed", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "completed" })
+        await updateRequestStatus({
+          requestId,
+          status: "failed",
+          error: "Tool calls incomplete",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("completed")
+        expect(request.error).toBeUndefined()
+      })
+    })
+
+    it("does nothing if the requestId does not exist", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        await expect(
+          updateRequestStatus({
+            requestId: "agentrequest_nonexistent",
+            status: "completed",
+          })
+        ).resolves.toBeUndefined()
+      })
+    })
+
+    it("does not move a needs_input request away without isHumanResponse", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Order 1500 pens",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "needs_input" })
+        await updateRequestStatus({ requestId, status: "completed" })
+        await updateRequestStatus({
+          requestId,
+          status: "failed",
+          error: "boom",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("needs_input")
+      })
+    })
+
+    it("moves a needs_input request when isHumanResponse is set (escalation resolved)", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Order 1500 pens",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "needs_input" })
+        await updateRequestStatus({
+          requestId,
+          status: "completed",
+          isHumanResponse: true,
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.status).toEqual("completed")
+      })
     })
   })
 
-  it("creates a new entry in the same thread when requested", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+  describe("status_changed actions", () => {
+    it("records a status_changed action when transitioning to completed", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "completed" })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const statusActions = (request.actions ?? []).filter(
+          action => action.type === "status_changed"
+        )
+        expect(statusActions).toEqual([
+          expect.objectContaining({
+            type: "status_changed",
+            from: "active",
+            to: "completed",
+            id: expect.any(String),
+            timestamp: expect.any(String),
+          }),
+        ])
+      })
+    })
+
+    it("records the error on the status_changed action when failing", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({
+          requestId,
+          status: "failed",
+          error: "Tool calls incomplete",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const statusActions = (request.actions ?? []).filter(
+          action => action.type === "status_changed"
+        )
+        expect(statusActions).toEqual([
+          expect.objectContaining({
+            type: "status_changed",
+            from: "active",
+            to: "failed",
+            error: "Tool calls incomplete",
+          }),
+        ])
+      })
+    })
+
+    it("records a status_changed action for each real transition", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Order 1500 pens",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "needs_input" })
+        await updateRequestStatus({
+          requestId,
+          status: "completed",
+          isHumanResponse: true,
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const statusActions = (request.actions ?? []).filter(
+          action => action.type === "status_changed"
+        )
+        expect(statusActions).toEqual([
+          expect.objectContaining({ from: "active", to: "needs_input" }),
+          expect.objectContaining({ from: "needs_input", to: "completed" }),
+        ])
+      })
+    })
+
+    it("does not record a duplicate action on a defensive re-entry to the same status", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Approve this purchase",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "needs_input" })
+        await updateRequestStatus({ requestId, status: "needs_input" })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const statusActions = (request.actions ?? []).filter(
+          action => action.type === "status_changed"
+        )
+        expect(statusActions).toHaveLength(1)
+      })
+    })
+
+    it("does not record an action when a transition is blocked by a terminal status", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({
+          requestId,
+          status: "failed",
+          error: "Tool calls incomplete",
+        })
+        await updateRequestStatus({ requestId, status: "completed" })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const statusActions = (request.actions ?? []).filter(
+          action => action.type === "status_changed"
+        )
+        expect(statusActions).toEqual([
+          expect.objectContaining({ from: "active", to: "failed" }),
+        ])
+      })
+    })
+
+    it("does not record an action when the needs_input guard blocks the transition", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Order 1500 pens",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+        }))!
+
+        await updateRequestStatus({ requestId, status: "needs_input" })
+        await updateRequestStatus({ requestId, status: "completed" })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const statusActions = (request.actions ?? []).filter(
+          action => action.type === "status_changed"
+        )
+        expect(statusActions).toEqual([
+          expect.objectContaining({ from: "active", to: "needs_input" }),
+        ])
+      })
+    })
+  })
+
+  describe("tool_call actions", () => {
+    const createBookingRequest = () =>
+      initActiveRequest({
+        agentId: "agent_1",
+        userId: "user_1",
+        sessionId: "session_1",
+        latestPrompt: "Book me a meeting",
+        operation: {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        },
+        source: "Chat",
+      })
+
+    it("records a tool_call action on success", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "success",
+          readableName: "Book meeting",
+          input: { date: "2026-07-10" },
+          output: { meetingId: "m1" },
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const toolCallActions = (request.actions ?? []).filter(
+          action => action.type === "tool_call"
+        )
+        expect(toolCallActions).toEqual([
+          expect.objectContaining({
+            type: "tool_call",
+            toolName: "book_meeting",
+            readableName: "Book meeting",
+            summary: "Did something useful",
+            status: "success",
+            sessionId: "session_1",
+            id: expect.any(String),
+            timestamp: expect.any(String),
+          }),
+        ])
+        expect(generateToolCallSummaryMock).toHaveBeenCalledWith({
+          toolName: "book_meeting",
+          readableName: "Book meeting",
+          status: "success",
+          input: { date: "2026-07-10" },
+          output: { meetingId: "m1" },
+          agentId: "agent_1",
+          sessionId: "session_1",
+        })
+      })
+    })
+
+    it("records a tool_call action on error", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "error",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const toolCallActions = (request.actions ?? []).filter(
+          action => action.type === "tool_call"
+        )
+        expect(toolCallActions).toEqual([
+          expect.objectContaining({
+            type: "tool_call",
+            toolName: "book_meeting",
+            status: "error",
+            summary: "Did something useful",
+          }),
+        ])
+        expect(toolCallActions[0]).not.toHaveProperty("readableName")
+      })
+    })
+
+    it("falls back to no summary when summary generation fails, without dropping the action", async () => {
+      generateToolCallSummaryMock.mockRejectedValue(new Error("LLM error"))
+
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "success",
+          readableName: "Book meeting",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const toolCallActions = (request.actions ?? []).filter(
+          action => action.type === "tool_call"
+        )
+        expect(toolCallActions).toEqual([
+          expect.objectContaining({
+            toolName: "book_meeting",
+            readableName: "Book meeting",
+            status: "success",
+          }),
+        ])
+        expect(toolCallActions[0]).not.toHaveProperty("summary")
+      })
+    })
+
+    it("records one action per tool call, appended to the existing actions", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "list_calendars",
+          status: "success",
+        })
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "error",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const toolCallActions = (request.actions ?? []).filter(
+          action => action.type === "tool_call"
+        )
+        expect(toolCallActions).toEqual([
+          expect.objectContaining({
+            toolName: "list_calendars",
+            status: "success",
+          }),
+          expect.objectContaining({
+            toolName: "book_meeting",
+            status: "error",
+          }),
+        ])
+      })
+    })
+
+    it("does nothing if the requestId does not exist", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        await expect(
+          recordToolCall({
+            requestId: "agentrequest_missing",
+            agentId: "agent_1",
+            sessionId: "session_1",
+            toolName: "book_meeting",
+            status: "success",
+          })
+        ).resolves.toBeUndefined()
+      })
+    })
+  })
+
+  describe("escalation_raised actions", () => {
+    const createBookingRequest = () =>
+      initActiveRequest({
+        agentId: "agent_1",
+        userId: "user_1",
+        sessionId: "session_1",
+        latestPrompt: "Book me a meeting",
+        operation: {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        },
+        source: "Chat",
+      })
+
+    const putEscalationContextDoc = async (
+      escalationId: string,
+      requestId: string,
+      recipients: Array<{ type: EscalationNotificationChannel; config: any }>
+    ) => {
+      await context.getWorkspaceDB().put({
+        _id: `${DocumentType.ESCALATION_CONTEXT}${SEPARATOR}${escalationId}`,
+        source: EscalationSource.OPERATION,
+        appId: config.getProdWorkspaceId(),
+        tenantId: config.getTenantId(),
+        agentId: "agent_1",
+        sessionId: "session_1",
+        requestId,
+        delay: 1000,
+        resolution: "pending",
+        recipients,
+      })
+    }
+
+    it("records an escalation_raised action with resolved recipient labels", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+        const user = await config.createUser({
+          firstName: "Manolo",
+          lastName: "Garcia",
+        })
+        await putEscalationContextDoc("esc_1", requestId, [
+          {
+            type: EscalationNotificationChannel.SLACK,
+            config: { channelId: "C1", channelName: "operations" },
+          },
+          {
+            type: EscalationNotificationChannel.SLACK,
+            config: { globalUserId: user._id },
+          },
+        ])
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "success",
+          output: {
+            status: ApprovalToolResultStatus.PENDING_APPROVAL,
+            escalationId: "esc_1",
+            note: "Escalated for approval",
+          },
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(request.actions).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: "escalation_raised",
+              escalationId: "esc_1",
+              sessionId: "session_1",
+              recipients: [
+                {
+                  type: EscalationNotificationChannel.SLACK,
+                  label: "operations",
+                },
+                {
+                  type: EscalationNotificationChannel.SLACK,
+                  label: "Manolo Garcia",
+                },
+              ],
+            }),
+          ])
+        )
+        expect(
+          (request.actions ?? []).filter(a => a.type === "tool_call")
+        ).toEqual([])
+        expect(generateToolCallSummaryMock).not.toHaveBeenCalled()
+      })
+    })
+
+    it("falls back to a generic tool_call when the escalation context doc can't be found", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "success",
+          output: {
+            status: ApprovalToolResultStatus.PENDING_APPROVAL,
+            escalationId: "esc_missing",
+          },
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(
+          (request.actions ?? []).filter(a => a.type === "escalation_raised")
+        ).toEqual([])
+        expect(
+          (request.actions ?? []).filter(a => a.type === "tool_call")
+        ).toEqual([expect.objectContaining({ toolName: "book_meeting" })])
+        expect(generateToolCallSummaryMock).toHaveBeenCalled()
+      })
+    })
+
+    it("records a generic tool_call when escalate is unavailable", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "error",
+          output: { status: ApprovalToolResultStatus.UNAVAILABLE },
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(
+          (request.actions ?? []).filter(a => a.type === "escalation_raised")
+        ).toEqual([])
+        expect(
+          (request.actions ?? []).filter(a => a.type === "tool_call")
+        ).toEqual([
+          expect.objectContaining({
+            toolName: "book_meeting",
+            status: "error",
+          }),
+        ])
+      })
+    })
+
+    it("records a generic tool_call when escalate was already approved (resume)", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordToolCall({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolName: "book_meeting",
+          status: "success",
+          output: { status: ApprovalToolResultStatus.ALREADY_APPROVED },
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        expect(
+          (request.actions ?? []).filter(a => a.type === "escalation_raised")
+        ).toEqual([])
+        expect(
+          (request.actions ?? []).filter(a => a.type === "tool_call")
+        ).toEqual([expect.objectContaining({ toolName: "book_meeting" })])
+      })
+    })
+  })
+
+  describe("escalation_resolved actions", () => {
+    const createBookingRequest = () =>
+      initActiveRequest({
+        agentId: "agent_1",
+        userId: "user_1",
+        sessionId: "session_1",
+        latestPrompt: "Book me a meeting",
+        operation: {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        },
+        source: "Chat",
+      })
+
+    it.each(["approved", "rejected", "expired"] as const)(
+      "records an escalation_resolved action for outcome %s",
+      async outcome => {
+        await config.doInContext(config.getProdWorkspaceId(), async () => {
+          const { requestId } = (await createBookingRequest())!
+
+          await recordEscalationResolved({
+            requestId,
+            escalationId: "esc_1",
+            outcome,
+            sessionId: "session_1",
+          })
+
+          const [request] = await fetchRequestsByAgent("agent_1")
+          expect(
+            (request.actions ?? []).filter(
+              a => a.type === "escalation_resolved"
+            )
+          ).toEqual([
+            expect.objectContaining({
+              type: "escalation_resolved",
+              escalationId: "esc_1",
+              outcome,
+              sessionId: "session_1",
+            }),
+          ])
+        })
+      }
+    )
+
+    it("records one action per escalation on the same request", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createBookingRequest())!
+
+        await recordEscalationResolved({
+          requestId,
+          escalationId: "esc_1",
+          outcome: "approved",
+        })
+        await recordEscalationResolved({
+          requestId,
+          escalationId: "esc_2",
+          outcome: "rejected",
+        })
+
+        const [request] = await fetchRequestsByAgent("agent_1")
+        const resolvedActions = (request.actions ?? []).filter(
+          a => a.type === "escalation_resolved"
+        )
+        expect(resolvedActions).toEqual([
+          expect.objectContaining({
+            escalationId: "esc_1",
+            outcome: "approved",
+          }),
+          expect.objectContaining({
+            escalationId: "esc_2",
+            outcome: "rejected",
+          }),
+        ])
+      })
+    })
+
+    it("does nothing if the requestId does not exist", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        await expect(
+          recordEscalationResolved({
+            requestId: "agentrequest_missing",
+            escalationId: "esc_1",
+            outcome: "approved",
+          })
+        ).resolves.toBeUndefined()
+      })
+    })
+  })
+
+  describe("fetchRequestsSummary", () => {
+    it("counts requests by status across the whole workspace", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const operation = {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        }
+
+        await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_active",
+          latestPrompt: "Book me a meeting",
+          operation,
+          source: "Chat",
+        })
+
+        const completed = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_completed",
+          latestPrompt: "Book me a meeting",
+          operation,
+          source: "Chat",
+        }))!
+        await updateRequestStatus({
+          requestId: completed.requestId,
+          status: "completed",
+        })
+
+        const failed = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_failed",
+          latestPrompt: "Book me a meeting",
+          operation,
+          source: "Chat",
+        }))!
+        await updateRequestStatus({
+          requestId: failed.requestId,
+          status: "failed",
+          error: "Tool calls incomplete",
+        })
+
+        const needsInput = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_needs_input",
+          latestPrompt: "Approve this purchase",
+          operation,
+          source: "Chat",
+        }))!
+        await updateRequestStatus({
+          requestId: needsInput.requestId,
+          status: "needs_input",
+        })
+
+        expect(await fetchRequestsSummary()).toEqual({
+          total: 4,
+          active: 1,
+          completed: 1,
+          failed: 1,
+          needs_input: 1,
+        })
+      })
+    })
+  })
+
+  describe("fetchRequests", () => {
+    it("returns every request ordered by most recently updated when no status is given", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const operation = {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        }
+
+        const first = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation,
+          source: "Chat",
+        }))!
+        const second = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_2",
+          latestPrompt: "Book me a meeting",
+          operation,
+          source: "Chat",
+        }))!
+        await updateRequestStatus({
+          requestId: second.requestId,
+          status: "completed",
+        })
+
+        const { requests } = await fetchRequests({ limit: 10 })
+        expect(requests.map(r => r._id)).toEqual([
+          second.requestId,
+          first.requestId,
+        ])
+      })
+    })
+
+    it("only returns requests matching the given status", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const operation = {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        }
+
+        const active = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_active",
+          latestPrompt: "Book me a meeting",
+          operation,
+          source: "Chat",
+        }))!
+
+        const completed = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_completed",
+          latestPrompt: "Book me a meeting",
+          operation,
+          source: "Chat",
+        }))!
+        await updateRequestStatus({
+          requestId: completed.requestId,
+          status: "completed",
+        })
+
+        const failedRequests = await fetchRequests({
+          limit: 10,
+          status: "failed",
+        })
+        expect(failedRequests.requests).toHaveLength(0)
+
+        const completedRequests = await fetchRequests({
+          limit: 10,
+          status: "completed",
+        })
+        expect(completedRequests.requests.map(r => r._id)).toEqual([
+          completed.requestId,
+        ])
+
+        const activeRequests = await fetchRequests({
+          limit: 10,
+          status: "active",
+        })
+        expect(activeRequests.requests.map(r => r._id)).toEqual([
+          active.requestId,
+        ])
+      })
+    })
+
+    it("paginates within a single status", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const operation = {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        }
+
+        for (const sessionId of ["session_1", "session_2", "session_3"]) {
+          await initActiveRequest({
+            agentId: "agent_1",
+            userId: "user_1",
+            sessionId,
+            latestPrompt: "Book me a meeting",
+            operation,
+            source: "Chat",
+          })
+        }
+
+        const firstPage = await fetchRequests({
+          limit: 2,
+          status: "active",
+        })
+        const secondPage = await fetchRequests({
+          limit: 2,
+          status: "active",
+          bookmark: firstPage.bookmark,
+        })
+
+        expect(firstPage.requests).toHaveLength(2)
+        expect(firstPage.bookmark).toBeDefined()
+        expect(secondPage.requests).toHaveLength(1)
+        expect(secondPage.bookmark).toBeUndefined()
+        expect(
+          new Set(
+            firstPage.requests
+              .map(r => r._id)
+              .concat(secondPage.requests.map(r => r._id))
+          ).size
+        ).toEqual(3)
+      })
+    })
+  })
+
+  describe("resolveFinalRequestStatus", () => {
+    it("fails with an incomplete tool calls error when tool calls are incomplete", () => {
+      expect(
+        resolveFinalRequestStatus({
+          toolCallsIncomplete: true,
+          unrecoveredToolFailures: new Set(),
+        })
+      ).toEqual({ status: "failed", error: "Tool calls incomplete" })
+    })
+
+    it("fails listing unrecovered tool failures", () => {
+      expect(
+        resolveFinalRequestStatus({
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(["book_meeting"]),
+        })
+      ).toEqual({
+        status: "failed",
+        error: "Tool call(s) failed: book_meeting",
+      })
+    })
+
+    it("completes when nothing failed", () => {
+      expect(
+        resolveFinalRequestStatus({
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(),
+        })
+      ).toEqual({ status: "completed" })
+    })
+  })
+
+  describe("resolveFinalRequestOutcome", () => {
+    const createSchedulingRequest = () =>
+      initActiveRequest({
+        agentId: "agent_1",
+        userId: "user_1",
+        sessionId: "session_1",
+        latestPrompt: "Book me a meeting",
+        operation: {
+          id: "op_scheduling",
+          name: "Scheduling",
+          prompt: "Schedule meetings.",
+        },
+        source: "Chat",
+      })
+
+    it("judges the outcome via LLM once, using the request's timeline and final response", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        generateRequestOutcomeMock.mockResolvedValue({
+          status: "completed",
+          reason: "Meeting was booked successfully",
+        })
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(),
+          finalResponse: "I've booked your meeting for tomorrow.",
+        })
+
+        expect(outcome).toEqual({ status: "completed" })
+        expect(generateRequestOutcomeMock).toHaveBeenCalledTimes(1)
+        expect(generateRequestOutcomeMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentId: "agent_1",
+            sessionId: "session_1",
+            toolCallsIncomplete: false,
+            finalResponse: "I've booked your meeting for tomorrow.",
+          })
+        )
+      })
+    })
+
+    it("returns a failed outcome with the LLM's reason as the error", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        generateRequestOutcomeMock.mockResolvedValue({
+          status: "failed",
+          reason: "The meeting was never actually booked",
+        })
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(),
+          finalResponse: "I couldn't reach the calendar service.",
+        })
+
+        expect(outcome).toEqual({
+          status: "failed",
+          error: "The meeting was never actually booked",
+        })
+      })
+    })
+
+    it("still asks the LLM to judge when tool calls were left incomplete", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        generateRequestOutcomeMock.mockResolvedValue({
+          status: "completed",
+          reason: "Booked despite running out of steps",
+        })
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: true,
+          unrecoveredToolFailures: new Set(),
+          finalResponse: "Done.",
+        })
+
+        expect(outcome).toEqual({ status: "completed" })
+        expect(generateRequestOutcomeMock).toHaveBeenCalledWith(
+          expect.objectContaining({ toolCallsIncomplete: true })
+        )
+      })
+    })
+
+    it("falls back to the mechanical criteria when the LLM judgment fails", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        generateRequestOutcomeMock.mockRejectedValue(new Error("LLM down"))
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(["book_meeting"]),
+          finalResponse: "I couldn't reach the calendar service.",
+        })
+
+        expect(outcome).toEqual({
+          status: "failed",
+          error: "Tool call(s) failed: book_meeting",
+        })
+      })
+    })
+
+    it("returns undefined without calling the LLM when the request already moved to needs_input", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        await updateRequestStatus({ requestId, status: "needs_input" })
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(),
+          finalResponse: "Escalating to a human.",
+        })
+
+        expect(outcome).toBeUndefined()
+        expect(generateRequestOutcomeMock).not.toHaveBeenCalled()
+      })
+    })
+
+    it("returns undefined without calling the LLM when the request already reached a terminal status", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        await updateRequestStatus({ requestId, status: "completed" })
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(),
+          finalResponse: "Already done.",
+        })
+
+        expect(outcome).toBeUndefined()
+        expect(generateRequestOutcomeMock).not.toHaveBeenCalled()
+      })
+    })
+
+    it("judges a needs_input request when the resolution carries the human's response", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        await updateRequestStatus({ requestId, status: "needs_input" })
+        generateRequestOutcomeMock.mockResolvedValue({
+          status: "completed",
+          reason: "Approved by a human and carried out",
+        })
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(),
+          finalResponse: "The request was approved and completed.",
+          isHumanResponse: true,
+        })
+
+        expect(outcome).toEqual({ status: "completed" })
+        expect(generateRequestOutcomeMock).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it("returns undefined without calling the LLM while the request has escalations pending a human response", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await createSchedulingRequest())!
+        await updateRequestStatus({ requestId, status: "needs_input" })
+        await context.getWorkspaceDB().put({
+          _id: `${DocumentType.ESCALATION_CONTEXT}${SEPARATOR}esc_pending`,
+          source: EscalationSource.OPERATION,
+          appId: config.getProdWorkspaceId(),
+          tenantId: config.getTenantId(),
+          agentId: "agent_1",
+          sessionId: "session_1",
+          requestId,
+          delay: 1000,
+          resolution: "pending",
+        })
+
+        const outcome = await resolveFinalRequestOutcome({
+          requestId,
+          agentId: "agent_1",
+          sessionId: "session_1",
+          toolCallsIncomplete: false,
+          unrecoveredToolFailures: new Set(),
+          finalResponse: "One escalation resolved, another still open.",
+          isHumanResponse: true,
+        })
+
+        expect(outcome).toBeUndefined()
+        expect(generateRequestOutcomeMock).not.toHaveBeenCalled()
+      })
+    })
+  })
+
+  describe("createOrUpdateRequestForPrompt", () => {
+    it("creates one thread document for the first prompt", async () => {
+      analyzeAgentRequestLinkMock.mockResolvedValue({
+        decision: "new_thread",
+      })
+
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const created = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Show me the holidays company policy",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help users with company policy questions.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        expect(created?.request._id).toMatch(/^req_/)
+        expect(created?.request.entries).toHaveLength(1)
+        expect(created?.request.entries[0]).toEqual({
+          sessionId: "session_1",
+          source: "Chat",
+
+          createdAt: expect.any(String),
+          updatedAt: expect.any(String),
+          status: "active",
+        })
+        expect(created?.created).toEqual(true)
+      })
+    })
+
+    it("updates title on the existing doc when existingRequestId is provided", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        generateAgentRequestTitleMock.mockResolvedValue("Updated title")
+
+        const result = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+          userId: "user_1",
+          existingRequestId: requestId,
+        })
+
+        expect(result?.request._id).toEqual(requestId)
+        expect(result?.created).toEqual(false)
+        expect(analyzeAgentRequestLinkMock).not.toHaveBeenCalled()
+      })
+    })
+
+    it("appends a follow-up prompt to the latest entry", async () => {
       analyzeAgentRequestLinkMock.mockResolvedValueOnce({
         decision: "new_thread",
       })
-      const first = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_1",
-        latestUserPrompt: "Show me the holidays company policy",
-        operation: {
-          name: "Support",
-          prompt: "Help users with company policy questions.",
-        },
-        source: "Chat",
-        userId: "user_1",
-      })
 
-      analyzeAgentRequestLinkMock.mockResolvedValueOnce({
-        decision: "existing_thread",
-        requestId: first!.request._id,
-        entryAction: "create_new_entry",
-      })
-      const second = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_2",
-        latestUserPrompt: "turn it into an email",
-        operation: {
-          name: "Comms",
-          prompt: "Turn requested information into a polished email.",
-        },
-        source: "Slack",
-        userId: "user_1",
-      })
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const first = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Show me the holidays company policy",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help users with company policy questions.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
 
-      expect(second?.request._id).toEqual(first?.request._id)
-      expect(second?.request.entries).toHaveLength(2)
-      expect(second?.request.entries[1]).toEqual({
-        sessionId: "session_2",
-        source: "Slack",
-        operationNames: ["Comms"],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        status: "completed",
-      })
-    })
-  })
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first!.request._id,
+          entryAction: "append_latest_entry",
+        })
 
-  it("lists threads from production db for display", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
-      analyzeAgentRequestLinkMock.mockResolvedValueOnce({
-        decision: "new_thread",
-      })
-      await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_1",
-        latestUserPrompt: "Prod request",
-        operation: {
-          name: "Support",
-          prompt: "Help users with company policy questions.",
-        },
-        source: "Chat",
-        userId: "user_1",
+        const second = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_2",
+          latestUserPrompt: "summarise it in 50 words",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Summarise company policies clearly.",
+          },
+          source: "Slack",
+          userId: "user_1",
+        })
+
+        expect(second?.request._id).toEqual(first?.request._id)
+        expect(second?.request.entries).toHaveLength(1)
+        expect(second?.request.entries[0]).toEqual({
+          sessionId: "session_2",
+          source: "Slack",
+
+          createdAt: expect.any(String),
+          updatedAt: expect.any(String),
+          status: "active",
+        })
+        expect(second?.created).toEqual(false)
       })
     })
 
-    await config.doInContext(config.getDevWorkspaceId(), async () => {
-      const requests = await fetchRequestsByAgent("agent_1")
-      expect(requests).toHaveLength(1)
-      expect(requests[0].entries[0]).toEqual({
-        sessionId: "session_1",
-        source: "Chat",
-        operationNames: ["Support"],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        status: "completed",
-      })
-    })
-  })
-
-  it("appends a follow-up to an existing request even when no operation is selected", async () => {
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
+    it("keeps needs_input when linking a follow-up prompt into a thread awaiting escalation", async () => {
       analyzeAgentRequestLinkMock.mockResolvedValueOnce({
         decision: "new_thread",
       })
-      const first = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_1",
-        latestUserPrompt: "I need a new laptop",
-        operation: {
-          name: "IT support",
-          prompt: "Create and track IT support requests.",
-        },
-        source: "Chat",
-        userId: "user_1",
+
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const first = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Order 1500 pens",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        await updateRequestStatus({
+          requestId: first!.request._id!,
+          status: "needs_input",
+        })
+
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first!.request._id,
+          entryAction: "append_latest_entry",
+        })
+
+        const second = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_2",
+          latestUserPrompt: "any update on this?",
+          operation: {
+            id: "op_procurement",
+            name: "Procurement",
+            prompt: "Handle procurement requests.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        expect(second?.request._id).toEqual(first?.request._id)
+        expect(second?.request.status).toEqual("needs_input")
+        expect(second?.request.entries.map(entry => entry.status)).toEqual([
+          "needs_input",
+        ])
+      })
+    })
+
+    it("creates a new entry in the same thread when requested", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "new_thread",
+        })
+        const first = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Show me the holidays company policy",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help users with company policy questions.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first!.request._id,
+          entryAction: "create_new_entry",
+        })
+        const second = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_2",
+          latestUserPrompt: "turn it into an email",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help users with company policy questions.",
+          },
+          source: "Slack",
+          userId: "user_1",
+        })
+
+        expect(second?.request._id).toEqual(first?.request._id)
+        expect(second?.request.entries).toHaveLength(2)
+        expect(second?.request.entries[1]).toEqual({
+          sessionId: "session_2",
+          source: "Slack",
+
+          createdAt: expect.any(String),
+          updatedAt: expect.any(String),
+          status: "active",
+        })
+      })
+    })
+
+    it("lists threads from production db for display", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "new_thread",
+        })
+        await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Prod request",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help users with company policy questions.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
       })
 
+      await config.doInContext(config.getDevWorkspaceId(), async () => {
+        const requests = await fetchRequestsByAgent("agent_1")
+        expect(requests).toHaveLength(1)
+        expect(requests[0].entries[0]).toEqual({
+          sessionId: "session_1",
+          source: "Chat",
+
+          createdAt: expect.any(String),
+          updatedAt: expect.any(String),
+          status: "active",
+        })
+      })
+    })
+
+    it("appends a follow-up to an existing request even when no operation is selected", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "new_thread",
+        })
+        const first = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "I need a new laptop",
+          operation: {
+            id: "op_it support",
+            name: "IT support",
+            prompt: "Create and track IT support requests.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first!.request._id,
+          entryAction: "append_latest_entry",
+        })
+
+        const second = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Is there any ETA?",
+          operation: undefined,
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        expect(second?.request._id).toEqual(first?.request._id)
+        expect(second?.request.entries).toHaveLength(1)
+        expect(second?.request.entries[0]).toEqual({
+          sessionId: "session_1",
+          source: "Chat",
+
+          createdAt: expect.any(String),
+          updatedAt: expect.any(String),
+          status: "active",
+        })
+      })
+    })
+
+    it("does not create a new request when no operation is selected", async () => {
       analyzeAgentRequestLinkMock.mockResolvedValueOnce({
-        decision: "existing_thread",
-        requestId: first!.request._id,
-        entryAction: "append_latest_entry",
+        decision: "new_thread",
       })
 
-      const second = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_1",
-        latestUserPrompt: "Is there any ETA?",
-        operation: undefined,
-        source: "Chat",
-        userId: "user_1",
-      })
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const created = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Is there any ETA?",
+          operation: undefined,
+          source: "Chat",
+          userId: "user_1",
+        })
 
-      expect(second?.request._id).toEqual(first?.request._id)
-      expect(second?.request.entries).toHaveLength(1)
-      expect(second?.request.entries[0]).toEqual({
-        sessionId: "session_1",
-        source: "Chat",
-        operationNames: ["IT support"],
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-        status: "completed",
+        expect(created).toBeUndefined()
       })
     })
   })
 
-  it("does not create a new request when no operation is selected", async () => {
-    analyzeAgentRequestLinkMock.mockResolvedValueOnce({
-      decision: "new_thread",
+  describe("user_message actions", () => {
+    it("records the generated summary as the first action when creating a thread", async () => {
+      analyzeAgentRequestLinkMock.mockResolvedValue({ decision: "new_thread" })
+      generateInteractionSummaryMock.mockResolvedValue(
+        "User asked about VPN access"
+      )
+
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const created = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "I can't connect to the VPN from home",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help with IT issues.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        expect(created?.request.actions).toEqual([
+          {
+            id: expect.any(String),
+            timestamp: expect.any(String),
+            sessionId: "session_1",
+            type: "user_message",
+            summary: "User asked about VPN access",
+          },
+        ])
+        expect(generateInteractionSummaryMock).toHaveBeenCalledWith({
+          latestPrompt: "I can't connect to the VPN from home",
+          agentId: "agent_1",
+          sessionId: "session_1",
+        })
+      })
     })
 
-    await config.doInContext(config.getProdWorkspaceId(), async () => {
-      const created = await createOrUpdateRequestForPrompt({
-        agentId: "agent_1",
-        sessionId: "session_1",
-        latestUserPrompt: "Is there any ETA?",
-        operation: undefined,
-        source: "Chat",
-        userId: "user_1",
-      })
+    it("falls back to a generic placeholder when summary generation fails, never the raw prompt", async () => {
+      analyzeAgentRequestLinkMock.mockResolvedValue({ decision: "new_thread" })
+      generateInteractionSummaryMock.mockRejectedValue(new Error("LLM error"))
+      const sensitivePrompt =
+        "My SSN is 123-45-6789, please update my HR record with it"
 
-      expect(created).toBeUndefined()
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const created = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: sensitivePrompt,
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help with IT issues.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        expect(created?.request.actions?.[0]).toEqual(
+          expect.objectContaining({
+            type: "user_message",
+            summary: "User sent a message",
+          })
+        )
+        expect(created?.request.actions?.[0]).not.toEqual(
+          expect.objectContaining({
+            summary: expect.stringContaining("123-45-6789"),
+          })
+        )
+      })
+    })
+
+    it("appends a new user_message action for a follow-up turn via existingRequestId", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+
+        generateInteractionSummaryMock.mockResolvedValue(
+          "User booked a meeting"
+        )
+
+        const result = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+          userId: "user_1",
+          existingRequestId: requestId,
+        })
+
+        expect(result?.request.actions).toEqual([
+          {
+            id: expect.any(String),
+            timestamp: expect.any(String),
+            sessionId: "session_1",
+            type: "user_message",
+            summary: "User booked a meeting",
+          },
+        ])
+      })
+    })
+
+    it("appends one action per follow-up turn linked into the same thread", async () => {
+      analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+        decision: "new_thread",
+      })
+      generateInteractionSummaryMock.mockResolvedValueOnce(
+        "User asked about company policy"
+      )
+
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const first = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_1",
+          latestUserPrompt: "Show me the holidays company policy",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Help users with company policy questions.",
+          },
+          source: "Chat",
+          userId: "user_1",
+        })
+
+        analyzeAgentRequestLinkMock.mockResolvedValueOnce({
+          decision: "existing_thread",
+          requestId: first!.request._id,
+          entryAction: "append_latest_entry",
+        })
+        generateInteractionSummaryMock.mockResolvedValueOnce(
+          "User asked for a summary"
+        )
+
+        const second = await createOrUpdateRequestForPrompt({
+          agentId: "agent_1",
+          sessionId: "session_2",
+          latestUserPrompt: "summarise it in 50 words",
+          operation: {
+            id: "op_support",
+            name: "Support",
+            prompt: "Summarise company policies clearly.",
+          },
+          source: "Slack",
+          userId: "user_1",
+        })
+
+        expect(second?.request.actions).toEqual([
+          expect.objectContaining({
+            type: "user_message",
+            summary: "User asked about company policy",
+            sessionId: "session_1",
+          }),
+          expect.objectContaining({
+            type: "user_message",
+            summary: "User asked for a summary",
+            sessionId: "session_2",
+          }),
+        ])
+      })
+    })
+  })
+
+  describe("deleteWorkspaceRequests", () => {
+    it("removes only the deleted workspace's requests from the tenant DB", async () => {
+      await config.doInContext(config.getProdWorkspaceId(), async () => {
+        const { requestId } = (await initActiveRequest({
+          agentId: "agent_1",
+          userId: "user_1",
+          sessionId: "session_1",
+          latestPrompt: "Book me a meeting",
+          operation: {
+            id: "op_scheduling",
+            name: "Scheduling",
+            prompt: "Schedule meetings.",
+          },
+          source: "Chat",
+        }))!
+        const mine = await context.getRequestsDB().get<AgentRequest>(requestId)
+        const otherWorkspaceId = "app_other_workspace"
+        await context.getRequestsDB().put({
+          ...mine,
+          _id: "req_other",
+          _rev: undefined,
+          workspaceId: otherWorkspaceId,
+        })
+
+        await deleteWorkspaceRequests(config.getDevWorkspaceId())
+
+        expect(await context.getRequestsDB().exists(requestId)).toBe(false)
+        expect(await context.getRequestsDB().exists("req_other")).toBe(true)
+        expect(await fetchRequestsByAgent("agent_1")).toEqual([])
+      })
     })
   })
 })

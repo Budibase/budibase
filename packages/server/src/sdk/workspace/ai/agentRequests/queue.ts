@@ -1,5 +1,6 @@
 import { context, features, queue } from "@budibase/backend-core"
 import { FeatureFlag } from "@budibase/types"
+import type { AgentRequestOperation } from "@budibase/types"
 import { createOrUpdateRequestForPrompt } from "./crud"
 import { determineTrigger } from "../agentLogs/shared"
 
@@ -12,12 +13,10 @@ type AgentRequestTrackingJob = {
     role: "user" | "assistant"
     content: string
   }>
-  operation?: {
-    name: string
-    prompt: string
-  }
+  operation?: AgentRequestOperation
   source: string
   userId: string
+  existingRequestId?: string
 }
 
 const DEFAULT_CONCURRENCY = 1
@@ -93,6 +92,7 @@ export async function enqueueRequestTracking({
   recentChatContext,
   operation,
   userId,
+  existingRequestId,
 }: {
   agentId: string
   sessionId: string
@@ -101,11 +101,9 @@ export async function enqueueRequestTracking({
     role: "user" | "assistant"
     content: string
   }>
-  operation?: {
-    name: string
-    prompt: string
-  }
+  operation?: AgentRequestOperation
   userId: string
+  existingRequestId?: string
 }) {
   if (!(await features.isEnabled(FeatureFlag.AI_AGENT_ACTIVITY))) {
     return
@@ -127,5 +125,6 @@ export async function enqueueRequestTracking({
     operation,
     source: determineTrigger(sessionId),
     userId,
+    existingRequestId,
   })
 }

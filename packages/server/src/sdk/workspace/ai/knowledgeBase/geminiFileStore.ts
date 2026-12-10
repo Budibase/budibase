@@ -4,6 +4,7 @@ import fetch from "node-fetch"
 import environment from "../../../../environment"
 import { getKeySettings } from "../configs/litellm"
 import { getLiteLLMSessionId } from "../llm/requestSession"
+import { GeminiRateLimitError, getGeminiRetryAt } from "../rag/geminiRateLimit"
 
 interface CreateVectorStoreResponse {
   id?: string
@@ -17,41 +18,41 @@ interface RagIngestResponse {
   error?: string
 }
 
+export interface GeminiFileSearchResponse {
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string }> }
+    groundingMetadata?: {
+      groundingChunks?: Array<{
+        retrievedContext?: { text?: string; uri?: string }
+      }>
+    }
+  }>
+  usageMetadata?: { toolUsePromptTokenCount?: number }
+}
+
 interface RagSearchRetrievedContext {
   text?: string
   title?: string
   uri?: string
-  pageNumber?: number | string | null
-  page_number?: number | string | null
-  fileSearchStore?: string
-  file_search_store?: string
   mediaId?: string
   media_id?: string
-  customMetadata?: unknown
-  custom_metadata?: unknown
+  pageNumber?: number | string | null
+  page_number?: number | string | null
 }
 
 interface RagSearchContent {
   text?: string
-  type?: "text" | string
   retrievedContext?: RagSearchRetrievedContext
   retrieved_context?: RagSearchRetrievedContext
-  [key: string]: unknown
 }
 
-interface RagSearchResultItem {
+export interface RagSearchResultItem {
   id?: string | null
   file_id?: string | null
   filename?: string
-  score?: number | null
   content?: RagSearchContent[] | string | null
-  attributes?: Record<string, unknown> | Record<string, unknown>[] | string
-  metadata?: Record<string, unknown>
   retrievedContext?: RagSearchRetrievedContext
   retrieved_context?: RagSearchRetrievedContext
-  groundingMetadata?: Record<string, unknown>
-  grounding_metadata?: Record<string, unknown>
-  [key: string]: unknown
 }
 
 interface RagSearchResponse {
@@ -65,17 +66,7 @@ interface GeminiFileStoreResponse {
 
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])
 const RETRY_DELAYS_MS = [500, 1500, 3000]
-
-const getGeminiApiKey = () => {
-  const key = environment.GEMINI_API_KEY
-  if (!key) {
-    throw new HTTPError(
-      "Gemini File Search failed. Set GEMINI_API_KEY on your local environment",
-      400
-    )
-  }
-  return key
-}
+const GEMINI_CREDENTIAL_NAME = "budibase-gemini"
 
 const isRetryableResponse = (response: GeminiFileStoreResponse) => {
   return !response.ok && RETRYABLE_STATUS_CODES.has(response.status)
@@ -138,15 +129,38 @@ const getCommonAuthHeaders = async () => {
   }
 }
 
+export const isGeminiFileSearchConfigured = async () => {
+  const response = await fetch(
+    `${environment.LITELLM_URL}/credentials/by_name/${GEMINI_CREDENTIAL_NAME}`,
+    {
+      headers: await getCommonAuthHeaders(),
+    }
+  )
+  if (response.status === 404) {
+    return false
+  }
+
+  await handleNotOkResponse({
+    response,
+    fallbackMessage: "Failed to check Gemini credential in LiteLLM",
+  })
+  return true
+}
+
+export const guardGeminiFileSearchConfigured = async () => {
+  if (!(await isGeminiFileSearchConfigured())) {
+    throw new HTTPError("Gemini File Search is not configured in LiteLLM", 400)
+  }
+}
+
 export async function createGeminiFileStore(name: string): Promise<string> {
-  const geminiApiKey = getGeminiApiKey()
   const response = await fetch(`${environment.LITELLM_URL}/v1/vector_stores`, {
     method: "POST",
     headers: await getCommonAuthHeaders(),
     body: JSON.stringify({
       name,
       custom_llm_provider: "gemini",
-      ...(geminiApiKey ? { api_key: geminiApiKey } : {}),
+      litellm_credential_name: GEMINI_CREDENTIAL_NAME,
     }),
   })
 
@@ -166,7 +180,6 @@ export async function createGeminiFileStore(name: string): Promise<string> {
 export async function deleteGeminiVectorStore(
   vectorStoreId: string
 ): Promise<void> {
-  const geminiApiKey = getGeminiApiKey()
   const response = await requestWithRetries(async () =>
     fetch(
       `${environment.LITELLM_URL}/v1/vector_stores/${encodeURIComponent(vectorStoreId)}`,
@@ -175,7 +188,7 @@ export async function deleteGeminiVectorStore(
         headers: await getCommonAuthHeaders(),
         body: JSON.stringify({
           custom_llm_provider: "gemini",
-          ...(geminiApiKey ? { api_key: geminiApiKey } : {}),
+          litellm_credential_name: GEMINI_CREDENTIAL_NAME,
         }),
       }
     )
@@ -186,6 +199,21 @@ export async function deleteGeminiVectorStore(
     fallbackMessage: "Failed to delete Gemini vector store",
     allowedStatuses: [404],
   })
+}
+
+const throwIfStoreAccessError = (status: number) => {
+  if (status === 403) {
+    throw new HTTPError(
+      "Gemini file store is inaccessible (403 Forbidden). Use 'Reset store' to recreate it.",
+      403
+    )
+  }
+  if (status === 404) {
+    throw new HTTPError(
+      "Gemini file store was not found (404). Use 'Reset store' to recreate it.",
+      404
+    )
+  }
 }
 
 export async function ingestGeminiFile({
@@ -199,7 +227,6 @@ export async function ingestGeminiFile({
   mimetype?: string
   buffer: Buffer
 }): Promise<{ fileId: string }> {
-  const geminiApiKey = getGeminiApiKey()
   const response = await fetch(`${environment.LITELLM_URL}/v1/rag/ingest`, {
     method: "POST",
     headers: await getCommonAuthHeaders(),
@@ -214,11 +241,30 @@ export async function ingestGeminiFile({
         vector_store: {
           custom_llm_provider: "gemini",
           vector_store_id: vectorStoreId,
-          ...(geminiApiKey ? { api_key: geminiApiKey } : {}),
+          litellm_credential_name: GEMINI_CREDENTIAL_NAME,
         },
       },
     }),
   })
+
+  if (response.status === 429) {
+    const retryAfter = response.headers.get("Retry-After")
+    const retryAt = getGeminiRetryAt(retryAfter)
+    console.log("Gemini ingestion rate limit hit", {
+      vectorStoreId,
+      status: 429,
+      retryAfter,
+      retryAt,
+    })
+    throw new GeminiRateLimitError({
+      message: (await response.text()) || "Gemini ingestion is rate limited",
+      retryAt,
+    })
+  }
+
+  if (!response.ok) {
+    throwIfStoreAccessError(response.status)
+  }
 
   await handleNotOkResponse({
     response,
@@ -227,19 +273,30 @@ export async function ingestGeminiFile({
 
   const payload = (await response.json()) as RagIngestResponse
   if (payload.status === "failed" && payload.error) {
+    if (
+      payload.error.startsWith("Client error '429 Too Many Requests' for url '")
+    ) {
+      const retryAfter = response.headers.get("Retry-After")
+      const retryAt = getGeminiRetryAt(retryAfter)
+      console.log("Gemini ingestion rate limit hit", {
+        vectorStoreId,
+        status: 429,
+        source: "upstream",
+        retryAfter,
+        retryAt,
+      })
+      throw new GeminiRateLimitError({
+        message: payload.error,
+        retryAt,
+      })
+    }
     console.error("Gemini ingest failed", { error: payload.error })
     if (payload.error.includes("fileSearchStores")) {
       if (payload.error.includes("403")) {
-        throw new HTTPError(
-          "Gemini file store is inaccessible (403 Forbidden). Use 'Reset store' to recreate it.",
-          403
-        )
+        throwIfStoreAccessError(403)
       }
       if (payload.error.includes("404")) {
-        throw new HTTPError(
-          "Gemini file store was not found (404). Use 'Reset store' to recreate it.",
-          404
-        )
+        throwIfStoreAccessError(404)
       }
     }
     throw new HTTPError(payload.error, 500)
@@ -252,6 +309,43 @@ export async function ingestGeminiFile({
   }
 }
 
+export async function generateGeminiFileStoreAnswer({
+  vectorStoreId,
+  query,
+}: {
+  vectorStoreId: string
+  query: string
+}): Promise<GeminiFileSearchResponse> {
+  const response = await requestWithRetries(async () =>
+    fetch(
+      `${environment.LITELLM_URL}/models/budibase-gemini-file-search:generateContent`,
+      {
+        method: "POST",
+        headers: await getCommonAuthHeaders(),
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `Question: ${query}\nFind and quote the exact passages in the file contents that answer this question. Explain what they establish, including any uncertainty. Do not infer facts from filenames or titles. If the files do not contain the answer, say so.`,
+                },
+              ],
+            },
+          ],
+          tools: [{ fileSearch: { fileSearchStoreNames: [vectorStoreId] } }],
+        }),
+      }
+    )
+  )
+
+  await handleNotOkResponse({
+    response,
+    fallbackMessage: "Failed to query Gemini file store",
+  })
+
+  return (await response.json()) as GeminiFileSearchResponse
+}
+
 export async function searchGeminiFileStore({
   vectorStoreId,
   query,
@@ -259,7 +353,6 @@ export async function searchGeminiFileStore({
   vectorStoreId: string
   query: string
 }): Promise<RagSearchResultItem[]> {
-  const geminiApiKey = getGeminiApiKey()
   const sessionId = getLiteLLMSessionId()
   const response = await requestWithRetries(async () =>
     fetch(
@@ -271,8 +364,8 @@ export async function searchGeminiFileStore({
         headers: await getCommonAuthHeaders(),
         body: JSON.stringify({
           query,
-          custom_llm_provider: "gemini",
-          ...(geminiApiKey ? { api_key: geminiApiKey } : {}),
+          passthrough_on_no_deployment: true,
+          model: "gemini/gemini-3.8-flash",
           ...(sessionId
             ? {
                 litellm_session_id: sessionId,
@@ -300,7 +393,6 @@ export async function deleteGeminiFileFromStore({
   vectorStoreId: string
   fileId: string
 }): Promise<void> {
-  const geminiApiKey = getGeminiApiKey()
   const response = await requestWithRetries(async () =>
     fetch(
       `${environment.LITELLM_URL}/v1/vector_stores/${encodeURIComponent(
@@ -311,7 +403,7 @@ export async function deleteGeminiFileFromStore({
         headers: await getCommonAuthHeaders(),
         body: JSON.stringify({
           custom_llm_provider: "gemini",
-          ...(geminiApiKey ? { api_key: geminiApiKey } : {}),
+          litellm_credential_name: GEMINI_CREDENTIAL_NAME,
         }),
       }
     )

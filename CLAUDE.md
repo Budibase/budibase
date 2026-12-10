@@ -30,9 +30,14 @@
 - Functions: Prefer arrow functions, use async/await over Promises
 - Error handling: Use try/catch
 - Types: Use `interface` for objects, `type` for unions/primitives, do NOT cast to any or unknown.
+- Prefer importing and using named domain types directly instead of deriving them
+  through indexed access when a named type already exists. For example, use
+  `RestTemplateId` instead of `TemplateSelectionContext["restTemplateId"]`.
 - Do not add backwards compatibility paths or broad "handle every scenario" logic unless explicitly instructed to do so for the task.
 - Testing: Jest framework, use describe/it structure, mock external services
   using `nock`.
+- Prefer separate tests for distinct scenarios over conditional branches in tests.
+  Use `it.each` for variations within a scenario and avoid `if` statements where possible.
 - Only comment when it's really necessary to explain an unclear behaviour.
 - Never use console.log in tests, the output will not be visible in STDOUT
   when you run the tests. It is a waste of time.
@@ -43,8 +48,13 @@
   against, provided there are no type errors.
 - Avoid adding nested ternary statements.
 - Prefer a svelte5 approach over svelte4.
+- Builder code runs in a browser context, so do not guard browser globals such
+  as `window` with `typeof window === "undefined"` checks.
 - Don't use // @ts-nocheck when asked to fix type errors.
 - When writing tests involving a URL, use example.com as the domain.
+- Use object parameters for functions with multiple inputs. This is required for
+  new or refactored functions; only retain positional parameters when preserving
+  an existing external API.
 
 ## Test style - packages/server
 
@@ -56,6 +66,11 @@
 - Use `TestConfiguration` in `packages/server/src/tests/TestConfiguration.ts` for every API test case -
   this can be used to access the test API under `new TestConfiguration().api`, a list of functions and
   request/response types can be found in `packages/server/src/tests/utilities/api`.
+
+## GitHub
+
+- When asked to upload video attachments to a PR, do it inline and use the gh CLI.
+- Never create an issue unless explicitly asked to do so.
 
 ## Git
 
@@ -74,6 +89,9 @@ For example, if I command `git add, commit, push` go ahead and do that once. Any
 
 - Always respect the format of pull_request_template.md. Some sections may not
   be required, you are free to ignore them. Don't add new sections, though.
+- Do not include validation sections or paragraphs in PR descriptions, including
+  summaries of tests, lint, formatting checks, or browser verification, unless
+  explicitly requested by the user.
 - When you open a pull request, always open it as a draft so that it can be
   reviewed by a human.
 - Before opening a pull request, always make sure that the branch you're pushing
@@ -81,6 +99,14 @@ For example, if I command `git add, commit, push` go ahead and do that once. Any
 - If you're working on a bug, the name of the PR should start with the bug ID
   in square brackets, e.g. [BUDI-1234]. The link to the bug should go into the
   "Addresses" section of pull_request_template.md.
+
+### Public Cloud hotfixes
+
+- Fetch the deployed release branch with `git fetch origin cloud` and create the hotfix branch with `git switch -c hotfix/<name> origin/cloud`.
+- Implement and test the smallest safe fix. Push the hotfix branch and open a draft PR targeting `cloud`. For this flow, use `origin/cloud` as the base throughout and do not update the hotfix branch from `master`.
+- After checks and human review pass, merging into `cloud` triggers automatic merge-back to public and private `master` and dispatches the Cloud hotfix workflow. The workflow selects the revision and deploys it. The manual trigger is available for recovery.
+
+See the [public Cloud hotfix release flow](https://github.com/Budibase/budibase-deploys/blob/master/docs/RELEASE_FLOW.md#3-public-cloud-hotfix).
 
 ## Browser use
 

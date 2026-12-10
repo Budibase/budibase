@@ -2,25 +2,35 @@ import {
   cache,
   context,
   db as dbCore,
+  HTTPError,
   roles,
   tenancy,
   users,
 } from "@budibase/backend-core"
 import { groups } from "@budibase/pro"
-import { ContextUser, User, UserCtx, UserGroup } from "@budibase/types"
+import {
+  type ContextUser,
+  type User,
+  type UserCtx,
+  type UserGroup,
+} from "@budibase/types"
 import cloneDeep from "lodash/cloneDeep"
 import { getGlobalIDFromUserMetadataID } from "../db/utils"
 import env from "../environment"
+import { stripSensitiveUserFields } from "./sensitiveUserFields"
 
 export async function processUser(
   user: ContextUser,
   opts: { appId?: string; groups?: UserGroup[] } = {}
 ) {
-  if (!user || (!user.roles && !user.userGroups)) {
+  if (!user) {
     return user
   }
   user = cloneDeep(user)
-  delete user.password
+  stripSensitiveUserFields(user)
+  if (!user.roles && !user.userGroups) {
+    return user
+  }
   const workspaceId = opts.appId || context.getWorkspaceId()
   if (!workspaceId) {
     throw new Error("Unable to process user without app ID")
@@ -89,7 +99,11 @@ export async function getCachedSelf(
 
 export async function getRawGlobalUser(userId: string): Promise<User> {
   const db = tenancy.getGlobalDB()
-  return db.get<User>(getGlobalIDFromUserMetadataID(userId))
+  const globalId = getGlobalIDFromUserMetadataID(userId)
+  if (!globalId.startsWith(`${dbCore.DocumentType.USER}${dbCore.SEPARATOR}`)) {
+    throw new HTTPError("User not found", 404)
+  }
+  return db.get<User>(globalId)
 }
 
 export async function getGlobalUser(userId: string): Promise<ContextUser> {
@@ -102,7 +116,9 @@ export async function getRawGlobalUsers(userIds?: string[]): Promise<User[]> {
   const db = tenancy.getGlobalDB()
   let globalUsers: User[]
   if (userIds) {
-    globalUsers = await db.getMultiple<User>(userIds, { allowMissing: true })
+    globalUsers = await db.getMultiple<User>(userIds, {
+      allowMissing: true,
+    })
   } else {
     globalUsers = (
       await db.allDocs<User>(
@@ -114,11 +130,7 @@ export async function getRawGlobalUsers(userIds?: string[]): Promise<User[]> {
   }
   return globalUsers
     .filter(user => user != null)
-    .map(user => {
-      delete user.password
-      delete user.forceResetPassword
-      return user
-    })
+    .map(user => stripSensitiveUserFields(user))
 }
 
 export async function getGlobalUsers(
@@ -137,10 +149,11 @@ export async function getGlobalUsersFromMetadata(users: ContextUser[]) {
     const globalUser = globalUsers.find(
       globalUser => globalUser && user._id?.includes(globalUser._id!)
     )
+    const metadata = stripSensitiveUserFields(cloneDeep(user))
     return {
       ...globalUser,
       // doing user second overwrites the id and rev (always metadata)
-      ...user,
+      ...metadata,
     }
   })
 }

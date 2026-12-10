@@ -1,14 +1,18 @@
 <script lang="ts">
   import { goto, isActive } from "@roxi/routify"
   import type {
+    ImportRestQueryInfoRequest,
     ImportRestQueryInfoResponse,
     Datasource,
     UIInternalDatasource,
     DynamicVariable,
-    EnrichedBinding,
   } from "@budibase/types"
-  import { type UIWorkspaceConnection, AUTH_TYPE_OPTIONS } from "@/types"
-  import { appStore } from "@/stores/builder/app"
+  import {
+    type OAuth2Config,
+    type UIWorkspaceConnection,
+    AUTH_TYPE_OPTIONS,
+  } from "@/types"
+  import { workspaceStore } from "@/stores/builder/workspace"
   import {
     datasources,
     hasRestTemplate,
@@ -30,10 +34,12 @@
   import RouteActions from "@/settings/components/RouteActions.svelte"
   import {
     Button,
+    Badge,
     Input,
     Layout,
     Divider,
     Icon,
+    Helpers,
     TooltipType,
     TooltipPosition,
     Label,
@@ -44,6 +50,7 @@
   import { cloneDeep, isEqual } from "lodash"
   import { API } from "@/api"
   import { confirm } from "@/helpers"
+  import { getRestTemplateImportInfoRequest } from "@/helpers/restTemplates"
   import HTTPAuthEditor from "./HTTPAuthEditor.svelte"
   import OAuth2Editor from "./OAuth2Editor.svelte"
   import ServerUrlInput from "./ServerUrlInput.svelte"
@@ -57,16 +64,20 @@
     OAuth2GrantType,
   } from "@budibase/types"
 
-  import { tick, onDestroy } from "svelte"
+  import { tick, onDestroy, untrack } from "svelte"
   import KeyValueBuilder from "@/components/integration/KeyValueBuilder.svelte"
   import {
     keyValueArrayToRecord,
     isValidEndpointUrl,
   } from "@/components/integration/query"
-  import ViewDynamicVariables from "@/pages/builder/workspace/[application]/data/datasource/[datasourceId]/_components/panels/Variables/ViewDynamicVariables.svelte"
+  import ViewDynamicVariables from "@/pages/builder/workspace/[workspaceId]/data/datasource/[datasourceId]/_components/panels/Variables/ViewDynamicVariables.svelte"
   import DeleteDataConfirmationModal from "@/components/backend/modals/DeleteDataConfirmationModal.svelte"
 
-  export let selected: UIWorkspaceConnection | undefined
+  interface Props {
+    selected: UIWorkspaceConnection | undefined
+  }
+
+  let { selected }: Props = $props()
 
   $goto
   $isActive
@@ -86,135 +97,128 @@
     downloadImages: boolean
   }
 
-  let data: Partial<ConnectionFormData> = {}
-  let originalData: Partial<ConnectionFormData> = {}
-  let initialised = false
-  let saving = false
-  let mode: Mode = "auth"
-  let errors: Record<string, string> = {}
-  let openApiInfo: ImportRestQueryInfoResponse | undefined
-  let loadingOpenApiInfo = false
-  let selectedChildId: string | undefined
-  let addHeader: KeyValueBuilder<unknown>
-  let addVariable: KeyValueBuilder<unknown>
-  let addQueryParam: KeyValueBuilder<unknown>
-  let headerFieldsCount = 0
-  let variableFieldsCount = 0
-  let queryParamFieldsCount = 0
-  let authEditors: Array<HTTPAuthEditor | OAuth2Editor> = []
-  let canAddConfig = true
-  let deleteModal: DeleteDataConfirmationModal
-  let restBindings: EnrichedBinding[] = []
+  const getConnectionKey = (connection: UIWorkspaceConnection | undefined) =>
+    connection
+      ? `${connection.source}:${connection.sourceId}:${connection.templateId}`
+      : undefined
+
+  // The form is always replaced, never mutated, so it doesn't need deep state
+  let data = $state.raw<Partial<ConnectionFormData>>({})
+  let originalData = $state.raw<Partial<ConnectionFormData>>({})
+  let initialised = $state(false)
+  let saving = $state(false)
+  let mode = $state<Mode>("auth")
+  let errors = $state.raw<Record<string, string>>({})
+  let openApiInfo = $state.raw<ImportRestQueryInfoResponse>()
+  let loadingOpenApiInfo = $state(false)
+  let pickedChildId = $state<string>()
+  let addHeader = $state<KeyValueBuilder<unknown>>()
+  let addVariable = $state<KeyValueBuilder<unknown>>()
+  let addQueryParam = $state<KeyValueBuilder<unknown>>()
+  let headerFieldsCount = $state(0)
+  let variableFieldsCount = $state(0)
+  let queryParamFieldsCount = $state(0)
+  let authEditors = $state<Array<HTTPAuthEditor | OAuth2Editor>>([])
+  let authValid = $state(true)
+  let deleteModal = $state<DeleteDataConfirmationModal>()
+  let hadDatasource = false
+  let connectionKey = untrack(() => getConnectionKey(selected))
 
   // Connection state
-  $: datasource =
+  let datasource = $derived(
     selected?.source === "datasource"
       ? $datasources.list.find(ds => ds._id === selected.sourceId)
       : undefined
-  $: isDatasource = selected?.source === "datasource"
-  $: isNewConnection = isDatasource && !datasource
-  $: isOAuth2 = selected?.source === "oauth2"
-  $: if (
-    isDatasource &&
-    !isNewConnection &&
-    datasource === undefined &&
-    initialised
-  ) {
-    bb.settings("/connections/apis")
-  }
+  )
+  let isDatasource = $derived(selected?.source === "datasource")
+  let isNewConnection = $derived(isDatasource && !datasource)
+  let isOAuth2 = $derived(selected?.source === "oauth2")
 
   // Template
   // Resolve template and child selection
-  $: template =
+  let template = $derived(
     restTemplates.get(getRestTemplateIdentifier(datasource)) ||
-    (selected?.templateId
-      ? restTemplates.getById(selected.templateId)
-      : undefined)
-  $: isIndependentCollection =
+      (selected?.templateId
+        ? restTemplates.getById(selected.templateId)
+        : undefined)
+  )
+  let isIndependentCollection = $derived(
     template?.connectionMode === "independent" &&
-    (template.templates?.length ?? 0) > 0
-  $: showChildPicker =
+      (template.templates?.length ?? 0) > 0
+  )
+  let showChildPicker = $derived(
     isIndependentCollection && (template?.templates?.length ?? 0) > 1
-  $: autoSelectSingleChild(isIndependentCollection, template?.templates)
-  $: childTemplate =
+  )
+  // A collection with a single API has nothing to pick
+  let onlyChild = $derived(
+    isIndependentCollection && template?.templates?.length === 1
+      ? template.templates[0]
+      : undefined
+  )
+  let selectedChildId = $derived(pickedChildId ?? onlyChild?.id)
+  let childTemplate = $derived(
     isIndependentCollection && selectedChildId
       ? template?.templates?.find(t => t.id === selectedChildId)
       : undefined
-  $: spec = (childTemplate ?? template)?.specs?.[0]
-
-  // Fetch OpenAPI info from the active spec, then seed derived values from it
-  // selectedChildId is referenced here to re-trigger when the child selection changes
-  $: if (spec?.url) {
-    selectedChildId
-    fetchOpenApiInfo()
-  }
-  $: serverOptions = openApiInfo?.servers?.length
-    ? openApiInfo.servers
-    : (template?.mixin?.servers ?? [])
-  $: templateStaticVariableKeys = getTemplateStaticVariableKeys(
-    datasource,
-    openApiInfo
   )
-  $: seedTemplateStaticVariables(openApiInfo)
+  let spec = $derived((childTemplate ?? template)?.specs?.[0])
+  let openApiInfoRequest = $derived(
+    getRestTemplateImportInfoRequest(spec, (childTemplate ?? template)?.id)
+  )
+
+  let serverOptions = $derived(
+    openApiInfo?.servers?.length
+      ? openApiInfo.servers
+      : (template?.mixin?.servers ?? [])
+  )
 
   // Save state
-  $: hasChanges =
+  let hasChanges = $derived(
     isNewConnection || (initialised && !isEqual(data, originalData))
-  $: hasDraft = !!$workspaceConnections.draft
-  $: hasErrors = Object.keys(errors).length > 0
-  $: childPickerIncomplete =
+  )
+  let hasDraft = $derived(!!$workspaceConnections.draft)
+  let hasErrors = $derived(Object.keys(errors).length > 0)
+  let childPickerIncomplete = $derived(
     showChildPicker && isNewConnection && !selectedChildId
-  $: saveDisabled = !hasChanges || saving || hasErrors || childPickerIncomplete
+  )
+  let saveDisabled = $derived(
+    !hasChanges || saving || hasErrors || childPickerIncomplete
+  )
 
   // OAuth2
-  $: oauth2Cfg = isOAuth2
-    ? $oauth2.configs.find(c => c._id === selected?.sourceId)
-    : undefined
-
-  // Initialisation
-  $: init(initialised, selected)
-  $: {
-    // Reset child selection when navigating to a different connection
-    selected
-    selectedChildId = undefined
-    openApiInfo = undefined
-  }
+  let oauth2Cfg = $derived(
+    isOAuth2
+      ? $oauth2.configs.find(c => c._id === selected?.sourceId)
+      : undefined
+  )
 
   // Auth
-  $: authConfigs = data.authConfigs || []
-  $: authTypeOptions = AUTH_TYPE_OPTIONS.filter(
+  let authConfigs = $derived(data.authConfigs || [])
+  const authTypeOptions = AUTH_TYPE_OPTIONS.filter(
     o => o.value !== RestAuthType.API_KEY
   )
-  $: if (authConfigs.length === 0) {
-    canAddConfig = true
-  }
+  let canAddConfig = $derived(authConfigs.length === 0 || authValid)
 
   // Bindings / display
-  $: {
+  let restBindings = $derived.by(() => {
     $environment
     $licensing
-    restBindings = getRestBindings()
-  }
-  $: restIntegration = ($integrations || []).find(
-    i => i.name === IntegrationTypes.REST
+    return getRestBindings()
+  })
+  let restIntegration = $derived(
+    ($integrations || []).find(i => i.name === IntegrationTypes.REST)
   )
-  $: parsedHeaders = runtimeToReadableMap(restBindings, data.defaultHeaders)
-  $: parsedQueryParams = runtimeToReadableMap(restBindings, data.queryParams)
-
-  const autoSelectSingleChild = (
-    isIndependent: boolean,
-    children: { id: string; name: string }[] | undefined
-  ) => {
-    if (!isIndependent || children?.length !== 1 || selectedChildId) return
-    selectedChildId = children[0].id
-    if (isNewConnection && !data.name) {
-      data = { ...data, name: children[0].name }
-    }
-  }
+  let parsedHeaders = $derived(
+    runtimeToReadableMap(restBindings, data.defaultHeaders)
+  )
+  let parsedQueryParams = $derived(
+    runtimeToReadableMap(restBindings, data.queryParams)
+  )
 
   const init = (
     isInitialised: boolean,
-    connection: UIWorkspaceConnection | undefined
+    connection: UIWorkspaceConnection | undefined,
+    oauth2Configs: OAuth2Config[]
   ) => {
     if (isInitialised || !connection) {
       return
@@ -222,9 +226,9 @@
 
     let authConfigs: RestAuthConfig[]
     if (connection.source === "oauth2") {
-      const cfg = $oauth2.configs.find(c => c._id === connection.sourceId)
+      const cfg = oauth2Configs.find(c => c._id === connection.sourceId)
       // If oauth2 configs haven't loaded yet, don't mark initialised —
-      // the reactive dependency on $oauth2.configs will retry once they arrive
+      // this runs again once they arrive
       if (!cfg) return
       authConfigs = [
         cloneDeep({ ...cfg, type: RestAuthType.OAUTH2 }) as RestAuthConfig,
@@ -241,7 +245,7 @@
         : undefined
 
     const initial: Partial<ConnectionFormData> = {
-      name: connection.name || "",
+      name: connection.name || (!ds && onlyChild?.name) || "",
       baseUrl: ds?.config?.url || "",
       authConfigs,
       defaultHeaders: cloneDeep(connection.props?.headers || {}),
@@ -257,11 +261,10 @@
     queryParamFieldsCount = Object.keys(initial.queryParams || {}).length
   }
 
-  async function fetchOpenApiInfo() {
-    if (!spec?.url) return
+  async function fetchOpenApiInfo(request: ImportRestQueryInfoRequest) {
     loadingOpenApiInfo = true
     try {
-      openApiInfo = await API.getImportInfo({ url: spec.url })
+      openApiInfo = await API.getImportInfo(request)
     } finally {
       loadingOpenApiInfo = false
     }
@@ -279,29 +282,70 @@
       return
     }
     const existing = data.staticVariables || {}
-    let changed = false
-    for (const [key, value] of Object.entries(apiInfo.staticVariables)) {
-      if (existing[key] == null) {
-        existing[key] = value
-        changed = true
+    const missing = Object.entries(apiInfo.staticVariables).filter(
+      ([key]) => existing[key] == null
+    )
+    if (missing.length) {
+      data = {
+        ...data,
+        staticVariables: { ...existing, ...Object.fromEntries(missing) },
       }
-    }
-    if (changed) {
-      data.staticVariables = { ...existing }
-      data = { ...data }
     }
   }
 
+  // Leave the page once a datasource that was here has been deleted
+  $effect(() => {
+    if (datasource) {
+      hadDatasource = true
+    } else if (hadDatasource) {
+      bb.settings("/connections/api-connections")
+    }
+  })
+
+  // Reset child selection when navigating to a different connection
+  $effect.pre(() => {
+    const key = getConnectionKey(selected)
+    if (key === connectionKey) {
+      return
+    }
+    connectionKey = key
+    pickedChildId = undefined
+    openApiInfo = undefined
+  })
+
+  // Initialisation. Runs before the first render, and again when the
+  // connection or the OAuth2 configs change, until the form is filled
+  $effect.pre(() => {
+    const connection = selected
+    const oauth2Configs = $oauth2.configs
+    const isInitialised = initialised
+    untrack(() => init(isInitialised, connection, oauth2Configs))
+  })
+
+  // Fetch OpenAPI info from the active spec
+  $effect(() => {
+    const request = openApiInfoRequest
+    if (request) {
+      untrack(() => fetchOpenApiInfo(request))
+    }
+  })
+
+  // Seed values derived from the OpenAPI info
+  $effect(() => {
+    const apiInfo = openApiInfo
+    untrack(() => seedTemplateStaticVariables(apiInfo))
+  })
+
   const onAuthConfigUpdate = (updated: RestAuthConfig) => {
-    const index = (data.authConfigs || []).findIndex(c => c._id === updated._id)
-    if (index >= 0 && data.authConfigs) {
-      data.authConfigs[index] = updated
-      data = { ...data }
+    const current = data.authConfigs || []
+    if (current.some(c => c._id === updated._id)) {
+      data = {
+        ...data,
+        authConfigs: current.map(c => (c._id === updated._id ? updated : c)),
+      }
     }
     if (!canAddConfig) {
-      canAddConfig = authEditors
-        .filter(Boolean)
-        .every(e => e.getConfig() !== null)
+      authValid = authEditors.filter(Boolean).every(e => e.getConfig() !== null)
     }
   }
 
@@ -313,33 +357,34 @@
       return
     }
     newCfg._id = existingId
-    data.authConfigs = (data.authConfigs || []).map(c =>
-      c._id === existingId ? newCfg : c
-    )
-    data = { ...data }
+    data = {
+      ...data,
+      authConfigs: (data.authConfigs || []).map(c =>
+        c._id === existingId ? newCfg : c
+      ),
+    }
   }
 
   const addAuthConfig = (authType: RestAuthType) => {
     if (!authType) return
     if (!validateAuth()) {
-      canAddConfig = false
+      authValid = false
       return
     }
-    canAddConfig = true
+    authValid = true
 
     let newConfig = createAuthConfig(authType)
     if (!newConfig) {
       notifications.error(`Invalid auth type: ${authType}`)
       return
     }
-    data.authConfigs = [...(data.authConfigs || []), newConfig]
-    data = { ...data }
+    data = { ...data, authConfigs: [...(data.authConfigs || []), newConfig] }
   }
 
   const createAuthConfig = (
     authType: RestAuthType
   ): RestAuthConfig | undefined => {
-    const _id = crypto.randomUUID()
+    const _id = Helpers.uuid()
     const name = ""
 
     switch (authType) {
@@ -373,8 +418,10 @@
 
   const deleteAuthConfig = (id: string) => {
     if (!id) return
-    data.authConfigs = (data.authConfigs || []).filter(c => c._id !== id)
-    data = { ...data }
+    data = {
+      ...data,
+      authConfigs: (data.authConfigs || []).filter(c => c._id !== id),
+    }
   }
 
   const createNewDatasource = async () => {
@@ -393,7 +440,9 @@
         downloadImages: data.downloadImages ?? true,
       },
       name: data.name,
-      restTemplateId: (selectedChildId ?? selected?.templateId) as
+      // A single-API collection keeps the collection's ID, which the store
+      // counts when numbering duplicate names
+      restTemplateId: (pickedChildId ?? selected?.templateId) as
         | RestTemplateId
         | undefined,
     })
@@ -404,9 +453,9 @@
         templateId: ds.restTemplateId,
         query: { datasourceId: ds._id },
       })
-      bb.hideSettings(`/connections/apis/${ds._id}`)
+      bb.hideSettings(`/connections/api-connections/${ds._id}`)
     } else {
-      bb.settings(`/connections/apis/${ds._id}`)
+      bb.settings(`/connections/api-connections/${ds._id}`)
     }
   }
 
@@ -433,7 +482,7 @@
     const resp = await API.updateDatasource(updatedDatasource)
     datasources.replaceDatasource(resp.datasource._id!, resp.datasource)
     await tick()
-    init(false, selected)
+    init(false, selected, $oauth2.configs)
     notifications.success("API updated")
   }
 
@@ -476,10 +525,17 @@
     }
   }
 
-  const validateName = (newErrors: Record<string, string>) => {
+  const validateName = ({
+    errors: newErrors,
+    allowTaken = false,
+  }: {
+    errors: Record<string, string>
+    allowTaken?: boolean
+  }) => {
     if (!data.name) {
       newErrors.name = "Name is required"
     } else if (
+      !allowTaken &&
       $datasources.list.some(
         ds => ds.name === data.name && ds._id !== datasource?._id
       )
@@ -492,7 +548,9 @@
 
   const onSave = async () => {
     const newErrors = { ...errors }
-    validateName(newErrors)
+    // A new connection may keep a taken name, such as its template's:
+    // datasources.create numbers it ("TestFake" is saved as "TestFake 2")
+    validateName({ errors: newErrors, allowTaken: isNewConnection })
     validateBaseUrl(newErrors)
     if (childPickerIncomplete) {
       newErrors.childId = "Please select an API"
@@ -523,12 +581,11 @@
     if (!datasource?._id) {
       return
     }
-    const firstQuery = $queries.list.find(
-      q => q.datasourceId === datasource!._id
-    )
+    const datasourceId = datasource._id
+    const firstQuery = $queries.list.find(q => q.datasourceId === datasourceId)
     const targetPath = firstQuery?._id
-      ? `/builder/workspace/${$appStore.appId}/apis/query/${firstQuery._id}`
-      : `/builder/workspace/${$appStore.appId}/apis/query/new/${datasource._id}`
+      ? `/builder/workspace/${$workspaceStore.appId}/apis/query/${firstQuery._id}`
+      : `/builder/workspace/${$workspaceStore.appId}/apis/query/new/${datasourceId}`
     if ($isActive(targetPath)) {
       bb.hideSettings()
       return
@@ -540,32 +597,38 @@
     headers: Array<{ name: string; value: unknown }>
   ) => {
     headerFieldsCount = headers.length
-    data.defaultHeaders = keyValueArrayToRecord(headers, {
-      filterEmpty: true,
-      transform: value => readableToRuntimeBinding(restBindings, value),
-    })
-    data = { ...data }
+    data = {
+      ...data,
+      defaultHeaders: keyValueArrayToRecord(headers, {
+        filterEmpty: true,
+        transform: value => readableToRuntimeBinding(restBindings, value),
+      }),
+    }
   }
 
   const onStaticVariablesChange = (
     variables: Array<{ name: string; value: unknown }>
   ) => {
     variableFieldsCount = variables.length
-    data.staticVariables = keyValueArrayToRecord(variables, {
-      filterEmpty: true,
-    })
-    data = { ...data }
+    data = {
+      ...data,
+      staticVariables: keyValueArrayToRecord(variables, {
+        filterEmpty: true,
+      }),
+    }
   }
 
   const onQueryParamsChange = (
     params: Array<{ name: string; value: unknown }>
   ) => {
     queryParamFieldsCount = params.length
-    data.queryParams = keyValueArrayToRecord(params, {
-      filterEmpty: true,
-      transform: value => readableToRuntimeBinding(restBindings, value),
-    })
-    data = { ...data }
+    data = {
+      ...data,
+      queryParams: keyValueArrayToRecord(params, {
+        filterEmpty: true,
+        transform: value => readableToRuntimeBinding(restBindings, value),
+      }),
+    }
   }
 
   const unregister = bb.registerBeforeClose(async () => {
@@ -609,6 +672,10 @@
     }
     return []
   }
+
+  let templateStaticVariableKeys = $derived(
+    getTemplateStaticVariableKeys(datasource, openApiInfo)
+  )
 </script>
 
 <Layout noPadding>
@@ -617,7 +684,7 @@
       <div class="route-buttons">
         {#if !$bb.settings.locked}
           {#if isDatasource && !isNewConnection}
-            <Button on:click={() => deleteModal.show()} quiet overBackground>
+            <Button on:click={() => deleteModal?.show()} quiet overBackground>
               Delete
             </Button>
             {#if !hasDraft}
@@ -646,17 +713,21 @@
       </div>
     </RouteActions>
     <div class="details-box">
+      {#if template?.custom}
+        <div class="custom-template-badge">
+          <Badge size="S" grey>Custom REST template</Badge>
+        </div>
+      {/if}
       <Input
         label="Display name"
         placeholder="Type here..."
         value={data.name}
         on:change={e => {
-          data.name = e.detail
-          data = { ...data }
+          data = { ...data, name: e.detail }
         }}
         on:blur={() => {
           const e = { ...errors }
-          validateName(e)
+          validateName({ errors: e })
           errors = e
         }}
         error={errors.name}
@@ -672,7 +743,7 @@
           getOptionLabel={t => t.name}
           error={errors.childId}
           on:change={e => {
-            selectedChildId = e.detail
+            pickedChildId = e.detail
             openApiInfo = undefined
             const { childId: _, ...rest } = errors
             errors = rest
@@ -690,11 +761,10 @@
         servers={serverOptions}
         disabled={childPickerIncomplete || loadingOpenApiInfo}
         error={errors.baseUrl}
-        on:change={e => {
-          data.baseUrl = e.detail
-          data = { ...data }
+        onchange={baseUrl => {
+          data = { ...data, baseUrl }
         }}
-        on:blur={() => {
+        onblur={() => {
           const e = { ...errors }
           validateBaseUrl(e)
           errors = e
@@ -707,7 +777,7 @@
       <div
         class="nav-tab"
         class:match={mode === "auth"}
-        on:click={() => (mode = "auth")}
+        onclick={() => (mode = "auth")}
       >
         Authentication
       </div>
@@ -716,7 +786,7 @@
         <div
           class="nav-tab"
           class:match={mode === "creds"}
-          on:click={() => (mode = "creds")}
+          onclick={() => (mode = "creds")}
         >
           Credentials
         </div>
@@ -725,7 +795,7 @@
         <div
           class="nav-tab"
           class:match={mode === "advanced"}
-          on:click={() => (mode = "advanced")}
+          onclick={() => (mode = "advanced")}
         >
           Advanced
         </div>
@@ -757,7 +827,7 @@
                             c.type === RestAuthType.BEARER
                         )
                         .map(asHTTPAuth)}
-                      on:update={e => onAuthConfigUpdate(e.detail)}
+                      onupdate={onAuthConfigUpdate}
                     />
                   {:else if auth.type === RestAuthType.OAUTH2}
                     <OAuth2Editor
@@ -766,7 +836,7 @@
                       existingConfigs={authConfigs.filter(
                         c => c.type === RestAuthType.OAUTH2
                       )}
-                      on:update={e => onAuthConfigUpdate(e.detail)}
+                      onupdate={onAuthConfigUpdate}
                     />
                   {/if}
                   {#if isDatasource}
@@ -811,8 +881,7 @@
             <Toggle
               value={data.rejectUnauthorized ?? true}
               on:change={e => {
-                data.rejectUnauthorized = e.detail
-                data = { ...data }
+                data = { ...data, rejectUnauthorized: e.detail }
               }}
             />
           </div>
@@ -826,8 +895,7 @@
             <Toggle
               value={data.downloadImages ?? true}
               on:change={e => {
-                data.downloadImages = e.detail
-                data = { ...data }
+                data = { ...data, downloadImages: e.detail }
               }}
             />
           </div>
@@ -842,7 +910,7 @@
                 <Icon
                   name="plus"
                   hoverable
-                  on:click={() => addQueryParam.addEntry()}
+                  on:click={() => addQueryParam?.addEntry()}
                   tooltip="Add"
                   tooltipType={TooltipType.Info}
                   tooltipPosition={TooltipPosition.Top}
@@ -871,7 +939,7 @@
                 <Icon
                   name="plus"
                   hoverable
-                  on:click={() => addHeader.addEntry()}
+                  on:click={() => addHeader?.addEntry()}
                   tooltip="Add"
                   tooltipType={TooltipType.Info}
                   tooltipPosition={TooltipPosition.Top}
@@ -898,7 +966,7 @@
                 <Icon
                   name="plus"
                   hoverable
-                  on:click={() => addVariable.addEntry()}
+                  on:click={() => addVariable?.addEntry()}
                   tooltip="Add"
                   tooltipType={TooltipType.Info}
                   tooltipPosition={TooltipPosition.Top}
@@ -928,7 +996,7 @@
                 onRowClick={(dv: DynamicVariable) => {
                   bb.hideSettings()
                   $goto(
-                    `/builder/workspace/${$appStore.appId}/apis/query/${dv.queryId}`
+                    `/builder/workspace/${$workspaceStore.appId}/apis/query/${dv.queryId}`
                   )
                 }}
               />
@@ -943,7 +1011,7 @@
 <DeleteDataConfirmationModal
   bind:this={deleteModal}
   source={datasource}
-  onDeleted={() => bb.settings("/connections/apis")}
+  onDeleted={() => bb.settings("/connections/api-connections")}
 />
 
 <style>
@@ -1005,6 +1073,10 @@
     padding: var(--spacing-l);
     border: 1px solid var(--spectrum-global-color-gray-300);
     border-radius: var(--border-radius-m);
+  }
+
+  .custom-template-badge {
+    display: flex;
   }
 
   .details-box--no-padding {
