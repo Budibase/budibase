@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$title</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f6f8fa; color: #192638; font: 15px/1.5 system-ui, sans-serif }
+    header { background: #142c40; color: white; padding: 32px max(5vw, calc((100vw - 1120px) / 2)) }
+    h1 { font-size: clamp(2rem, 4vw, 3rem); margin: .15em 0; line-height: 1.15 }
+    header p { color: #d3e3e9; margin: .5em 0 }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px }
+    nav a { color: white; text-underline-offset: 3px }
+    .run + .run { border-top: 1px solid #d4dee3; padding-top: 24px }
+    .run > h2 { font-size: 1.8rem }
+    main { max-width: 1160px; margin: auto; padding: 20px }
+    section { margin: 25px 0 32px }
+    h2 { margin: 0; font-size: 1.4rem }
+    section > h3 { font-size: 1.25rem; margin: 0 }
+    caption { margin: 0; font-size: 1rem; font-weight: 650; text-align: left }
+    p { margin: 6px 0 14px }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 12px }
+    article, .scroll { background: white; border: 1px solid #d4dee3; border-radius: 8px; padding: 16px; min-width: 0 }
+    .stats article { display: grid; gap: 4px }
+    .stats span, section > p { color: #485d6b }
+    .matrix th, .matrix td { text-align: left; vertical-align: top; min-width: 7em }
+    select { padding: 6px; margin-left: 6px; font: inherit; max-width: 100% }
+    .matrix td { max-width: 18em }
+    .matrix caption { font-size: 1.25rem; padding: 0 0 14px }
+    .matrix caption small { font-size: .8rem; color: #485d6b; font-weight: 500 }
+    .matrix small { display: block; overflow-wrap: anywhere }
+    .matrix th:first-child { position: sticky; left: 0; background: white }
+    .matrix thead th:first-child { background: #f1f5f6 }
+    .matrix .unplanned { color: #717f89 }
+    .matrix .ok { background: #e0f4ed; color: #145340 }
+    .matrix .over { background: #fff0ce; color: #734000 }
+    .matrix .bad { background: #ffebeb; color: #8f2222 }
+    .matrix .idle { background: #f3f5f6; color: #596775 }
+    .passed { color: #09634e }
+    .failed { color: #9d291d }
+    .incomplete { color: #865500 }
+    .scroll { overflow-x: auto; margin: 12px 0 }
+    table { border-collapse: collapse; width: 100%; font-size: .88rem }
+    caption { padding-bottom: 8px }
+    td, th { padding: 8px; text-align: right; border-bottom: 1px solid #dde4e9 }
+    th:first-child { text-align: left }
+    thead { background: #f1f5f6 }
+    td, code { font-variant-numeric: tabular-nums }
+    figure { position: relative; max-width: 720px; margin: 0; padding: 16px; min-width: 0; background: white; border: 1px solid #d4dee3; border-radius: 8px }
+    figure svg { display: block; width: 100%; height: auto; font: 14px system-ui, sans-serif; fill: #435666 }
+    .chart-point { cursor: pointer; pointer-events: bounding-box }
+    circle.chart-point { stroke: transparent; stroke-width: 5; paint-order: stroke }
+    .chart-point:focus-visible { outline: 2px solid #176c89; outline-offset: 2px }
+    .chart-tooltip { width: max-content; max-width: calc(100% - 8px); position: absolute; z-index: 1; pointer-events: none; background: #192638; color: white; padding: 7px 10px; border-radius: 5px; box-shadow: 0 2px 8px #142c4029; font-size: .82rem }
+    .chart-tooltip strong { display: block; font-size: 1rem; font-variant-numeric: tabular-nums }
+    .chart-tooltip dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; margin: 4px 0 0 }
+    .chart-tooltip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums }
+    .chart-tooltip .selected { font-weight: 700 }
+    .gridline { stroke: #dce3e8 }
+    .legend { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem }
+    .legend i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle }
+    details { margin: 8px 0 }
+    summary { cursor: pointer }
+    pre { font-size: .8rem; overflow: auto; max-height: 24em; padding: 10px; background: #f1f5f6 }
+  </style>
+</head>
+<body>
+<header><h1>$title</h1>$navigation</header>
+<main>$sections</main>
+<script>
+  for (const select of document.querySelectorAll(".workload")) {
+    const matrices = select.closest("section").querySelector(".matrices")
+    select.addEventListener("change", () => {
+      Array.from(matrices.children).forEach((matrix, index) => {
+        matrix.hidden = index !== select.selectedIndex
+      })
+    })
+  }
+
+  function enableChart(figure) {
+    const tooltip = figure.querySelector(".chart-tooltip")
+    const points = figure.querySelectorAll(".chart-point")
+    function showTiming(point) {
+      tooltip.querySelector("strong").textContent = point.dataset.category
+      const values = tooltip.querySelector("dl")
+      values.replaceChildren()
+      for (const entry of points) {
+        if (entry.dataset.category !== point.dataset.category) continue
+        const label = document.createElement("dt")
+        const value = document.createElement("dd")
+        label.textContent = entry.dataset.series
+        value.textContent = entry.dataset.time
+        if (entry === point) {
+          label.className = "selected"
+          value.className = "selected"
+        }
+        values.append(label, value)
+      }
+      tooltip.hidden = false
+
+      const dot = point.getBoundingClientRect()
+      const frame = figure.getBoundingClientRect()
+      const center = dot.left + dot.width / 2 - frame.left
+      const left = Math.min(center - tooltip.offsetWidth / 2, frame.width - tooltip.offsetWidth - 4)
+      tooltip.style.left = Math.max(4, left) + "px"
+      const above = dot.top - frame.top - tooltip.offsetHeight - 8
+      tooltip.style.top = (above >= 0 ? above : dot.bottom - frame.top + 8) + "px"
+    }
+    function hideTiming() {
+      tooltip.hidden = true
+    }
+    for (const point of points) {
+      point.addEventListener("pointerenter", () => showTiming(point))
+      point.addEventListener("focus", () => showTiming(point))
+      point.addEventListener("click", () => showTiming(point))
+      point.addEventListener("pointerleave", event => {
+        if (event.pointerType !== "touch" && document.activeElement !== point) hideTiming()
+      })
+      point.addEventListener("blur", hideTiming)
+    }
+    document.addEventListener("pointerdown", event => {
+      if (!event.target.closest(".chart-point")) hideTiming()
+    })
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") hideTiming()
+    })
+    window.addEventListener("resize", hideTiming)
+  }
+  document.querySelectorAll("figure").forEach(enableChart)
+</script>
+</body>
+</html>

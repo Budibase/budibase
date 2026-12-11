@@ -1,0 +1,24 @@
+<section class="run" id="$anchor">
+  <h2>$label</h2>
+  <p>$series &nbsp;·&nbsp; Commit <code>$commit</code></p>
+
+  <div class="stats">
+    <article><span>Run status</span><strong class="$status_class">$status</strong></article>
+    <article><span>Total time target</span><strong>$target s</strong></article>
+    <article><span>Evidence per fixture</span><strong>$confidence</strong></article>
+  </div>
+  <section><h3>Capacity by rows and formula columns</h3>
+    <p>One client · $cpus container CPUs · $budget GiB working memory budget · $deadline s hard deadline. Lookup rows have 11 text fields plus a payload. Each $formula_type JavaScript formula joins five text fields. $page_context</p>
+    <p>Cells show the longest sample total. For archives, the total adds export and import. Fixture setup and verification run outside the timer. A setup limit means the workload could not be timed. A dash marks a combination outside the probe plan.</p>
+    $selector
+    <div class="matrices">$matrix</div>
+  </section>
+  <section><h3>Time by formula count</h3>
+    <p>Dots show the median elapsed time for completed operations. Hover, tap, or focus a point for its timing.</p>
+    <figure>
+      $formula_chart
+      <div class="chart-tooltip" hidden><strong></strong><dl></dl></div>
+    </figure>
+  </section>
+  <section><h3>Run configuration</h3><p>$cpus container CPUs · $memory GiB memory limit · $platform</p><details><summary>Benchmark options</summary><pre>$config</pre></details></section>
+</section>
