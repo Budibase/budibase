@@ -178,10 +178,11 @@
           if (!plugin._id) {
             throw new Error("Plugin ID missing")
           }
-          await plugins.deletePlugin(plugin._id)
+          await plugins.deletePlugin(plugin._id, { refresh: false })
           return plugin._id
         })
       )
+      await plugins.refresh()
 
       const deletedPluginIds = new Set<string>()
       const failedPluginIds = new Set<string>()

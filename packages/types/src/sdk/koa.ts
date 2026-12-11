@@ -1,4 +1,4 @@
-import { Context, Request } from "koa"
+import type { DefaultContext, ExtendableContext, Request } from "koa"
 import {
   Role,
   UserRoles,
@@ -44,7 +44,7 @@ export interface ContextUser extends Omit<User & Partial<UserSSO>, "roles"> {
 /**
  * Add support for koa-body in context.
  */
-export interface BBRequest<RequestBody> extends Request {
+export interface BBRequest<RequestBody> extends Omit<Request, "body"> {
   body: RequestBody
   files?: BBFiles
 }
@@ -56,12 +56,13 @@ export interface Ctx<
   RequestBody = any,
   ResponseBody = any,
   Params extends Record<string, any> = any,
-> extends Context {
+> extends Omit<ExtendableContext, "request">,
+    DefaultContext {
   params: Params
   request: BBRequest<RequestBody>
   body: ResponseBody
   userAgent: UserAgentContext["userAgent"]
-  state: { nonce?: string }
+  state: { nonce?: string; embedSSOWorkspaceId?: string }
 }
 
 /**
@@ -73,7 +74,7 @@ export interface UserCtx<
   Params extends Record<string, any> = any,
 > extends Ctx<RequestBody, ResponseBody, Params> {
   user: ContextUser
-  state: { nonce?: string }
+  state: { nonce?: string; embedSSOWorkspaceId?: string }
   roleId?: string
   eventEmitter?: ContextEmitter
   loginMethod?: LoginMethod

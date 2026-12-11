@@ -403,6 +403,15 @@ function enrichParameters(
   return requestParameters
 }
 
+function getParameterBindings(query: Query, inputs: QueryEventParameters = {}) {
+  return query.parameters
+    .filter(
+      parameter =>
+        inputs[parameter.name] == null || inputs[parameter.name] === ""
+    )
+    .map(parameter => parameter.name)
+}
+
 export async function preview(
   ctx: UserCtx<PreviewQueryRequest, PreviewQueryResponse>
 ) {
@@ -538,6 +547,7 @@ export async function preview(
     queryVerb: query.queryVerb,
     fields: query.fields,
     parameters: enrichParameters(query),
+    parameterBindings: getParameterBindings(query),
     transformer: query.transformer,
     schema: query.schema,
     nullDefaultSupport: query.nullDefaultSupport,
@@ -602,6 +612,10 @@ async function execute(
 
   // call the relevant CRUD method on the integration class
   try {
+    const parameterBindings = getParameterBindings(
+      query,
+      ctx.request.body.parameters
+    )
     const inputs: QueryEvent = {
       appId: ctx.appId,
       datasource,
@@ -609,6 +623,7 @@ async function execute(
       fields: query.fields,
       pagination: ctx.request.body.pagination,
       parameters: enrichParameters(query, ctx.request.body.parameters),
+      parameterBindings,
       transformer: query.transformer,
       queryId: ctx.params.queryId,
       // have to pass down to the thread runner - can't put into context now

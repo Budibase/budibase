@@ -142,7 +142,7 @@ A Budibase agent is an AI assistant configured in a workspace. Agents define goa
 
 #### 1. Prerequisites
 
-- NodeJS version `22.x.x`
+- The Node.js version pinned in [`.nvmrc`](../.nvmrc)
 - Python version `3.x`
 
 ### Using asdf (recommended)
