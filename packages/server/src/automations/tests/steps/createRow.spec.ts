@@ -7,12 +7,18 @@ import {
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { createAutomationBuilder } from "../utilities/AutomationTestBuilder"
 
-async function uploadTestFile(filename: string) {
+async function uploadTestFile({
+  filename,
+  body = Buffer.from("test data"),
+}: {
+  filename: string
+  body?: Buffer
+}) {
   let bucket = "testbucket"
   await objectStore.upload({
     bucket,
     filename,
-    body: Buffer.from("test data"),
+    body,
   })
   let presignedUrl = objectStore.getPresignedUrl(bucket, filename, 60000)
 
@@ -116,8 +122,11 @@ describe("test the create row action", () => {
       tableId: attachmentTable._id,
     }
 
-    let filename = "test1.txt"
-    let presignedUrl = await uploadTestFile(filename)
+    let filename = "quote.pdf"
+    let presignedUrl = await uploadTestFile({
+      filename,
+      body: Buffer.from("%PDF-1.7\nvalid test content"),
+    })
     let attachmentObject = [
       {
         url: presignedUrl,
@@ -157,9 +166,66 @@ describe("test the create row action", () => {
       Key: s3Key,
     })
 
-    expect(objectData).toBeDefined()
+    expect(s3Key).toMatch(/\.pdf$/)
+    expect(objectData.ContentType).toBe("application/pdf")
+    expect(objectData.ContentDisposition).toBe("inline")
     expect(objectData.ContentLength).toBeGreaterThan(0)
   })
+
+  it.each([
+    ["page.html", /\/attachments\/[a-f0-9-]{36}html$/],
+    ["drawing.SVG", /\/attachments\/[a-f0-9-]{36}SVG$/],
+    ["installer.exe", /\/attachments\/[a-f0-9-]{36}exe$/],
+    ["setup.command", /\/attachments\/[a-f0-9-]{36}command$/],
+    ["README", /\/attachments\/[a-f0-9-]{36}$/],
+  ] as const)("stores %s as a download", async (filename, keyPattern) => {
+    const table = await config.api.table.save(basicTableWithAttachmentField())
+    const url = await uploadTestFile({ filename: "source.bin" })
+    const result = await createAutomationBuilder(config)
+      .onAppAction()
+      .createRow({
+        row: {
+          tableId: table._id,
+          single_file_attachment: { filename, url },
+        },
+      })
+      .test({ fields: {} })
+
+    const { key } = result.steps[0].outputs.row.single_file_attachment
+    const metadata = await objectStore.ObjectStore().headObject({
+      Bucket: objectStore.ObjectStoreBuckets.APPS,
+      Key: key,
+    })
+    expect(key).toMatch(keyPattern)
+    expect(metadata.ContentType).toBe("application/octet-stream")
+    expect(metadata.ContentDisposition).toBe("attachment")
+  })
+
+  it.each(["photo.png", "report.docx", "data.csv"])(
+    "preserves the extension of %s in the stored key",
+    async filename => {
+      const table = await config.api.table.save(basicTableWithAttachmentField())
+      const url = await uploadTestFile({ filename: "source.bin" })
+      const result = await createAutomationBuilder(config)
+        .onAppAction()
+        .createRow({
+          row: {
+            tableId: table._id,
+            single_file_attachment: { filename, url },
+          },
+        })
+        .test({ fields: {} })
+
+      const { key } = result.steps[0].outputs.row.single_file_attachment
+      const metadata = await objectStore.ObjectStore().headObject({
+        Bucket: objectStore.ObjectStoreBuckets.APPS,
+        Key: key,
+      })
+      expect(key).toMatch(new RegExp(`\\.${filename.split(".").pop()}$`))
+      expect(metadata.ContentType).toBe("application/octet-stream")
+      expect(metadata.ContentDisposition).toBe("attachment")
+    }
+  )
 
   it("should check that an single attachment field is sent to storage and parsed", async () => {
     let attachmentTable = await config.api.table.save(
@@ -171,7 +237,7 @@ describe("test the create row action", () => {
     }
 
     let filename = "test2.txt"
-    let presignedUrl = await uploadTestFile(filename)
+    let presignedUrl = await uploadTestFile({ filename })
     let attachmentObject = {
       url: presignedUrl,
       filename,
@@ -241,7 +307,7 @@ describe("test the create row action", () => {
     let attachmentRow: Row = { tableId: attachmentTable._id }
 
     const filename = "test_json_array.txt"
-    const presignedUrl = await uploadTestFile(filename)
+    const presignedUrl = await uploadTestFile({ filename })
     const attachmentJson = JSON.stringify([{ url: presignedUrl, filename }])
 
     attachmentRow.file_attachment = attachmentJson as unknown as any
@@ -263,7 +329,7 @@ describe("test the create row action", () => {
     let attachmentRow: Row = { tableId: attachmentTable._id }
 
     const filename = "test_json_single.txt"
-    const presignedUrl = await uploadTestFile(filename)
+    const presignedUrl = await uploadTestFile({ filename })
     const attachmentJson = JSON.stringify({ url: presignedUrl, filename })
 
     // Simulate binding producing a JSON string
@@ -288,7 +354,7 @@ describe("test the create row action", () => {
     let attachmentRow: Row = { tableId: attachmentTable._id }
 
     const filename = "test_binding_like.jpg"
-    const presignedUrl = await uploadTestFile(filename)
+    const presignedUrl = await uploadTestFile({ filename })
     const bindingLike = JSON.stringify({
       name: filename,
       url: presignedUrl,
@@ -320,7 +386,7 @@ describe("test the create row action", () => {
     }
 
     let filename = "test2.txt"
-    let presignedUrl = await uploadTestFile(filename)
+    let presignedUrl = await uploadTestFile({ filename })
     let attachmentObject = {
       wrongKey: presignedUrl,
       anotherWrongKey: filename,
