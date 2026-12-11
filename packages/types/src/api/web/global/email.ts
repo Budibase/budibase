@@ -6,14 +6,22 @@ export enum EmailTemplatePurpose {
   BASE = "base",
   PASSWORD_RECOVERY = "password_recovery",
   INVITATION = "invitation",
+  WORKSPACE_INVITATION = "workspace_invitation",
   WELCOME = "welcome",
   CUSTOM = "custom",
 }
 
+export const sendEmailPurposes = [
+  EmailTemplatePurpose.PASSWORD_RECOVERY,
+  EmailTemplatePurpose.INVITATION,
+  EmailTemplatePurpose.WELCOME,
+  EmailTemplatePurpose.CUSTOM,
+] as const
+
 export interface SendEmailRequest {
   email: string
   userId?: string
-  purpose: EmailTemplatePurpose
+  purpose: (typeof sendEmailPurposes)[number]
   contents?: string
   from?: string
   subject: string

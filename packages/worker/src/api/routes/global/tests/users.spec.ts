@@ -1852,6 +1852,211 @@ describe("/api/global/users", () => {
     })
   })
 
+  describe("POST /api/global/users/:userId/workspace-invite", () => {
+    let workspaceId: string
+    const request = {
+      groupIds: [],
+      promoteToAdmin: false,
+      role: "BASIC",
+      sendEmail: true,
+    }
+
+    beforeEach(async () => {
+      workspaceId = db.generateWorkspaceID(config.getTenantId())
+      await config.saveSmtpConfig()
+      await config.doInTenant(() =>
+        db.getDB(workspaceId).put({
+          _id: DocumentType.WORKSPACE_METADATA,
+          name: "Sales & Support",
+          url: "/sales",
+        })
+      )
+    })
+
+    afterEach(async () => {
+      await db.getDB(workspaceId).destroy()
+    })
+
+    it("emails an existing user once with the inviter, workspace and published link", async () => {
+      const user = await config.createUser()
+      await config.withApp(workspaceId, async () => {
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+        })
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          role: "POWER",
+          userId: user._id!,
+        })
+      })
+
+      expect((await config.getUser(user.email)).roles[workspaceId]).toBe(
+        "POWER"
+      )
+      expect(sendMailMock).toHaveBeenCalledTimes(1)
+      expect(sendMailMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: user.email,
+          subject: "You've been added to Sales & Support",
+          html: expect.stringContaining(
+            `${config.user!.firstName} ${config.user!.lastName} has added you`
+          ),
+        })
+      )
+      const { html } = sendMailMock.mock.calls[0][0]
+      expect(html).toContain("Sales &#38; Support")
+      expect(html).toContain(`/app/sales?tenantId=${config.getTenantId()}`)
+      expect(html).not.toContain("/builder/invite")
+    })
+
+    it("emails a user whose new group grants workspace access", async () => {
+      featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
+      const user = await config.createUser()
+      const group = await config.doInTenant(() =>
+        proSdk.groups.save({
+          ...structures.groups.UserGroup(),
+          roles: { [workspaceId]: "BASIC" },
+        })
+      )
+      await config.withApp(workspaceId, async () => {
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+          role: undefined,
+          groupIds: [group.id],
+        })
+        await config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+        })
+      })
+      expect((await config.getUser(user.email)).userGroups).toContain(group.id)
+      expect(sendMailMock).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      { role: "CREATOR", expectsBuilderLink: true },
+      { role: "BASIC", expectsBuilderLink: false },
+    ])(
+      "emails a $role user added to an unpublished workspace",
+      async ({ role, expectsBuilderLink }) => {
+        const unpublishedId = db.generateWorkspaceID(config.getTenantId())
+        const devId = db.getDevWorkspaceID(unpublishedId)
+        const workspaceDb = db.getDB(devId)
+        try {
+          await workspaceDb.put({
+            _id: DocumentType.WORKSPACE_METADATA,
+            name: "Draft workspace",
+            url: "/draft",
+          })
+          const user = await config.createUser()
+          await config.withApp(devId, () =>
+            config.api.users.inviteUserToWorkspace({
+              ...request,
+              role,
+              userId: user._id!,
+            })
+          )
+          const { html, subject } = sendMailMock.mock.calls[0][0]
+          expect(subject).toBe("You've been added to Draft workspace")
+          expect(html.includes(`/builder/workspace/${devId}/home`)).toBe(
+            expectsBuilderLink
+          )
+          expect(html).not.toContain("/app/draft")
+        } finally {
+          await workspaceDb.destroy()
+        }
+      }
+    )
+
+    it.each([
+      { role: "CREATOR" },
+      { promoteToAdmin: true },
+      { groupIds: ["group_example"] },
+    ])(
+      "restricts privileged workspace assignments to admins (%j)",
+      async changes => {
+        const user = await config.createUser()
+        const builder = await config.createUser({
+          builder: { apps: [workspaceId] },
+        })
+        await config.login(builder)
+        await config.withUser(builder, () =>
+          config.withApp(workspaceId, () =>
+            config.api.users.inviteUserToWorkspace({
+              ...request,
+              ...changes,
+              userId: user._id!,
+              status: 403,
+            })
+          )
+        )
+        expect(
+          (await config.getUser(user.email)).roles[workspaceId]
+        ).toBeUndefined()
+        expect(sendMailMock).not.toHaveBeenCalled()
+      }
+    )
+
+    it("grants workspace access silently for password onboarding", async () => {
+      const user = await config.createUser()
+      await config.withApp(workspaceId, () =>
+        config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+          sendEmail: false,
+        })
+      )
+      expect((await config.getUser(user.email)).roles[workspaceId]).toBe(
+        "BASIC"
+      )
+      expect(sendMailMock).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { role: "BASIC", promoteToAdmin: false },
+      { role: "ADMIN", promoteToAdmin: true },
+    ])(
+      "preserves independent workspace-builder access when inviting a user as $role",
+      async ({ role, promoteToAdmin }) => {
+        const otherWorkspaceId = db.generateWorkspaceID(config.getTenantId())
+        const user = await config.createUser({
+          builder: { apps: [otherWorkspaceId] },
+        })
+        await config.withApp(workspaceId, () =>
+          config.api.users.inviteUserToWorkspace({
+            ...request,
+            role,
+            promoteToAdmin,
+            userId: user._id!,
+            sendEmail: false,
+          })
+        )
+
+        const updated = await config.getUser(user.email)
+        expect(updated.roles[workspaceId]).toBe(role)
+        expect(updated.builder?.apps).toEqual([otherWorkspaceId])
+      }
+    )
+
+    it("reports a delivery failure while preserving the workspace assignment", async () => {
+      const user = await config.createUser()
+      sendMailMock.mockRejectedValueOnce(new Error("SMTP unavailable"))
+      const { body } = await config.withApp(workspaceId, () =>
+        config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+        })
+      )
+      expect(body.emailDeliveryFailed).toBe(true)
+      expect((await config.getUser(user.email)).roles[workspaceId]).toBe(
+        "BASIC"
+      )
+    })
+  })
+
   describe("POST /api/global/users/:userId/permission/:role", () => {
     it("does not let a workspace builder grant creator permissions to a user", async () => {
       const workspaceId = "app_allowed_123"
@@ -1892,6 +2097,21 @@ describe("/api/global/users", () => {
       expect(updatedUser.builder?.creator).toBe(true)
       expect(updatedUser.builder?.apps).toEqual([workspaceId])
     })
+
+    it("derives builder access from an existing creator role when assigning another workspace", async () => {
+      const creatorWorkspaceId = "app_creator"
+      const user = await config.createUser({
+        roles: { [creatorWorkspaceId]: "CREATOR" },
+      })
+      await config.withApp("app_other", () =>
+        config.api.users.addUserToWorkspace(user._id!, user._rev!, "BASIC")
+      )
+
+      const updatedUser = await config.getUser(user.email)
+      expect(updatedUser.builder?.creator).toBe(true)
+      expect(updatedUser.builder?.apps).toEqual([creatorWorkspaceId])
+    })
+
     it("should keep builder creator flag when assigning non-CREATOR roles", async () => {
       const builderUser = await config.createUser({
         builder: {
@@ -1936,8 +2156,11 @@ describe("/api/global/users", () => {
       expect(updatedUser.builder?.creator).toBe(true)
     })
 
-    it("should maintain builder properties when user has multiple CREATOR roles", async () => {
-      const user = await config.createUser()
+    it("should preserve other creator and builder grants when removing a creator role", async () => {
+      const builderWorkspaceId = "app_builder"
+      const user = await config.createUser({
+        builder: { apps: [builderWorkspaceId] },
+      })
       const workspaceId1 = "app_111111111"
       const workspaceId2 = "app_222222222"
 
@@ -1955,9 +2178,11 @@ describe("/api/global/users", () => {
       expect(updatedUser.roles[workspaceId1]).toBe("CREATOR")
       expect(updatedUser.roles[workspaceId2]).toBe("CREATOR")
       expect(updatedUser.builder?.creator).toBe(true)
-      expect(updatedUser.builder?.apps).toEqual(
-        expect.arrayContaining([workspaceId1, workspaceId2])
-      )
+      expect(updatedUser.builder?.apps).toEqual([
+        builderWorkspaceId,
+        workspaceId1,
+        workspaceId2,
+      ])
 
       // Remove from one workspace
       await config.withApp(workspaceId1, () =>
@@ -1968,7 +2193,10 @@ describe("/api/global/users", () => {
       expect(updatedUser.roles[workspaceId1]).toBeUndefined()
       expect(updatedUser.roles[workspaceId2]).toBe("CREATOR")
       expect(updatedUser.builder?.creator).toBe(true)
-      expect(updatedUser.builder?.apps).toEqual([workspaceId2])
+      expect(updatedUser.builder?.apps).toEqual([
+        builderWorkspaceId,
+        workspaceId2,
+      ])
     })
 
     it("should handle non-CREATOR role assignments without affecting builder properties", async () => {

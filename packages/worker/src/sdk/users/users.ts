@@ -1,5 +1,13 @@
-import { events, tenancy, users as usersCore } from "@budibase/backend-core"
 import {
+  cache,
+  configs,
+  db,
+  events,
+  tenancy,
+  users as usersCore,
+} from "@budibase/backend-core"
+import {
+  type ContextUser,
   PlatformEmailSubject,
   EmailTemplatePurpose,
   InviteUserRequest,
@@ -51,6 +59,50 @@ export const save = async ({
 
 export const saveSSO: SaveSSOUserFunction = (user, options) =>
   save({ user, options })
+
+export const sendWorkspaceInvitation = async ({
+  inviter,
+  email,
+  workspaceId,
+  canEdit,
+}: {
+  inviter: ContextUser
+  email: string
+  workspaceId: string
+  canEdit: boolean
+}) => {
+  const devId = db.getDevWorkspaceID(workspaceId)
+  const workspace = await cache.workspace.getWorkspaceMetadata(
+    canEdit ? devId : workspaceId
+  )
+  const metadata =
+    !canEdit && !("name" in workspace)
+      ? await cache.workspace.getWorkspaceMetadata(devId)
+      : workspace
+  if (!("name" in metadata)) {
+    throw new Error("Workspace metadata unavailable")
+  }
+  let path: string | undefined
+  if (canEdit) {
+    path = `/builder/workspace/${devId}/home`
+  } else if ("url" in workspace && workspace.url) {
+    path = `/app/${workspace.url.replace(/^\//, "")}`
+  }
+  const baseUrl = await configs.getPlatformUrl()
+  const workspaceUrl =
+    path && tenancy.addTenantToUrl(`${baseUrl.replace(/\/$/, "")}${path}`)
+  const inviterName =
+    [inviter.firstName, inviter.lastName].filter(Boolean).join(" ") ||
+    inviter.email
+  await sendEmail(email, EmailTemplatePurpose.WORKSPACE_INVITATION, {
+    subject: `You've been added to ${metadata.name}`,
+    workspaceInvite: {
+      inviter: inviterName,
+      workspaceName: metadata.name,
+      workspaceUrl,
+    },
+  })
+}
 
 export async function invite(
   users: InviteUsersRequest

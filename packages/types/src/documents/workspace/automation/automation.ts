@@ -121,6 +121,11 @@ export enum PlatformEmailSubject {
 }
 
 interface CommonSendEmailOpts {
+  workspaceInvite?: {
+    inviter: string
+    workspaceName: string
+    workspaceUrl?: string
+  }
   to?: string
   // workspaceId If finer grain controls being used then this will lookup config for workspace.
   workspaceId?: string

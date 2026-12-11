@@ -121,6 +121,18 @@ adminRoutes
   .post("/api/global/users", users.buildUserSaveValidation(), controller.save)
 
 builderOrAdminRoutes
+  .post(
+    "/api/global/users/:userId/workspace-invite",
+    auth.joiValidator.body(
+      Joi.object({
+        role: Joi.string(),
+        groupIds: Joi.array().items(Joi.string()).required(),
+        promoteToAdmin: Joi.boolean().strict().required(),
+        sendEmail: Joi.boolean().strict().required(),
+      }).required()
+    ),
+    controller.inviteUserToWorkspace
+  )
   .get("/api/global/users", controller.fetch)
   .get("/api/global/users/count/:workspaceId", controller.countByWorkspace)
   .get("/api/global/users/:id", controller.find)
