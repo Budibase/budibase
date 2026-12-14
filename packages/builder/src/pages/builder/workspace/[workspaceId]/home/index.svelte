@@ -33,7 +33,6 @@
     agentsStore,
     workspacesStore,
     auth,
-    featureFlags,
     licensing,
     projectsStore,
   } from "@/stores/portal"
@@ -50,7 +49,6 @@
     notifications,
   } from "@budibase/bbui"
   import {
-    FeatureFlag,
     type UpdateProjectAssignmentRequest,
     type UIAutomation,
     type UIWorkspaceApp,
@@ -159,8 +157,7 @@
   const favourites = workspaceFavouriteStore.lookup
   $: currentUserId = $auth.user?._id || ""
   $: canEditProjectNotes = sdk.users.hasBuilderPermissions($auth.user)
-  $: projectsEnabled = $featureFlags[FeatureFlag.PROJECTS]
-  $: canAssignProject = projectsEnabled && $projectsStore.length > 0
+  $: canAssignProject = $projectsStore.length > 0
   $: initialProjectIds = selectedProjectId ? [selectedProjectId] : []
   $: selectedProjectResource = projectAssignmentRow
     ? {
@@ -171,7 +168,6 @@
         projectIds: projectAssignmentRow.projectIds,
       }
     : null
-  $: if (!projectsEnabled && selectedProjectId) selectedProjectId = ""
   $: readingProjectNotes =
     !!notesProjectId && notesProjectId === selectedProjectId
   $: if (notesProjectId && notesProjectId !== selectedProjectId) {
@@ -467,7 +463,7 @@
   }
 
   const assignProject = async (selection: UpdateProjectAssignmentRequest) => {
-    if (!projectsEnabled || !projectAssignmentRow) {
+    if (!projectAssignmentRow) {
       return keepOpen
     }
 
@@ -952,7 +948,6 @@
     const { workspaceId, projectId } = setupSettingsContext
     setupSettingsContext = undefined
     if (
-      projectsEnabled &&
       $workspaceStore.appId === workspaceId &&
       selectedProjectId === projectId
     ) {
@@ -974,13 +969,9 @@
   $: selectedProjectExportDisabled =
     !!selectedProjectId && !projectIdsWithResources.includes(selectedProjectId)
 
-  $: projectLookup = (
-    projectsEnabled
-      ? Object.fromEntries(
-          $projectsStore.map(project => [project._id, project])
-        )
-      : {}
-  ) as Record<string, ProjectResponse>
+  $: projectLookup = Object.fromEntries(
+    $projectsStore.map(project => [project._id, project])
+  )
   $: selectedProjectName = selectedProjectId
     ? projectLookup[selectedProjectId]?.name || ""
     : ""
@@ -988,7 +979,6 @@
     ? projectLookup[selectedProjectId]
     : undefined
   $: if (
-    projectsEnabled &&
     selectedProjectId &&
     projectsStore.hasFetched() &&
     !projectLookup[selectedProjectId]
@@ -1006,10 +996,7 @@
     typeFilter,
     searchTerm,
   }).filter(
-    row =>
-      !projectsEnabled ||
-      !selectedProjectId ||
-      row.projectIds?.includes(selectedProjectId)
+    row => !selectedProjectId || row.projectIds?.includes(selectedProjectId)
   )
   $: targetApp = $workspacesStore.apps.find(
     app => app.devId === $workspaceStore.appId
@@ -1044,7 +1031,6 @@
       selectedProjectId,
       sortColumn,
       sortOrder,
-      projectsEnabled,
     })
   }
 
@@ -1101,13 +1087,8 @@
     if (project) {
       selectedProjectId = project
     }
-    const sortAllowed = sort && (projectsEnabled || sort !== "projects")
-    if (sortAllowed) {
-      sortColumn = sort
-    } else {
-      sortColumn = "updated"
-    }
-    if (order && sortAllowed) {
+    sortColumn = sort ?? "updated"
+    if (order && sort) {
       sortOrder = order
     }
 
@@ -1118,18 +1099,17 @@
       selectedProjectId,
       sortColumn,
       sortOrder,
-      projectsEnabled,
     })
 
     await agentsStore.fetchAgents()
-    if (setupRequest && projectsEnabled && projectsStore.hasFetched()) {
+    if (setupRequest && projectsStore.hasFetched()) {
       await openProjectSetup({ refresh: false })
     }
   })
 </script>
 
 <div class="workspace-home" bind:this={workspaceHome}>
-  <div class="content" class:content--projects={projectsEnabled}>
+  <div class="content">
     <div class="header">
       <div class="title">
         <Body
@@ -1190,223 +1170,165 @@
       <HomeMetrics {showBudibaseAIMetric} />
     {/if}
 
-    {#if projectsEnabled}
-      <div class="project-resources">
-        <HomeProjectTabs
-          projects={$projectsStore}
-          {selectedProjectId}
-          onSelect={projectId => (selectedProjectId = projectId)}
-          onCreateProject={createProject}
-          onEditProject={editProject}
-          onDeleteProject={() => confirmDeleteProjectDialog?.show()}
-          onImportProject={importProject}
-          onExportProject={exportProject}
-          onSetupProject={openProjectSetup}
-          showReadProjectNotes={!readingProjectNotes &&
-            !!selectedProject &&
-            (!!selectedProject.readme?.trim() || canEditProjectNotes)}
-          onReadProjectNotes={readProjectNotes}
-          exportProjectDisabled={selectedProjectExportDisabled}
-        />
+    <div class="project-resources">
+      <HomeProjectTabs
+        projects={$projectsStore}
+        {selectedProjectId}
+        onSelect={projectId => (selectedProjectId = projectId)}
+        onCreateProject={createProject}
+        onEditProject={editProject}
+        onDeleteProject={() => confirmDeleteProjectDialog?.show()}
+        onImportProject={importProject}
+        onExportProject={exportProject}
+        onSetupProject={openProjectSetup}
+        showReadProjectNotes={!readingProjectNotes &&
+          !!selectedProject &&
+          (!!selectedProject.readme?.trim() || canEditProjectNotes)}
+        onReadProjectNotes={readProjectNotes}
+        exportProjectDisabled={selectedProjectExportDisabled}
+      />
 
-        {#if !readingProjectNotes}
-          <HomeResourcePanel>
-            {#snippet toolbar()}
-              <div class="panel-toolbar">
-                <HomeControls
-                  {typeFilter}
-                  variant="panel"
-                  onTypeChange={setTypeFilter}
-                />
-                <div class="panel-toolbar__right">
-                  <div class="search-wrapper">
-                    <Icon name="magnifying-glass" size="S" />
-                    <input
-                      class="search-input"
-                      type="text"
-                      placeholder="Search"
-                      bind:value={searchTerm}
-                    />
-                  </div>
-                  <HomeCreateMenu
-                    variant="pill"
-                    onCreateAgent={createAgent}
-                    onCreateAutomation={createAutomation}
-                    onCreateApp={createApp}
-                    onCreateConnection={() => bb.settings("/connections/apis")}
-                    onCreateTable={openCreateTable}
-                    onCreateApi={() => goToCreate("apis/new")}
+      {#if !readingProjectNotes}
+        <HomeResourcePanel>
+          {#snippet toolbar()}
+            <div class="panel-toolbar">
+              <HomeControls {typeFilter} onTypeChange={setTypeFilter} />
+              <div class="panel-toolbar__right">
+                <div class="search-wrapper">
+                  <Icon name="magnifying-glass" size="S" />
+                  <input
+                    class="search-input"
+                    type="text"
+                    placeholder="Search"
+                    bind:value={searchTerm}
                   />
                 </div>
+                <HomeCreateMenu
+                  variant="pill"
+                  onCreateAgent={createAgent}
+                  onCreateAutomation={createAutomation}
+                  onCreateApp={createApp}
+                  onCreateConnection={() => bb.settings("/connections/apis")}
+                  onCreateTable={openCreateTable}
+                  onCreateApi={() => goToCreate("apis/new")}
+                />
               </div>
-            {/snippet}
+            </div>
+          {/snippet}
 
-            <HomeTable
-              rows={filteredRows}
-              allRowsCount={allRows.length}
-              {typeFilter}
-              {searchTerm}
-              {projectsEnabled}
-              {selectedProjectName}
-              {sortColumn}
-              {sortOrder}
-              {highlightedRowId}
-              variant="panel"
-              onOpenRow={openRow}
-              onOpenContextMenu={openHomeContextMenu}
-              onClearSearch={() => (searchTerm = "")}
-              onResetFilters={() => {
-                typeFilter = "all"
-                selectedProjectId = ""
-              }}
-              onSortChange={setSort}
-              onCreateAgent={createAgent}
-              onCreateAutomation={createAutomation}
-              onCreateApp={createApp}
-            />
-          </HomeResourcePanel>
-        {/if}
-
-        <ProjectReadme
-          project={selectedProject}
-          canEdit={canEditProjectNotes}
-          focused={readingProjectNotes}
-          onBack={backToResources}
-          onSave={saveProjectNotes}
-          onReload={reloadProjectNotes}
-        />
-      </div>
-    {:else}
-      <div class="controls-row">
-        <HomeControls {typeFilter} onTypeChange={setTypeFilter} />
-        <div class="controls-right">
-          <div class="search-wrapper">
-            <Icon name="magnifying-glass" size="S" />
-            <input
-              class="search-input"
-              type="text"
-              placeholder="Search"
-              bind:value={searchTerm}
-            />
-          </div>
-          <div class="create-popover-container"></div>
-          <HomeCreateMenu
-            portalTarget=".workspace-home .create-popover-container"
+          <HomeTable
+            rows={filteredRows}
+            allRowsCount={allRows.length}
+            {typeFilter}
+            {searchTerm}
+            {selectedProjectName}
+            {sortColumn}
+            {sortOrder}
+            {highlightedRowId}
+            onOpenRow={openRow}
+            onOpenContextMenu={openHomeContextMenu}
+            onClearSearch={() => (searchTerm = "")}
+            onResetFilters={() => {
+              typeFilter = "all"
+              selectedProjectId = ""
+            }}
+            onSortChange={setSort}
             onCreateAgent={createAgent}
             onCreateAutomation={createAutomation}
             onCreateApp={createApp}
-            onCreateConnection={() => bb.settings("/connections/apis")}
-            onCreateTable={openCreateTable}
-            onCreateApi={() => goToCreate("apis/new")}
           />
-        </div>
-      </div>
+        </HomeResourcePanel>
+      {/if}
 
-      <HomeTable
-        rows={filteredRows}
-        allRowsCount={allRows.length}
-        {typeFilter}
-        {searchTerm}
-        {projectsEnabled}
-        {selectedProjectName}
-        {sortColumn}
-        {sortOrder}
-        {highlightedRowId}
-        onOpenRow={openRow}
-        onOpenContextMenu={openHomeContextMenu}
-        onClearSearch={() => (searchTerm = "")}
-        onResetFilters={() => {
-          typeFilter = "all"
-          selectedProjectId = ""
-        }}
-        onSortChange={setSort}
-        onCreateAgent={createAgent}
-        onCreateAutomation={createAutomation}
-        onCreateApp={createApp}
+      <ProjectReadme
+        project={selectedProject}
+        canEdit={canEditProjectNotes}
+        focused={readingProjectNotes}
+        onBack={backToResources}
+        onSave={saveProjectNotes}
+        onReload={reloadProjectNotes}
       />
-    {/if}
+    </div>
   </div>
 </div>
 
-{#if projectsEnabled}
-  <ConfirmDialog
-    bind:this={confirmRemoveFromProjectDialog}
-    title="Remove from project"
-    okText="Remove"
-    onOk={removeResourceFromProject}
-    warning={false}
-  >
-    Remove <b>{projectRemoval?.row.name}</b> from
-    <b>{projectRemoval?.project.name}</b>? The resource will remain available in
-    the workspace and any other projects.
-  </ConfirmDialog>
+<ConfirmDialog
+  bind:this={confirmRemoveFromProjectDialog}
+  title="Remove from project"
+  okText="Remove"
+  onOk={removeResourceFromProject}
+  warning={false}
+>
+  Remove <b>{projectRemoval?.row.name}</b> from
+  <b>{projectRemoval?.project.name}</b>? The resource will remain available in
+  the workspace and any other projects.
+</ConfirmDialog>
 
-  <Modal bind:this={createProjectModal}>
-    {#key createProjectModalKey}
-      <CreateProjectModal onConfirm={handleCreateProject} />
-    {/key}
-  </Modal>
+<Modal bind:this={createProjectModal}>
+  {#key createProjectModalKey}
+    <CreateProjectModal onConfirm={handleCreateProject} />
+  {/key}
+</Modal>
 
-  <Modal bind:this={assignProjectModal}>
-    {#key assignProjectModalKey}
-      {#if selectedProjectResource}
-        <AssignProjectModal
-          resource={selectedProjectResource}
-          onPreview={projectsStore.previewAssignment}
-          onConfirm={assignProject}
-        />
-      {/if}
-    {/key}
-  </Modal>
-
-  <Modal bind:this={editProjectModal}>
-    {#key editProjectModalKey}
-      <CreateProjectModal
-        project={selectedProject}
-        onConfirm={handleUpdateProject}
-      />
-    {/key}
-  </Modal>
-
-  {#if selectedProject}
-    <ConfirmDialog
-      bind:this={confirmDeleteProjectDialog}
-      okText="Delete Project"
-      onOk={deleteProject}
-      title="Confirm Deletion"
-    >
-      Deleting <b>{selectedProject.name}</b> will clear its resource assignments.
-      The resources themselves will not be deleted. Are you sure?
-    </ConfirmDialog>
-  {/if}
-
-  <Modal bind:this={exportProjectModal}>
-    {#key exportProjectModalKey}
-      <ExportProjectModal
-        projects={$projectsStore}
-        {selectedProjectId}
-        {projectIdsWithResources}
-        onConfirm={handleExportProject}
-      />
-    {/key}
-  </Modal>
-
-  <Modal bind:this={importProjectModal}>
-    {#key importProjectModalKey}
-      <ImportProjectModal onConfirm={handleImportProject} />
-    {/key}
-  </Modal>
-
-  <Modal bind:this={importProjectResultModal}>
-    {#if importResult}
-      <ImportProjectResultModal
-        response={importResult}
-        {isSetupReview}
-        onOpenResource={openImportedResource}
+<Modal bind:this={assignProjectModal}>
+  {#key assignProjectModalKey}
+    {#if selectedProjectResource}
+      <AssignProjectModal
+        resource={selectedProjectResource}
+        onPreview={projectsStore.previewAssignment}
+        onConfirm={assignProject}
       />
     {/if}
-  </Modal>
+  {/key}
+</Modal>
+
+<Modal bind:this={editProjectModal}>
+  {#key editProjectModalKey}
+    <CreateProjectModal
+      project={selectedProject}
+      onConfirm={handleUpdateProject}
+    />
+  {/key}
+</Modal>
+
+{#if selectedProject}
+  <ConfirmDialog
+    bind:this={confirmDeleteProjectDialog}
+    okText="Delete Project"
+    onOk={deleteProject}
+    title="Confirm Deletion"
+  >
+    Deleting <b>{selectedProject.name}</b> will clear its resource assignments. The
+    resources themselves will not be deleted. Are you sure?
+  </ConfirmDialog>
 {/if}
+
+<Modal bind:this={exportProjectModal}>
+  {#key exportProjectModalKey}
+    <ExportProjectModal
+      projects={$projectsStore}
+      {selectedProjectId}
+      {projectIdsWithResources}
+      onConfirm={handleExportProject}
+    />
+  {/key}
+</Modal>
+
+<Modal bind:this={importProjectModal}>
+  {#key importProjectModalKey}
+    <ImportProjectModal onConfirm={handleImportProject} />
+  {/key}
+</Modal>
+
+<Modal bind:this={importProjectResultModal}>
+  {#if importResult}
+    <ImportProjectResultModal
+      response={importResult}
+      {isSetupReview}
+      onOpenResource={openImportedResource}
+    />
+  {/if}
+</Modal>
 
 <WorkspaceAppModal
   bind:this={workspaceAppModal}
@@ -1504,10 +1426,6 @@
     padding: var(--spacing-xl) 0;
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-xl);
-  }
-
-  .content--projects {
     gap: 20px;
   }
 
@@ -1577,52 +1495,6 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--spacing-l);
-  }
-
-  .controls-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-m) var(--spacing-l);
-    flex-wrap: wrap;
-    position: relative;
-  }
-
-  .controls-row .controls-right {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-m);
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    max-width: 100%;
-  }
-
-  .controls-row .search-wrapper {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-s);
-    border: 1px solid var(--spectrum-global-color-gray-300);
-    border-radius: var(--border-radius-s);
-    padding: var(--spacing-xs) var(--spacing-s);
-    min-width: 140px;
-    height: 32px;
-    box-sizing: border-box;
-    flex: 1 1 160px;
-    max-width: 240px;
-  }
-
-  .controls-row .search-input {
-    background: transparent;
-    border: none;
-    outline: none;
-    flex: 1;
-    font-family: var(--font-sans);
-    font-size: var(--font-size-s);
-    color: var(--spectrum-global-color-gray-900);
-  }
-
-  .controls-row .search-input::placeholder {
-    color: var(--spectrum-global-color-gray-600);
   }
 
   .create-popover-container {
