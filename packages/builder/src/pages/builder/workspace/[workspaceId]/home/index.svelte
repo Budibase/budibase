@@ -34,6 +34,7 @@
     agentsStore,
     workspacesStore,
     auth,
+    enrichedApps,
     featureFlags,
     licensing,
     projectsStore,
@@ -164,6 +165,17 @@
   $: currentUserId = $auth.user?._id || ""
   $: canEditProjectNotes = sdk.users.hasBuilderPermissions($auth.user)
   $: templatesEnabled = $featureFlags[FeatureFlag.TEMPLATES]
+  $: canCreateProjectTemplateWorkspace =
+    !!$auth.user &&
+    sdk.users.canCreateApps($auth.user) &&
+    !$licensing.isFreePlan
+  $: projectTemplateWorkspaces = $enrichedApps
+    .filter(workspace => workspace.editable && workspace.devId)
+    .map(workspace => ({
+      id: workspace.devId!,
+      name: workspace.name?.trim() || "Untitled workspace",
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
   $: canAssignProject = $projectsStore.length > 0
   $: initialProjectIds = selectedProjectId ? [selectedProjectId] : []
   $: selectedProjectResource = projectAssignmentRow
@@ -632,7 +644,10 @@
     goto(withWorkspaceHomeReturn(url(route), homeUrl))
   }
 
-  const openProjectSetup = async ({ refresh = true } = {}) => {
+  const openProjectSetup = async ({
+    refresh = true,
+    imported = false,
+  } = {}) => {
     const projectId = selectedProjectId
     const workspaceId = $workspaceStore.appId
     if (!projectId || !workspaceId) {
@@ -655,7 +670,7 @@
         return
       }
       importResult = { project, ...project.importSetup }
-      isSetupReview = true
+      isSetupReview = !imported
       importProjectResultModal.show()
     } catch (error) {
       console.error(error)
@@ -672,7 +687,7 @@
     response: ImportProjectResponse
     workspaceId: string
   }) => {
-    if (isDestroyed || workspaceId !== $workspaceStore.appId) {
+    if (isDestroyed) {
       return
     }
     const projectId = response.project._id
@@ -682,6 +697,19 @@
       !!response.dataImport
     if (!showImportResult) {
       notifications.success(`Imported project '${response.project.name}'`)
+    }
+    if (workspaceId !== $workspaceStore.appId) {
+      goto(
+        showImportResult
+          ? buildProjectSetupHomeUrl({
+              workspaceId,
+              projectId,
+              mode: "imported",
+              search: "",
+            })
+          : `/builder/workspace/${workspaceId}/home?project=${encodeURIComponent(projectId)}`
+      )
+      return
     }
     selectedProjectId = projectId
     typeFilter = "all"
@@ -1137,10 +1165,13 @@
       sortOrder,
     })
 
-    await agentsStore.fetchAgents()
-    if (setupRequest && projectsStore.hasFetched(workspaceId)) {
-      await openProjectSetup({ refresh: false })
+    if (setupRequest) {
+      const imported = setupRequest.mode === "imported"
+      if (imported || projectsStore.hasFetched(workspaceId)) {
+        await openProjectSetup({ refresh: false, imported })
+      }
     }
+    await agentsStore.fetchAgents()
   })
 </script>
 
@@ -1361,8 +1392,10 @@
 
 <ProjectTemplateFlow
   bind:this={projectTemplateFlow}
+  workspaces={projectTemplateWorkspaces}
   currentWorkspaceId={$workspaceStore.appId}
   currentWorkspaceName={$workspaceStore.name}
+  canCreateWorkspace={canCreateProjectTemplateWorkspace}
   onImported={completeProjectImport}
   onGalleryClose={() => homeProjectTabs?.focusCreateAction()}
 />
