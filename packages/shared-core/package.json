@@ -10,10 +10,10 @@
   "scripts": {
     "prebuild": "rimraf dist/",
     "build": "yarn prebuild && node ../../scripts/build.js && yarn build:types",
-    "build:dev": "yarn prebuild && yarn run -T tsc --build --watch --preserveWatchOutput",
-    "build:types": "yarn run -T tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
-    "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null",
-    "test": "yarn run -T jest",
+    "build:dev": "yarn prebuild && yarn tsc --build --watch --preserveWatchOutput",
+    "build:types": "yarn tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
+    "check:types": "yarn tsc -p tsconfig.json --noEmit --incremental --paths null",
+    "test": "yarn jest",
     "test:watch": "yarn test --watchAll"
   },
   "dependencies": {
@@ -23,7 +23,9 @@
   },
   "devDependencies": {
     "@types/sanitize-html": "^2.13.0",
-    "rimraf": "3.0.2"
+    "jest": "catalog:",
+    "rimraf": "3.0.2",
+    "typescript": "catalog:"
   },
   "nx": {
     "targets": {

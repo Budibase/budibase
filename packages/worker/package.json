@@ -15,15 +15,15 @@
   "scripts": {
     "prebuild": "rimraf dist/",
     "build": "yarn prebuild && node ./scripts/build.js",
-    "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null",
-    "build:dev": "yarn prebuild && yarn run -T tsc --build --watch --preserveWatchOutput",
+    "check:types": "yarn tsc -p tsconfig.json --noEmit --incremental --paths null",
+    "build:dev": "yarn prebuild && yarn tsc --build --watch --preserveWatchOutput",
     "run:docker": "node --enable-source-maps dist/index.js",
     "debug": "yarn build && node --expose-gc --inspect=9223 dist/index.js",
     "run:docker:cluster": "pm2-runtime start pm2.config.js",
     "dev": "nodemon",
     "dev:built": "yarn run run:docker",
     "test": "bash scripts/test.sh",
-    "test:watch": "yarn run -T jest --watch"
+    "test:watch": "yarn jest --watch"
   },
   "author": "Budibase",
   "license": "GPL-3.0",
@@ -71,6 +71,7 @@
     "@types/smtp-server": "^3.5.13",
     "@types/supertest": "2.0.14",
     "cheerio": "^1.0.0",
+    "jest": "catalog:",
     "keygrip": "~1.1.0",
     "mailparser": "3.15.0",
     "nock": "^13.5.4",
@@ -79,6 +80,7 @@
     "smtp-server": "^3.21.7",
     "superagent": "^10.1.1",
     "supertest": "6.3.3",
-    "timekeeper": "2.2.0"
+    "timekeeper": "2.2.0",
+    "typescript": "catalog:"
   }
 }

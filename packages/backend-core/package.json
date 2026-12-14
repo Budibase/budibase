@@ -25,12 +25,12 @@
     "prebuild": "rimraf dist/",
     "prepack": "cp package.json dist",
     "build": "yarn prebuild && node ./scripts/build.js && yarn build:types",
-    "build:dev": "yarn prebuild && yarn run -T tsc --build --watch --preserveWatchOutput",
+    "build:dev": "yarn prebuild && yarn tsc --build --watch --preserveWatchOutput",
     "build:oss": "node ./scripts/build.js",
-    "build:types": "yarn run -T tsc -p tsconfig.build.json --emitDeclarationOnly --paths null && yarn run -T tsc -p tsconfig.test-utils.json --paths null",
-    "check:types": "yarn run -T tsc -p tsconfig.json --noEmit --incremental --paths null",
+    "build:types": "yarn tsc -p tsconfig.build.json --emitDeclarationOnly --paths null && yarn tsc -p tsconfig.test-utils.json --paths null",
+    "check:types": "yarn tsc -p tsconfig.json --noEmit --incremental --paths null",
     "test": "bash scripts/test.sh",
-    "test:watch": "yarn run -T jest --watchAll"
+    "test:watch": "yarn jest --watchAll"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1034.0",
@@ -93,11 +93,13 @@
     "@types/semver": "7.3.7",
     "chance": "1.1.8",
     "ioredis-mock": "8.13.1",
+    "jest": "catalog:",
     "nock": "^13.5.6",
     "pino-pretty": "10.0.0",
     "pouchdb-adapter-memory": "7.2.2",
     "rimraf": "3.0.2",
-    "timekeeper": "2.2.0"
+    "timekeeper": "2.2.0",
+    "typescript": "catalog:"
   },
   "nx": {
     "targets": {

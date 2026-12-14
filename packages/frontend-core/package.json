@@ -6,7 +6,7 @@
   "license": "MPL-2.0",
   "svelte": "./src/index.ts",
   "scripts": {
-    "check:types": "yarn run -T svelte-check",
+    "check:types": "yarn svelte-check",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -22,6 +22,8 @@
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
+    "svelte-check": "catalog:",
+    "typescript": "catalog:",
     "vitest": "^5.0.0"
   }
 }
