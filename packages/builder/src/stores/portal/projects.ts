@@ -5,7 +5,10 @@ import type {
   ExportProjectRequest,
   ImportProjectRequest,
   ImportProjectResponse,
+  ImportProjectTemplateRequest,
+  ImportProjectTemplateResponse,
   PreviewProjectAssignmentRequest,
+  ProjectTemplateMetadata,
   ProjectResponse,
   UpdateProjectAssignmentRequest,
   UpdateProjectRequest,
@@ -43,11 +46,23 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     const promise = API.projects
       .fetch()
       .then(({ projects }) => {
-        const sortedProjects = sortProjectsByName(projects)
-        if (this.fetchPromise === promise && this.workspaceId === workspaceId) {
-          this.loaded = true
-          this.set(sortedProjects)
+        if (this.fetchPromise !== promise || this.workspaceId !== workspaceId) {
+          return sortProjectsByName(projects)
         }
+
+        // A project can be created or imported while the first list is loading.
+        let current = projects
+        if (!this.loaded) {
+          const added = get(this.store)
+          const addedIds = new Set(added.map(project => project._id))
+          current = [
+            ...projects.filter(project => !addedIds.has(project._id)),
+            ...added,
+          ]
+        }
+        const sortedProjects = sortProjectsByName(current)
+        this.loaded = true
+        this.set(sortedProjects)
         return sortedProjects
       })
       .finally(() => {
@@ -70,7 +85,8 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     return await this.fetch(workspaceId)
   }
 
-  hasFetched = () => this.loaded
+  hasFetched = (workspaceId = this.workspaceId) =>
+    this.loaded && this.workspaceId === workspaceId
 
   private invalidateFetch = () => {
     this.fetchPromise = undefined
@@ -79,11 +95,7 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
   create = async (project: CreateProjectRequest) => {
     const workspaceId = this.workspaceId
     const response = await API.projects.create(project)
-    if (this.workspaceId !== workspaceId) {
-      return response.project
-    }
-    this.invalidateFetch()
-    this.update(state => sortProjectsByName([...state, response.project]))
+    this.addProject({ project: response.project, workspaceId })
     return response.project
   }
 
@@ -95,21 +107,53 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     await downloadStream(response)
   }
 
+  private addProject = ({
+    project,
+    workspaceId,
+  }: {
+    project: ProjectResponse
+    workspaceId: string | undefined
+  }) => {
+    if (this.workspaceId !== workspaceId) {
+      return
+    }
+    if (this.loaded) {
+      this.invalidateFetch()
+    }
+    this.update(state =>
+      sortProjectsByName([
+        ...state.filter(existing => existing._id !== project._id),
+        project,
+      ])
+    )
+  }
+
   importProject = async (
     file: File,
     body?: ImportProjectRequest
   ): Promise<ImportProjectResponse> => {
     const workspaceId = this.workspaceId
     const response = await API.projects.importBundle(file, body)
-    if (this.workspaceId === workspaceId) {
-      this.invalidateFetch()
-      this.update(state =>
-        sortProjectsByName([
-          ...state.filter(project => project._id !== response.project._id),
-          response.project,
-        ])
-      )
-    }
+    this.addProject({ project: response.project, workspaceId })
+    return response
+  }
+
+  fetchTemplates = async (): Promise<ProjectTemplateMetadata[]> => {
+    const response = await API.projects.fetchTemplates()
+    return response.templates
+  }
+
+  importTemplate = async ({
+    templateKey,
+    workspaceId,
+  }: ImportProjectTemplateRequest & {
+    workspaceId: string
+  }): Promise<ImportProjectTemplateResponse> => {
+    const response = await API.projects.importTemplate({
+      templateKey,
+      workspaceId,
+    })
+    this.addProject({ project: response.project, workspaceId })
     return response
   }
 
