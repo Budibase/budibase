@@ -14,7 +14,7 @@ These standards define the security impact and priority thresholds for Budibase 
 
 Confirmed findings below the High threshold are engineering chores, including work that would otherwise sit in a lower-priority security backlog. Examples include account-state or limited directory enumeration without access to protected content, HTML injection where the deployed content security policy blocks script execution, changes to another user's UI preferences, an isolated feature outage caused by an authorized Builder's malformed configuration, quota abuse, and misuse of the Budibase-managed sender that primarily affects cost, deliverability, or reputation. The examples depend on actual deployed controls and affected users.
 
-Material unauthorized access, credential disclosure, privilege escalation, unauthorized code execution outside a controlled sandbox, a material failure of a security control, or substantial denial of service to core tenant or shared services meets the security threshold. Fix cost or a required customer configuration does not lower the demonstrated impact.
+Material unauthorized access, unauthorized credential disclosure, privilege escalation, unauthorized code execution outside a controlled sandbox, a material failure of a security control, or substantial denial of service to core tenant or shared services meets the security threshold. Fix cost or a required customer configuration does not lower the demonstrated impact.
 
 **Speculative** and **Invalid** describe the evidence for a claim; they are not priorities or engineering chores. A claim is **Speculative** when a necessary path or impact remains unverified after tracing the reported entry point and operation. A claim is **Invalid** when the exact operation on the exact target is authorized, the claimed path is unreachable in the affected deployment, or the behavior has no security consequence. A confirmed low-impact finding is neither Speculative nor Invalid. A duplicate is not Invalid merely because it was reported before.
 
@@ -22,7 +22,13 @@ Material unauthorized access, credential disclosure, privilege escalation, unaut
 
 Unauthorized disclosure of usable credentials caused by Budibase code or shipped configuration is **Critical**.
 
-Budibase intentionally leaves rotation of existing credentials to users. A continuing disclosure caused by Budibase code or shipped configuration remains **Critical**. Rotation of previously exposed credentials after the source is fixed is the affected users' responsibility, not a separate Budibase vulnerability.
+Budibase intentionally leaves rotation of existing credentials to users. A continuing disclosure to an unauthorized party caused by Budibase code or shipped configuration remains **Critical**. Rotation of previously exposed credentials after the source is fixed is the affected users' responsibility, not a separate Budibase vulnerability.
+
+### Credentials in builder-managed data sources
+
+For impact classification, a Builder's authority over a workspace includes operational use of credentials on data sources they can manage there, even when another person entered the credential. Masking a secret on read and rejecting connection changes that reuse it limit what the product permits, but do not establish a separate security boundary between that Builder and the workspace's data source. A bypass of either safeguard may be an ordinary product bug; it does not alone establish unauthorized credential disclosure.
+
+A claim is **Invalid** when the actor has builder access to the target workspace, controls the affected data source and query, and the sole effect is directing that workspace data source's request with its stored credential to an attacker-controlled destination. This classification depends on the actor's grant, the affected credential and request path, and the absence of another impact. A caller without that builder authority obtaining or redirecting the credential, a credential outside the actor's builder scope, or effects on another workspace, tenant, shared infrastructure, or the host are assessed under the usual impact criteria.
 
 ### CSV formula injection
 
