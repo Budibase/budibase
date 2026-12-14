@@ -1,6 +1,7 @@
 import {
   cache,
   db as dbCore,
+  env,
   logging,
   users,
   utils,
@@ -19,7 +20,6 @@ import {
 import { Readable } from "stream"
 import * as auditLogs from "../../db/auditLogs"
 import { isAuditLogsEnabled } from "../features"
-import { output } from "./output"
 import {
   deleted,
   fillDates,
@@ -74,8 +74,8 @@ export async function write(
   }
   doc.fallback = fallback
   const saved = await auditLogs.save(doc)
-  if (saved) {
-    output(saved)
+  if (saved && env.ENABLE_AUDIT_LOG_CONSOLE) {
+    console.log("Audit log", { _logKey: "auditLog", ...saved })
   }
   return saved
 }
