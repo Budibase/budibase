@@ -1,6 +1,7 @@
 <script lang="ts">
   import type EasyMDE from "easymde"
   import "easymde/dist/easymde.min.css"
+  import { sanitizeHtmlString } from "@budibase/shared-core"
   import { onDestroy, onMount, tick } from "svelte"
   import ColorPicker from "../ColorPicker/ColorPicker.svelte"
   import {
@@ -334,6 +335,10 @@
       maxHeight: scroll ? height : undefined,
       minHeight: scroll ? undefined : height,
       ...easyMDEOptions,
+      renderingConfig: {
+        ...easyMDEOptions?.renderingConfig,
+        sanitizerFunction: sanitizeHtmlString,
+      },
       autoDownloadFontAwesome: false,
       toolbar: getToolbar(easyMDEOptions),
     })
