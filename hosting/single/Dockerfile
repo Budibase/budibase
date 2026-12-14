@@ -13,9 +13,7 @@ COPY --parents packages/*/package.json ./
 # Validate the full workspace lockfile before pruning the production manifests.
 ARG TARGETPLATFORM
 RUN --mount=type=cache,id=budibase-yarn4-${TARGETPLATFORM},target=/var/cache/yarn,sharing=locked \
-    cp yarn.lock yarn.lock.original \
-    && YARN_GLOBAL_FOLDER=/var/cache/yarn yarn install --mode=update-lockfile \
-    && (cmp yarn.lock.original yarn.lock || { echo "The Yarn lockfile is out of date" >&2; exit 1; })
+    YARN_GLOBAL_FOLDER=/var/cache/yarn yarn install --immutable --mode=skip-build
 
 FROM yarn AS build
 
