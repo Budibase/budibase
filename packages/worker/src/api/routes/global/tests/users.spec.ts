@@ -1878,6 +1878,12 @@ describe("/api/global/users", () => {
     })
 
     it("emails an existing user once with the inviter, workspace and published link", async () => {
+      await db.getDB(workspaceId).put(
+        structures.workspaceApps.workspaceApp({
+          _id: "workspace_app_invite",
+          url: "/invite-check",
+        })
+      )
       const user = await config.createUser()
       await config.withApp(workspaceId, async () => {
         await config.api.users.inviteUserToWorkspace({
@@ -1906,8 +1912,61 @@ describe("/api/global/users", () => {
       )
       const { html } = sendMailMock.mock.calls[0][0]
       expect(html).toContain("Sales &#38; Support")
-      expect(html).toContain(`/app/sales?tenantId=${config.getTenantId()}`)
+      expect(html).toContain(
+        `/app/sales/invite-check?tenantId=${config.getTenantId()}`
+      )
       expect(html).not.toContain("/builder/invite")
+    })
+
+    it.each([
+      { disabled: false, path: "/app/sales" },
+      { disabled: true, path: "/app/sales/reports" },
+    ])(
+      "links to $path when the default app has disabled=$disabled",
+      async ({ disabled, path }) => {
+        await db.getDB(workspaceId).bulkDocs([
+          structures.workspaceApps.workspaceApp({
+            _id: "workspace_app_a",
+            url: "/reports",
+          }),
+          structures.workspaceApps.workspaceApp({
+            _id: "workspace_app_b",
+            url: "/",
+            isDefault: true,
+            disabled,
+          }),
+        ])
+        const user = await config.createUser()
+        await config.withApp(workspaceId, () =>
+          config.api.users.inviteUserToWorkspace({
+            ...request,
+            userId: user._id!,
+          })
+        )
+
+        expect(sendMailMock.mock.calls[0][0].html).toContain(
+          `${path}?tenantId=${config.getTenantId()}`
+        )
+      }
+    )
+
+    it("omits the link when no published app is enabled", async () => {
+      await db.getDB(workspaceId).put(
+        structures.workspaceApps.workspaceApp({
+          _id: "workspace_app_disabled",
+          url: "/disabled",
+          disabled: true,
+        })
+      )
+      const user = await config.createUser()
+      await config.withApp(workspaceId, () =>
+        config.api.users.inviteUserToWorkspace({
+          ...request,
+          userId: user._id!,
+        })
+      )
+
+      expect(sendMailMock.mock.calls[0][0].html).not.toContain("Open workspace")
     })
 
     it("emails a user whose new group grants workspace access", async () => {

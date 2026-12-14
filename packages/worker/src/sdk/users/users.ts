@@ -1,7 +1,9 @@
+import { posix } from "node:path"
 import {
   cache,
   configs,
   db,
+  docIds,
   events,
   tenancy,
   users as usersCore,
@@ -16,6 +18,7 @@ import {
   type SaveUserOpts,
   type SaveSSOUserFunction,
   type User,
+  type WorkspaceApp,
 } from "@budibase/types"
 import { sendEmail } from "../../utilities/email"
 import {
@@ -60,6 +63,17 @@ export const save = async ({
 export const saveSSO: SaveSSOUserFunction = (user, options) =>
   save({ user, options })
 
+const getPublishedApp = (
+  workspaceId: string
+): Promise<WorkspaceApp | undefined> =>
+  db.doWithDB(workspaceId, async workspaceDb => {
+    const { rows } = await workspaceDb.allDocs<WorkspaceApp>(
+      docIds.getWorkspaceAppParams(null, { include_docs: true })
+    )
+    const apps = rows.flatMap(({ doc }) => (doc && !doc.disabled ? [doc] : []))
+    return apps.find(app => app.isDefault) ?? apps[0]
+  })
+
 export const sendWorkspaceInvitation = async ({
   inviter,
   email,
@@ -86,7 +100,10 @@ export const sendWorkspaceInvitation = async ({
   if (canEdit) {
     path = `/builder/workspace/${devId}/home`
   } else if ("url" in workspace && workspace.url) {
-    path = `/app/${workspace.url.replace(/^\//, "")}`
+    const app = await getPublishedApp(workspaceId)
+    if (app) {
+      path = posix.join("/app", workspace.url, app.url).replace(/\/$/, "")
+    }
   }
   const baseUrl = await configs.getPlatformUrl()
   const workspaceUrl =
