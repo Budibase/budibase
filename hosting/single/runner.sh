@@ -621,10 +621,10 @@ else
 fi
 
 pushd app
-pm2 start --name app "node --enable-source-maps dist/index.js"
+pm2 start --name app "npm run run:docker"
 popd
 pushd worker
-pm2 start --name worker "node --enable-source-maps dist/index.js"
+pm2 start --name worker "npm run run:docker"
 popd
 
 echo "end of runner.sh, sleeping ..."
