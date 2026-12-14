@@ -18309,6 +18309,30 @@ entries:
     version: 0.0.0-master
   - apiVersion: v2
     appVersion: develop
+    created: "2026-12-14T09:02:03.780114469Z"
+    dependencies:
+    - condition: services.couchdb.enabled
+      name: couchdb
+      repository: ""
+      version: 4.5.6
+    description: Budibase is an open source low-code platform, helping thousands of
+      teams build apps for their workplace in minutes.
+    digest: 0e0ef9840ee3f5a5199e23b2c160e9762118ea50ee6e55617582dd9c58943d05
+    icon: https://res.cloudinary.com/daog6scxm/image/upload/v1696515187/Branding/Assets/Logo/RGB/Full%20Colour/bb_logo_fullcolor_uejofd.svg
+    keywords:
+    - low-code
+    - database
+    - cluster
+    name: budibase
+    sources:
+    - https://github.com/Budibase/budibase
+    - https://budibase.com
+    type: application
+    urls:
+    - budibase-0.0.0-develop-5341-ad8cc55.tgz
+    version: 0.0.0-develop-5341-ad8cc55
+  - apiVersion: v2
+    appVersion: develop
     created: "2026-12-14T08:39:59.957254535Z"
     dependencies:
     - condition: services.couchdb.enabled
@@ -56768,4 +56792,4 @@ entries:
     urls:
     - budibase-0.0.0-develop.tgz
     version: 0.0.0-develop
-generated: "2026-12-14T08:39:59.950614597Z"
+generated: "2026-12-14T09:02:03.775875975Z"
