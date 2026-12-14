@@ -219,6 +219,18 @@ export class WorkspaceMetaStore extends BudiStore<WorkspaceMetaState> {
     await initialise(appPackage)
   }
 
+  async refreshUsedPlugins() {
+    const { appId } = get(this.store)
+    if (!appId) {
+      return
+    }
+    const { application } = await API.fetchAppPackage(appId, null)
+    this.update(state => ({
+      ...state,
+      usedPlugins: application.usedPlugins || [],
+    }))
+  }
+
   async refreshWorkspaceAppNavigation() {
     const { selectedWorkspaceApp } = get(workspaceAppStore)
     if (!selectedWorkspaceApp) {

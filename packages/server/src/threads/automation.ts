@@ -1244,7 +1244,14 @@ export async function execute(
           job.data.featureFlagOverrides || {},
           async () => {
             try {
+              const isScheduledCron =
+                job.opts?.repeat &&
+                isCronTrigger(job.data.automation.definition.trigger)
               await reloadAutomation(job)
+              if (isScheduledCron && job.data.automation.disabled) {
+                callback(null, { skipped: true })
+                return
+              }
               await context.ensureSnippetContext()
               const envVars = await sdkUtils.getEnvironmentVariables()
               await context.doInEnvironmentContext(envVars, async () => {

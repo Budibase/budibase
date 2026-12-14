@@ -2,7 +2,11 @@
   import { Icon } from "@budibase/bbui"
   import type { RestTemplate } from "@budibase/types"
 
-  export let row: RestTemplate
+  interface Props {
+    row: RestTemplate
+  }
+
+  let { row }: Props = $props()
 </script>
 
 <div class="template-icon">

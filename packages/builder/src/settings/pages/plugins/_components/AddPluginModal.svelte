@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     ModalContent,
     Label,
@@ -10,29 +10,43 @@
   } from "@budibase/bbui"
   import KeyValueBuilder from "@/components/integration/KeyValueBuilder.svelte"
   import { plugins } from "@/stores/portal"
-  import { PluginSource } from "@/constants"
+  import { PluginSource } from "@budibase/types"
+  import { errorField } from "../errors"
 
-  function opt(name, optional) {
-    if (optional) {
-      return { name, optional }
-    }
-    return { name }
+  interface SourceField {
+    name: string
+    optional?: boolean
   }
 
-  let authOptions = {
-    [PluginSource.URL]: [opt("URL"), opt("Headers", true)],
-    [PluginSource.NPM]: [opt("URL")],
-    [PluginSource.GITHUB]: [opt("URL"), opt("Github Token", true)],
-    [PluginSource.FILE]: [opt("File Upload")],
+  // Listed explicitly, because the enum's own order differs
+  const sources = [
+    PluginSource.URL,
+    PluginSource.NPM,
+    PluginSource.GITHUB,
+    PluginSource.FILE,
+  ]
+
+  const authOptions: Record<PluginSource, SourceField[]> = {
+    [PluginSource.URL]: [{ name: "URL" }, { name: "Headers", optional: true }],
+    [PluginSource.NPM]: [{ name: "URL" }],
+    [PluginSource.GITHUB]: [
+      { name: "URL" },
+      { name: "Github Token", optional: true },
+    ],
+    [PluginSource.FILE]: [{ name: "File Upload" }],
   }
-  let file
-  let source = PluginSource.GITHUB
-  let dynamicValues = {}
 
-  let validation
-  $: validation = source === "File Upload" ? file : dynamicValues["URL"]
+  let file = $state<File | null>()
+  let source = $state<PluginSource>(PluginSource.GITHUB)
+  // The URL and Github Token fields, kept when the source changes
+  let textValues = $state<Record<string, string | null | undefined>>({})
+  let headers = $state<Record<string, unknown>>()
 
-  function infoMessage(optionName) {
+  const validation = $derived(
+    source === PluginSource.FILE ? file : textValues["URL"]
+  )
+
+  function infoMessage(optionName: PluginSource) {
     switch (optionName) {
       case PluginSource.URL:
         return "Please specify a URL which directs to a built plugin TAR archive. You can provide headers if authentication is required."
@@ -45,23 +59,31 @@
     }
   }
 
+  const authFor = (source: PluginSource) => {
+    switch (source) {
+      case PluginSource.GITHUB:
+        return textValues["Github Token"]
+      case PluginSource.URL:
+        return headers
+    }
+  }
+
+  // Save is disabled until there's a file or a URL
   async function save() {
     try {
       if (source === PluginSource.FILE) {
-        await plugins.uploadPlugin(file)
+        if (file) {
+          await plugins.uploadPlugin(file)
+        }
       } else {
-        const url = dynamicValues["URL"]
-        let auth =
-          source === PluginSource.GITHUB
-            ? dynamicValues["Github Token"]
-            : source === PluginSource.URL
-              ? dynamicValues["Headers"]
-              : undefined
-        await plugins.createPlugin(source, url, auth)
+        const url = textValues["URL"]
+        if (url) {
+          await plugins.createPlugin(source, url, authFor(source))
+        }
       }
       notifications.success("Plugin added successfully.")
     } catch (err) {
-      const msg = err?.message ? err.message : JSON.stringify(err)
+      const msg = errorField(err) ?? JSON.stringify(err)
       notifications.error(`Failed to add plugin: ${msg}`)
     }
   }
@@ -76,11 +98,7 @@
 >
   <div class="form-row">
     <Label size="M">Source</Label>
-    <Select
-      placeholder={null}
-      bind:value={source}
-      options={Object.values(PluginSource)}
-    />
+    <Select bind:value={source} options={sources} />
   </div>
   <Body size="S">{infoMessage(source)}</Body>
   {#each authOptions[source] as option}
@@ -89,7 +107,7 @@
         <Label size="M">{option.name}</Label>
         <Dropzone
           gallery={false}
-          value={[file]}
+          value={file ? [file] : []}
           on:change={e => {
             if (!e.detail || e.detail.length === 0) {
               file = null
@@ -108,9 +126,9 @@
           {/if}
         </div>
         {#if option.name === "Headers"}
-          <KeyValueBuilder bind:object={dynamicValues[option.name]} />
+          <KeyValueBuilder bind:object={headers} />
         {:else}
-          <Input bind:value={dynamicValues[option.name]} />
+          <Input bind:value={textValues[option.name]} />
         {/if}
       </div>
     {/if}

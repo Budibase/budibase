@@ -239,6 +239,11 @@ export class UserDB {
    * Gets a user by ID from the global database, based on the current tenancy.
    */
   static async getUser(userId: string) {
+    if (
+      !userId.startsWith(`${dbUtils.DocumentType.USER}${dbUtils.SEPARATOR}`)
+    ) {
+      throw new HTTPError("User not found", 404)
+    }
     const user = await usersCore.getById(userId)
     if (user) {
       delete user.password

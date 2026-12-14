@@ -1,8 +1,8 @@
 import fs, { PathLike } from "fs"
+import { tarExtraction } from "@budibase/backend-core"
 import { budibaseTempDir } from "../budibaseDir"
 import { basename, isAbsolute, join, relative, resolve, sep } from "path"
 import env from "../../environment"
-import * as tar from "tar"
 
 import { v4 as uuid } from "uuid"
 
@@ -110,10 +110,7 @@ export const createTempFolder = (item: string) => {
 
 export const extractTarball = async (fromFilePath: string, toPath: string) => {
   const safePath = assertWithinTempDir(toPath)
-  await tar.extract({
-    file: fromFilePath,
-    C: safePath,
-  })
+  await tarExtraction.extract({ file: fromFilePath, cwd: safePath })
 }
 
 /**

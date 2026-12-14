@@ -8,13 +8,11 @@
     Button,
   } from "@budibase/bbui"
   import { email } from "@/stores/portal/email"
-  import {
-    type FindConfigResponse,
-    type FetchGlobalTemplateDefinitionResponse,
-  } from "@budibase/types"
+  import { type FetchGlobalTemplateDefinitionResponse } from "@budibase/types"
   import { onMount } from "svelte"
   import { bb } from "@/stores/bb"
   import { fetchSmtp } from "./utils"
+  import type { SMTPForm } from "./types"
   import { downloadFile } from "@budibase/frontend-core"
 
   const templateSchema = {
@@ -28,11 +26,12 @@
     },
   }
 
-  $: emailInfo = getEmailInfo($email.definitions)
-  $: hasCustom = ($email.templates || []).find(template => template._id)
+  const emailInfo = $derived(getEmailInfo($email.definitions))
+  const hasCustom = $derived(
+    ($email.templates || []).some(template => !!template._id)
+  )
 
-  let smtpConfig: FindConfigResponse | null
-  let loading = false
+  let smtpConfig = $state<SMTPForm | null>(null)
 
   function getEmailInfo(
     definitions: FetchGlobalTemplateDefinitionResponse | undefined
@@ -46,7 +45,7 @@
 
   onMount(async () => {
     try {
-      smtpConfig = await fetchSmtp()
+      smtpConfig = (await fetchSmtp())?.smtpConfig ?? null
       await email.fetchTemplates()
     } catch (error) {
       notifications.error("Error fetching email templates")
@@ -77,7 +76,7 @@
         >
           Export default
         </Button>
-        {#if !!hasCustom}
+        {#if hasCustom}
           <Button
             secondary
             on:click={async () => {
@@ -100,7 +99,7 @@
     <Table
       data={emailInfo}
       schema={templateSchema}
-      {loading}
+      loading={false}
       on:click={({ detail }) => {
         bb.settings(`/email/templates/${detail.purpose}`)
       }}

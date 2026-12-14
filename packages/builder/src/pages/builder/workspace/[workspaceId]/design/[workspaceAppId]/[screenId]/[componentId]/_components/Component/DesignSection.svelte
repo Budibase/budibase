@@ -3,13 +3,14 @@
   import * as ComponentStyles from "./componentStyles"
   import ComponentSettingsSection from "./ComponentSettingsSection.svelte"
   import ColorPicker from "@/components/design/settings/controls/ColorPicker.svelte"
+  import { shouldDisplaySetting } from "@budibase/frontend-core"
 
   export let componentDefinition
   export let componentInstance
   export let bindings
   export let componentBindings
 
-  const getStyles = def => {
+  const getStyles = (def, instance) => {
     if (!def?.styles?.length) {
       return [...ComponentStyles.all]
     }
@@ -21,10 +22,14 @@
     })
 
     // Add section for CSS variables if present
-    if (def?.cssVariables?.length) {
+    const cssVariables = def?.cssVariables?.filter(variable =>
+      shouldDisplaySetting(instance, variable)
+    )
+
+    if (cssVariables?.length) {
       styles.push({
         label: "Customization",
-        settings: def.cssVariables.map(variable => ({
+        settings: cssVariables.map(variable => ({
           label: variable.label,
           key: variable.variable,
           control: ColorPicker,
@@ -35,7 +40,7 @@
     return styles
   }
 
-  $: styles = getStyles(componentDefinition)
+  $: styles = getStyles(componentDefinition, componentInstance)
 </script>
 
 <!--

@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     Modal,
     ModalContent,
@@ -9,14 +9,20 @@
   } from "@budibase/bbui"
   import { getContext } from "svelte"
   import DeletePluginModal from "./DeletePluginModal.svelte"
+  import type { PluginTableRow } from "../types"
 
-  export let plugin
+  interface Props {
+    plugin: PluginTableRow
+  }
 
-  const modalContext = getContext(Context.Modal)
+  let { plugin }: Props = $props()
 
-  let deleteModal
+  // The Modal this dialog is open in, closed once the plugin is deleted
+  const modalContext = getContext<{ hide: () => void }>(Context.Modal)
 
-  $: friendlyName = plugin?.schema?.schema?.friendlyName
+  let deleteModal = $state<Modal>()
+
+  const friendlyName = $derived(plugin?.schema?.schema?.friendlyName)
 </script>
 
 <ModalContent
@@ -61,12 +67,12 @@
   </div>
 
   <div class="footer" slot="footer">
-    <Button on:click={deleteModal.show} warning>Delete</Button>
+    <Button on:click={() => deleteModal?.show()} warning>Delete</Button>
   </div>
 </ModalContent>
 
 <Modal bind:this={deleteModal}>
-  <DeletePluginModal {plugin} on:deleted={modalContext.hide} />
+  <DeletePluginModal {plugin} ondeleted={modalContext.hide} />
 </Modal>
 
 <style>

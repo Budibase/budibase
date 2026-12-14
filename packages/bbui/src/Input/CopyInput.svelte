@@ -20,13 +20,17 @@
   }
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 <div>
   <Input readonly {disabled} {value} {label} />
-  <div class="icon" on:click={() => copyToClipboard(value)}>
+  <button
+    type="button"
+    class="icon"
+    aria-label="Copy to clipboard"
+    title="Copy to clipboard"
+    on:click={() => copyToClipboard(value)}
+  >
     <Icon size="S" name="copy" />
-  </div>
+  </button>
 </div>
 
 <style>
@@ -43,6 +47,8 @@
     display: flex;
     flex-direction: row;
     box-sizing: border-box;
+    padding: 0;
+    border: 0;
     border-left: 1px solid var(--spectrum-alias-border-color);
     border-top-right-radius: var(--spectrum-alias-border-radius-regular);
     border-bottom-right-radius: var(--spectrum-alias-border-radius-regular);

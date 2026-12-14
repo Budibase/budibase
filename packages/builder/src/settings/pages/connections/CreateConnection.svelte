@@ -10,9 +10,9 @@
   import RestTemplateActionsRenderer from "./_components/RestTemplateActionsRenderer.svelte"
   import RestTemplateIconRenderer from "./_components/RestTemplateIconRenderer.svelte"
 
-  let searchValue = ""
-  let templateModal: Modal
-  let modalKey = 0
+  let searchValue = $state("")
+  let templateModal = $state<Modal>()
+  let modalKey = $state(0)
 
   const customRenderers = [
     { column: "icon", component: RestTemplateIconRenderer },
@@ -29,32 +29,40 @@
     connect: { width: "100px", align: "Right" },
   }
 
-  $: locked = $bb.settings.locked
-  $: isAdmin = sdk.users.isAdmin($auth.user)
-  $: importedSchema = isAdmin
-    ? { ...prebuiltSchema, more: { width: "40px", align: "Right" } }
-    : prebuiltSchema
-
-  $: importedTemplates = $restTemplates.templates
-    .filter(template => template.custom)
-    .sort((a, b) => a.name.localeCompare(b.name))
-  $: filteredImportedTemplates = importedTemplates.filter(template =>
-    searchValue
-      ? template.name.toLowerCase().includes(searchValue.toLowerCase())
-      : true
+  let locked = $derived($bb.settings.locked)
+  let isAdmin = $derived(sdk.users.isAdmin($auth.user))
+  let importedSchema = $derived(
+    isAdmin
+      ? { ...prebuiltSchema, more: { width: "40px", align: "Right" } }
+      : prebuiltSchema
   )
-  $: prebuiltTemplates = $restTemplates.templates
-    .filter(template => !template.custom)
-    .filter(template =>
+
+  let importedTemplates = $derived(
+    $restTemplates.templates
+      .filter(template => template.custom)
+      .sort((a, b) => a.name.localeCompare(b.name))
+  )
+  let filteredImportedTemplates = $derived(
+    importedTemplates.filter(template =>
       searchValue
         ? template.name.toLowerCase().includes(searchValue.toLowerCase())
         : true
     )
-    .sort((a, b) => a.name.localeCompare(b.name))
+  )
+  let prebuiltTemplates = $derived(
+    $restTemplates.templates
+      .filter(template => !template.custom)
+      .filter(template =>
+        searchValue
+          ? template.name.toLowerCase().includes(searchValue.toLowerCase())
+          : true
+      )
+      .sort((a, b) => a.name.localeCompare(b.name))
+  )
 
   const importSpec = () => {
     modalKey += 1
-    templateModal.show()
+    templateModal?.show()
   }
 </script>
 
@@ -125,8 +133,8 @@
 <Modal bind:this={templateModal}>
   {#key modalKey}
     <ImportRestTemplateModal
-      onCancel={() => templateModal.hide()}
-      onUploaded={() => templateModal.hide()}
+      onCancel={() => templateModal?.hide()}
+      onUploaded={() => templateModal?.hide()}
     />
   {/key}
 </Modal>

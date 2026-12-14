@@ -1,10 +1,16 @@
-<script>
-  export let row
+<script lang="ts">
+  import type { PluginTableRow } from "../types"
 
-  $: usedInApps = row?.usedInApps || []
-  $: tooltipText = usedInApps.length
-    ? usedInApps.join(", ")
-    : "Not used in any app"
+  interface Props {
+    row: PluginTableRow
+  }
+
+  let { row }: Props = $props()
+
+  const usedInApps = $derived(row?.usedInApps || [])
+  const tooltipText = $derived(
+    usedInApps.length ? usedInApps.join(", ") : "Not used in any app"
+  )
 </script>
 
 <div class="usage" title={tooltipText}>

@@ -11,13 +11,14 @@
   import OAuth2ConfigModalContent from "./OAuth2ConfigModalContent.svelte"
   import { confirm } from "@/helpers"
 
-  export let row: OAuth2Config
-
-  let modal: Modal
-
-  function onEdit() {
-    modal.show()
+  interface Props {
+    row: OAuth2Config
   }
+
+  let { row }: Props = $props()
+
+  let modal = $state<Modal>()
+
   async function onDelete() {
     await confirm({
       title: "Confirm Deletion",
@@ -28,9 +29,10 @@
         try {
           await oauth2.delete(row._id, row._rev)
           notifications.success(`Config '${row.name}' deleted successfully`)
-        } catch (e: any) {
+        } catch (e) {
           let message = "Error deleting config"
-          if (e.message) {
+          // API errors are plain objects with a message, not Error instances
+          if (typeof e === "object" && e && "message" in e && e.message) {
             message += ` - ${e.message}`
           }
           notifications.error(message)
@@ -44,7 +46,7 @@
   <div slot="control" class="control icon">
     <Icon size="S" hoverable name="dots-three" />
   </div>
-  <MenuItem on:click={onEdit} icon="pencil">Edit</MenuItem>
+  <MenuItem on:click={() => modal?.show()} icon="pencil">Edit</MenuItem>
   <MenuItem on:click={onDelete} icon="trash">Delete</MenuItem>
 </ActionMenu>
 

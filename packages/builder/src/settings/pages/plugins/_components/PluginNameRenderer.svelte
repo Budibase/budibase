@@ -1,11 +1,16 @@
-<script>
+<script lang="ts">
   import { Icon } from "@budibase/bbui"
+  import type { PluginTableRow } from "../types"
 
-  export let value
-  export let row
+  interface Props {
+    value: string
+    row: PluginTableRow
+  }
 
-  $: icon = row?.schema?.schema?.icon
-  $: friendlyName = row?.schema?.schema?.friendlyName
+  let { value, row }: Props = $props()
+
+  const icon = $derived(row?.schema?.schema?.icon)
+  const friendlyName = $derived(row?.schema?.schema?.friendlyName)
 </script>
 
 <div class="container" title={value}>

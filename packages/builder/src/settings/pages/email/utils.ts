@@ -1,49 +1,52 @@
 import { API } from "@/api"
 import { notifications } from "@budibase/bbui"
-import { Config, ConfigType, FindConfigResponse } from "@budibase/types"
+import {
+  ConfigType,
+  type Config,
+  type FindConfigResponse,
+} from "@budibase/types"
+import type { FetchedSMTP, SMTPForm } from "./types"
 
-export function hasConfig<T = any>(doc: any): doc is Config<T> {
-  return doc && typeof doc === "object" && "config" in doc
-}
+// The server returns an empty object when no config is saved
+const isSavedConfig = (doc: FindConfigResponse): doc is Config => "_id" in doc
 
-function ensureAuth(config: Config) {
-  if (!hasConfig(config)) {
-    ;(config as Config).config = {}
-  }
-  if (hasConfig(config) && config.config.auth == null) {
-    config.config.auth = {
+// A config that hasn't been saved, as the form starts it. The auth is always
+// attached for the form's purpose - it's removed on save if not required
+export const newSmtpConfig = (): SMTPForm => ({
+  type: ConfigType.SMTP,
+  config: {
+    secure: true,
+    auth: {
       type: "login",
       user: "",
       pass: "",
-    }
-  } else if (hasConfig(config) && config.config.auth) {
+    },
+  },
+})
+
+function ensureAuth(config: Config) {
+  if (config.config.auth == null) {
+    config.config.auth = newSmtpConfig().config.auth
+  } else if (config.config.auth) {
     config.config.auth.user ??= ""
     config.config.auth.pass ??= ""
   }
 }
 
-export async function fetchSmtp() {
-  let smtpConfig: FindConfigResponse | null = null
+export async function fetchSmtp(): Promise<FetchedSMTP | null> {
   try {
     // Fetch the configs for smtp
     const smtpDoc = await API.getConfig(ConfigType.SMTP)
-    if (!("_id" in smtpDoc)) {
-      smtpConfig = {
-        type: ConfigType.SMTP,
-        config: {
-          secure: true,
-        },
-      }
-    } else {
-      smtpConfig = smtpDoc
+    if (!isSavedConfig(smtpDoc)) {
+      return { smtpConfig: newSmtpConfig(), requireAuth: true }
     }
-
-    // Always attach the auth for the forms purpose -
-    // this will be removed later if required
-    ensureAuth(smtpConfig as Config)
+    // read before the auth is attached, so a config saved without a sign in
+    // doesn't load with it required
+    const requireAuth = smtpDoc.config.auth != null
+    ensureAuth(smtpDoc)
+    return { smtpConfig: smtpDoc, requireAuth }
   } catch (error) {
     notifications.error("Error fetching SMTP config")
     return null
   }
-  return smtpConfig
 }

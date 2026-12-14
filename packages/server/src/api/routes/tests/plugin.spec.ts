@@ -13,6 +13,16 @@ jest.mock("@budibase/backend-core", () => {
   }
 })
 
+// The real sockets aren't created in tests, so only the client socket's emit
+// is needed
+const mockClientAppSocketEmit = jest.fn()
+jest.mock("../../../websockets", () => ({
+  initialise: jest.fn(),
+  clientAppSocket: {
+    emit: (...args: unknown[]) => mockClientAppSocketEmit(...args),
+  },
+}))
+
 jest.mock("../../controllers/plugin/github", () => {
   const actual = jest.requireActual("../../controllers/plugin/github")
   return {
@@ -339,6 +349,19 @@ describe("/plugins", () => {
       expect(events.plugin.deleted).toHaveBeenCalledTimes(1)
     })
 
+    it("tells open builders that the plugin was deleted", async () => {
+      await createPlugin()
+
+      await request
+        .delete(`/api/plugin/plg_comment-box`)
+        .set(config.defaultHeaders())
+        .expect(200)
+
+      expect(mockClientAppSocketEmit).toHaveBeenCalledWith("plugin-delete", {
+        pluginId: "plg_comment-box",
+      })
+    })
+
     it("should handle URL encoded plugin IDs with special characters", async () => {
       await createPlugin("encoded")
       const encodedPluginId = encodeURIComponent("plg__.-encoded-plugin")
@@ -366,6 +389,10 @@ describe("/plugins", () => {
 
       expect(res.body.message).toEqual("Failed to delete plugin: Error")
       expect(events.plugin.deleted).toHaveBeenCalledTimes(0)
+      expect(mockClientAppSocketEmit).not.toHaveBeenCalledWith(
+        "plugin-delete",
+        expect.anything()
+      )
       const plugins = await getPlugins()
       expect(plugins.body).toBeDefined()
       expect(plugins.body.length).toEqual(1)
@@ -517,6 +544,10 @@ describe("/plugins", () => {
           })
           expect(plugin._id).toEqual("plg_comment-box")
           expect(events.plugin.imported).toHaveBeenCalledTimes(1)
+          expect(mockClientAppSocketEmit).toHaveBeenCalledWith(
+            "plugin-update",
+            expect.objectContaining({ name: "comment-box" })
+          )
         }
       )
     })

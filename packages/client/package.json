@@ -50,9 +50,6 @@
     "vite-plugin-css-injected-by-js": "3.5.2",
     "vitest": "^5.0.0"
   },
-  "resolutions": {
-    "loader-utils": "1.4.1"
-  },
   "nx": {
     "targets": {
       "build": {

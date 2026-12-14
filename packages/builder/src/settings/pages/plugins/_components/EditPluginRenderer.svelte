@@ -1,22 +1,31 @@
-<script>
+<script lang="ts">
   import { ActionButton, Modal, notifications } from "@budibase/bbui"
   import EditPluginModal from "./EditPluginModal.svelte"
   import { plugins } from "@/stores/portal/plugins"
+  import { errorField } from "../errors"
+  import type { PluginTableRow } from "../types"
 
-  export let row
+  interface Props {
+    row: PluginTableRow
+  }
 
-  let editPluginModal
-  let updating = false
+  let { row }: Props = $props()
+
+  let editPluginModal = $state<Modal>()
+  let updating = $state(false)
 
   const pluginUpdates = plugins.updates
 
-  $: updateInfo = $pluginUpdates.find(u => u.pluginId === row._id)
+  const updateInfo = $derived($pluginUpdates.find(u => u.pluginId === row._id))
 
   async function updatePlugin() {
-    if (updating) return
+    // The button only shows when there's an update for this row
+    if (updating || !updateInfo) return
     updating = true
     try {
-      const response = await plugins.applyUpdates({ pluginIds: [row._id] })
+      const response = await plugins.applyUpdates({
+        pluginIds: [updateInfo.pluginId],
+      })
       if (response.updated.length) {
         const result = response.updated[0]
         notifications.success(
@@ -27,8 +36,9 @@
         notifications.error(`Failed to update: ${response.failed[0].error}`)
       }
     } catch (err) {
+      const message = errorField(err)
       notifications.error(
-        err?.message ? `Update failed: ${err.message}` : "Update failed"
+        message ? `Update failed: ${message}` : "Update failed"
       )
     } finally {
       updating = false
@@ -42,7 +52,9 @@
       {updating ? "Updating..." : "Update"}
     </ActionButton>
   {/if}
-  <ActionButton size="S" on:click={editPluginModal.show}>Edit</ActionButton>
+  <ActionButton size="S" on:click={() => editPluginModal?.show()}>
+    Edit
+  </ActionButton>
 </div>
 
 <Modal bind:this={editPluginModal}>

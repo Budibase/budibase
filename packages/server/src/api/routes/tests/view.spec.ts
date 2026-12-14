@@ -249,6 +249,22 @@ describe("/views", () => {
       await assertRowUsage(rowUsage)
     })
 
+    it("does not decode a view name again after authorization", async () => {
+      await config.api.row.save(table._id!, { Price: 1000 })
+      await config.publish()
+      const headers = await config.basicRoleHeaders()
+      const encodedTableId = `%25${table._id!.slice(0, 1).charCodeAt(0).toString(16)}${table._id!.slice(1)}`
+
+      await config.api.legacyView.request
+        .get(`/api/views/${table._id}`)
+        .set(headers)
+        .expect(403)
+      await config.api.legacyView.request
+        .get(`/api/views/${encodedTableId}`)
+        .set(headers)
+        .expect(404)
+    })
+
     it("should throw an error if view doesn't exist", async () => {
       const rowUsage = await getRowUsage()
 

@@ -490,7 +490,7 @@ export async function preview(
     appId: ctx.appId,
     queryVerb: query.queryVerb,
     fields: query.fields,
-    parameters: enrichParameters({ query }),
+    ...enrichParameters({ query }),
     transformer: query.transformer,
     schema: query.schema,
     nullDefaultSupport: query.nullDefaultSupport,
@@ -561,7 +561,7 @@ async function execute(
       queryVerb: query.queryVerb,
       fields: query.fields,
       pagination: ctx.request.body.pagination,
-      parameters: enrichParameters({
+      ...enrichParameters({
         query,
         requestParameters: ctx.request.body.parameters,
       }),

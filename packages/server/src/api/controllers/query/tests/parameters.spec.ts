@@ -29,7 +29,7 @@ describe("query parameter enrichment", () => {
 
     expect(
       enrichParameters({ query: basicQuery("datasource"), requestParameters })
-    ).toEqual(requestParameters)
+    ).toEqual({ parameters: requestParameters, parameterBindings: [] })
   })
 
   it("accepts queries with no parameter definitions", () => {
@@ -37,7 +37,10 @@ describe("query parameter enrichment", () => {
       JSON.stringify({ ...basicQuery("datasource"), parameters: undefined })
     )
 
-    expect(enrichParameters({ query })).toEqual({})
+    expect(enrichParameters({ query })).toEqual({
+      parameters: {},
+      parameterBindings: [],
+    })
   })
 
   it("preserves configured bindings in defaults", () => {
@@ -46,6 +49,9 @@ describe("query parameter enrichment", () => {
       parameters: [{ name: "input", default: "{{ user.email }}" }],
     }
 
-    expect(enrichParameters({ query })).toEqual({ input: "{{ user.email }}" })
+    expect(enrichParameters({ query })).toEqual({
+      parameters: { input: "{{ user.email }}" },
+      parameterBindings: ["input"],
+    })
   })
 })

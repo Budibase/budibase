@@ -4,10 +4,8 @@ import { tracer } from "dd-trace"
 import fs from "fs"
 import fsp from "fs/promises"
 import { join } from "path"
-import * as tar from "tar"
-import { v4 as uuid } from "uuid"
+import { tarFilesToTmp } from "./tar"
 import { ObjectStoreBuckets } from "../../../constants"
-import { budibaseTempDir } from "../../../utilities/budibaseDir"
 import { streamFile } from "../../../utilities/fileSystem"
 import { ATTACHMENT_DIRECTORY, DB_EXPORT_FILE } from "./constants"
 import { createWorkspaceExportFilter } from "./filters"
@@ -23,21 +21,6 @@ export interface ExportOpts extends DBDumpOpts {
   tar?: boolean
   excludeRows?: boolean
   encryptPassword?: string
-}
-
-async function tarFilesToTmp(tmpDir: string, files: string[]) {
-  const fileName = `${uuid()}.tar.gz`
-  const exportFile = join(budibaseTempDir(), fileName)
-  await tar.create(
-    {
-      gzip: true,
-      file: exportFile,
-      noDirRecurse: false,
-      cwd: tmpDir,
-    },
-    files
-  )
-  return exportFile
 }
 
 /**
@@ -161,7 +144,10 @@ export const exportWorkspace: ExportWorkspaceFn = async (
     // if tar requested, return where the tarball is
     if (config?.tar) {
       // now the tmpPath contains both the DB export and attachments, tar this
-      const tarPath = await tarFilesToTmp(tmpPath, await fsp.readdir(tmpPath))
+      const tarPath = await tarFilesToTmp({
+        tmpDir: tmpPath,
+        files: await fsp.readdir(tmpPath),
+      })
       // cleanup the tmp export files as tarball returned
       await fsp.rm(tmpPath, { recursive: true, force: true })
 

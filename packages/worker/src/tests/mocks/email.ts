@@ -25,6 +25,7 @@ export interface Email {
   cc: Address[]
   from: Address[]
   html: string
+  subject: string
   to: Address[]
 }
 
@@ -46,6 +47,10 @@ export class Mailserver {
     return () => {
       this.listeners.delete(listener)
     }
+  }
+
+  get emailCount() {
+    return this.emails.length
   }
 
   deleteAllEmail() {
@@ -108,6 +113,7 @@ function parseEmail(message: ParsedMail, session: SMTPServerSession): Email {
     cc,
     from: getAddresses(message.from),
     html: message.html,
+    subject: message.subject || "",
     to,
   }
 }
