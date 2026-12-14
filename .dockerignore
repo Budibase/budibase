@@ -12,4 +12,4 @@ packages/server/scripts/
 !package.json
 !yarn.lock
 !lerna.json
-!.yarnrc
+!.yarnrc.yml
