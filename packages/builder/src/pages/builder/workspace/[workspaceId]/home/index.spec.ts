@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte"
 import type {
+  ImportProjectResponse,
   PreviewProjectAssignmentRequest,
   PreviewProjectAssignmentResponse,
   ProjectResponse,
@@ -15,6 +16,7 @@ import MockControllableModal from "@/test/mocks/MockControllableModal.svelte"
 import MockModalContent from "@/test/mocks/MockModalContent.svelte"
 import MockSelect from "@/test/mocks/MockSelect.svelte"
 import MockSlot from "@/test/mocks/MockSlot.svelte"
+import { notifications } from "@budibase/bbui"
 
 const mocks = vi.hoisted(() => {
   const createStore = <T>(initial: T) => {
@@ -50,14 +52,16 @@ const mocks = vi.hoisted(() => {
   ]
   return {
     createStore,
+    renderTemplateFlow: vi.fn(),
     apps,
     projects: createStore<ProjectResponse[]>([]),
+    workspace: createStore({ appId: "app_dev_test", name: "Team workspace" }),
     workspaceApps: createStore({ workspaceApps: apps }),
     ensureFetched: vi.fn().mockResolvedValue(undefined),
     fetchProjects: vi.fn(),
     hasFetchedProjects: vi.fn().mockReturnValue(true),
     fetchAgents: vi.fn().mockResolvedValue(undefined),
-    refreshWorkspace: vi.fn().mockResolvedValue(undefined),
+    refreshWorkspace: vi.fn().mockResolvedValue(true),
     previewAssignment:
       vi.fn<
         (
@@ -146,10 +150,9 @@ vi.mock("@roxi/routify", () => ({
 }))
 
 vi.mock("@/stores/builder", () => ({
-  workspaceStore: Object.assign(
-    mocks.createStore({ appId: "app_dev_test", name: "Team workspace" }),
-    { refresh: mocks.refreshWorkspace }
-  ),
+  workspaceStore: Object.assign(mocks.workspace, {
+    refresh: mocks.refreshWorkspace,
+  }),
   automationStore: Object.assign(mocks.automations, {
     actions: { delete: mocks.deleteResource },
   }),
@@ -165,6 +168,7 @@ vi.mock("@/stores/builder", () => ({
 vi.mock("@/stores/portal", () => ({
   auth: mocks.createStore({ user: { _id: "user_builder" } }),
   enrichedApps: mocks.createStore([]),
+  featureFlags: mocks.createStore({}),
   licensing: mocks.createStore({ isEnterprisePlan: true }),
   agentsStore: Object.assign(mocks.agents, {
     fetchAgents: mocks.fetchAgents,
@@ -256,6 +260,9 @@ vi.mock(
   "./_components/HomeProjectTabs.svelte",
   () => import("@/test/mocks/MockSlot.svelte")
 )
+vi.mock("./_components/ProjectTemplateFlow.svelte", () => ({
+  default: mocks.renderTemplateFlow,
+}))
 vi.mock(
   "./_components/ProjectReadme.svelte",
   () => import("@/test/mocks/MockSlot.svelte")
@@ -297,6 +304,8 @@ describe("workspace home project assignments", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    mocks.workspace.set({ appId: "app_dev_test", name: "Team workspace" })
+    mocks.refreshWorkspace.mockResolvedValue(true)
     mocks.workspaceApps.set({ workspaceApps: mocks.apps })
     mocks.projects.set(
       ["operations", "reporting", "finance"].map(name => ({
@@ -678,5 +687,126 @@ describe("workspace home project assignments", () => {
     expect(mocks.notifications.success).not.toHaveBeenCalled()
     expect(mocks.deleteResource).not.toHaveBeenCalled()
     expect(mocks.refreshWorkspace).not.toHaveBeenCalled()
+  })
+})
+
+describe("workspace home import completion", () => {
+  const response: ImportProjectResponse = {
+    project: {
+      _id: "project_imported",
+      _rev: "1-imported",
+      name: "Imported project",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+    resources: { [ResourceType.PROJECT]: ["project_imported"] },
+    requirements: [
+      {
+        type: "agent_ai_config",
+        resourceId: "agent_imported",
+        name: "Imported agent",
+        reason: "Choose an AI model.",
+      },
+    ],
+    unsupportedContent: [],
+  }
+
+  const deferRefresh = () => {
+    const pending = Promise.withResolvers<boolean>()
+    mocks.refreshWorkspace.mockReturnValueOnce(pending.promise)
+    return pending
+  }
+
+  const renderCurrentImport = async () => {
+    const rendered = render(WorkspaceHome)
+    const [, props] = mocks.renderTemplateFlow.mock.lastCall!
+    const completed = props.onImported({
+      workspaceId: "app_dev_test",
+      response,
+    })
+    await tick()
+    return { ...rendered, completed }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.workspace.set({ appId: "app_dev_test", name: "Team workspace" })
+    mocks.workspaceApps.set({ workspaceApps: mocks.apps })
+    mocks.projects.set([response.project])
+    mocks.refreshWorkspace.mockReset().mockResolvedValue(true)
+    mocks.hasFetchedProjects.mockReturnValue(true)
+    mocks.fetchProjects.mockImplementation(async () => get(mocks.projects))
+    mocks.ensureFetched.mockImplementation(async () => get(mocks.projects))
+    history.replaceState({}, "", "/builder/workspace/app_dev_test/home")
+  })
+
+  afterEach(() => {
+    history.replaceState({}, "", "/")
+  })
+
+  it("shows the imported project setup after refreshing the current workspace", async () => {
+    const { completed } = await renderCurrentImport()
+    await completed
+    await tick()
+    expect(
+      screen.getByRole("button", { name: "Configure Imported agent" })
+    ).toBeInTheDocument()
+    expect(mocks.refreshWorkspace).toHaveBeenCalledOnce()
+    expect(notifications.warning).not.toHaveBeenCalled()
+  })
+
+  it("shows setup when a newer refresh takes over in the same workspace", async () => {
+    mocks.refreshWorkspace.mockResolvedValueOnce(false)
+
+    const { completed } = await renderCurrentImport()
+    await completed
+    await tick()
+    expect(
+      screen.getByRole("button", { name: "Configure Imported agent" })
+    ).toBeInTheDocument()
+    expect(mocks.refreshWorkspace).toHaveBeenCalledOnce()
+    expect(notifications.warning).not.toHaveBeenCalled()
+  })
+
+  it("keeps an earlier import summary closed after switching workspace during refresh", async () => {
+    const pending = deferRefresh()
+    const { completed } = await renderCurrentImport()
+
+    mocks.workspace.set({ appId: "app_dev_other", name: "Other workspace" })
+    pending.resolve(true)
+    await completed
+    await tick()
+
+    expect(
+      screen.queryByRole("button", { name: "Configure Imported agent" })
+    ).not.toBeInTheDocument()
+    expect(notifications.warning).not.toHaveBeenCalled()
+  })
+
+  it("ignores an earlier import refresh failure after switching workspace", async () => {
+    const pending = deferRefresh()
+    const { completed } = await renderCurrentImport()
+
+    mocks.workspace.set({ appId: "app_dev_other", name: "Other workspace" })
+    pending.reject(new Error("Refresh unavailable"))
+    await completed
+    await tick()
+
+    expect(
+      screen.queryByRole("button", { name: "Configure Imported agent" })
+    ).not.toBeInTheDocument()
+    expect(notifications.warning).not.toHaveBeenCalled()
+  })
+
+  it("ignores an import refresh failure after leaving workspace home", async () => {
+    const pending = deferRefresh()
+    const { unmount, completed } = await renderCurrentImport()
+
+    unmount()
+    pending.reject(new Error("Refresh unavailable"))
+    await completed
+    await tick()
+
+    expect(notifications.warning).not.toHaveBeenCalled()
   })
 })
