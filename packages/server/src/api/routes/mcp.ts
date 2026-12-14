@@ -5,6 +5,10 @@ import { context, env } from "@budibase/backend-core"
 import type { Ctx } from "@budibase/types"
 import { isDevWorkspaceID } from "../../db/utils"
 import {
+  componentCatalogInput,
+  getComponentCatalog,
+} from "../../mcp/componentCatalog"
+import {
   appInput,
   createApp,
   createAppInput,
@@ -133,7 +137,7 @@ export const handleMcpRequest = async (ctx: Ctx) => {
     "create_app",
     {
       description:
-        "Create an app in the configured development workspace. Supply a name and a URL path segment.",
+        "Create an app in the configured development workspace. Supply a name and a URL path starting with '/', such as /request-tracker.",
       inputSchema: createAppInput,
     },
     input => run("create_app", () => createApp(input))
@@ -148,10 +152,19 @@ export const handleMcpRequest = async (ctx: Ctx) => {
     input => run("create_table", () => createTable(input))
   )
   server.registerTool(
+    "get_component_catalog",
+    {
+      description:
+        "Discover standard components without creating an app. Omit types to list component IDs and names. Pass full IDs in types to get settings, defaults, and create_screen examples where available.",
+      inputSchema: componentCatalogInput,
+    },
+    input => run("get_component_catalog", () => getComponentCatalog(input))
+  )
+  server.registerTool(
     "create_screen",
     {
       description:
-        "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. For a table-backed Form Block use @budibase/standard-components/formblock with settings dataSource {type: table, tableId, resourceId}, actionType Create, and fields [{name, active}].",
+        "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. Use get_component_catalog to discover component IDs, settings, and examples. For a table-backed Form Block use @budibase/standard-components/formblock with settings dataSource {type: table, tableId, resourceId}, actionType Create, and fields [{name, active}].",
       inputSchema: createScreenInput,
     },
     input => run("create_screen", () => createScreen(input))
