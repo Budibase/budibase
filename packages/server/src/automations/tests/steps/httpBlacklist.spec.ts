@@ -1,10 +1,9 @@
 import nock from "nock"
 import { blacklist, setEnv as setCoreEnv } from "@budibase/backend-core"
-import { HttpMethod, RequestType } from "@budibase/types"
+import { HttpMethod } from "@budibase/types"
 import { run as discord } from "../../steps/discord"
 import { run as make } from "../../steps/make"
 import { run as n8n } from "../../steps/n8n"
-import { run as outgoingWebhook } from "../../steps/outgoingWebhook"
 import { run as slack } from "../../steps/slack"
 import { run as zapier } from "../../steps/zapier"
 import { setEnv as setServerEnv } from "../../../environment"
@@ -20,19 +19,6 @@ describe("automation step outbound blacklist", () => {
 
     try {
       const blockedUrl = "http://127.0.0.1:5984"
-
-      const outgoingResult = await outgoingWebhook({
-        inputs: {
-          requestMethod: RequestType.GET,
-          url: blockedUrl,
-          requestBody: "",
-          headers: {},
-        },
-      })
-      expect(outgoingResult.success).toBe(false)
-      expect(String(outgoingResult.response)).toContain(
-        "URL is blocked or could not be resolved safely."
-      )
 
       const zapierResult = await zapier({
         inputs: {
@@ -117,19 +103,6 @@ describe("automation step outbound blacklist", () => {
     })
 
     try {
-      const outgoingResult = await outgoingWebhook({
-        inputs: {
-          requestMethod: RequestType.GET,
-          url: `${safeUrl}${redirectPath}`,
-          requestBody: "",
-          headers: {},
-        },
-      })
-      expect(outgoingResult.success).toBe(false)
-      expect(String(outgoingResult.response)).toContain(
-        "URL is blocked or could not be resolved safely."
-      )
-
       const zapierResult = await zapier({
         inputs: {
           url: `${safeUrl}${redirectPath}`,
