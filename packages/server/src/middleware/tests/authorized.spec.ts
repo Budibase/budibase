@@ -32,6 +32,7 @@ class TestConfiguration {
     this.throw = jest.fn()
     this.headers = {}
     this.ctx = {
+      state: {},
       headers: {},
       path: "",
       request: {
@@ -135,6 +136,18 @@ describe("Authorization middleware", () => {
       await config.executeMiddleware()
 
       expect(config.throw).toHaveBeenCalledWith(403, "Not Authorized")
+    })
+
+    it("rejects builder access from an embed SSO session", async () => {
+      config.setMiddlewareRequiredPermission(PermissionType.BUILDER)
+      config.ctx.state.embedSSOWorkspaceId = "app_test"
+      config.setUser({ builder: { global: true } })
+      await config.executeMiddleware()
+      expect(config.throw).toHaveBeenCalledWith(
+        403,
+        "Embed SSO sessions cannot access builder APIs"
+      )
+      expect(config.next).not.toHaveBeenCalled()
     })
 
     it("passes on to next() middleware if the user has resource permission", async () => {

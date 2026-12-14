@@ -8,6 +8,7 @@
   import { Grid } from "@budibase/frontend-core"
   import { processStringSync } from "@budibase/string-templates"
   import { enrichGridConditions } from "@/utils/conditions"
+  import { applyVisibleColumns } from "@/utils/visibleColumns"
   import { UILogicalOperator, EmptyFilterOption } from "@budibase/types"
 
   // table is actually any datasource, but called table for legacy compatibility
@@ -23,6 +24,7 @@
   export let initialSortOrder = null
   export let fixedRowHeight = null
   export let columns = null
+  export let visibleColumns = null
   export let onRowClick = null
   export let buttons = null
   export let buttonsCollapsed = false
@@ -56,7 +58,12 @@
   $: darkMode = !currentTheme?.includes("light")
   $: parsedColumns = getParsedColumns(columns)
   $: enrichedButtons = enrichButtons(buttons)
-  $: schemaOverrides = getSchemaOverrides(parsedColumns, $context)
+  $: datasourceSchema = gridContext?.schema ?? readable(null)
+  $: schemaOverrides = applyVisibleColumns({
+    overrides: getSchemaOverrides(parsedColumns, $context),
+    visibleColumns,
+    schema: $datasourceSchema,
+  })
   $: selectedRows = deriveSelectedRows(gridContext)
   $: styles = patchStyles($component.styles, minHeight)
   $: rowMap = gridContext?.rowLookupMap
