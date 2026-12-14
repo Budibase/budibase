@@ -5,13 +5,13 @@ import { context, env } from "@budibase/backend-core"
 import type { Ctx } from "@budibase/types"
 import { isDevWorkspaceID } from "../../db/utils"
 import {
-  addFormField,
   appInput,
-  createInput,
-  createRequestApp,
-  editInput,
   getRequestApp,
   listRequestApps,
+  updateScreen,
+  updateScreenInput,
+  updateTable,
+  updateTableInput,
 } from "../../mcp/requestForms"
 
 const digest = (value: string) =>
@@ -72,37 +72,37 @@ export const handleMcpRequest = async (ctx: Ctx) => {
     "inspect_workspace",
     {
       description:
-        "List request apps created by MCP in the configured development workspace.",
+        "List existing request apps in the configured development workspace.",
     },
     () =>
       run("inspect_workspace", async () => ({ apps: await listRequestApps() }))
   )
   server.registerTool(
-    "create_request_app",
-    {
-      description:
-        "Create a request app with one native table and one submission form. All fields are text.",
-      inputSchema: createInput,
-    },
-    input => run("create_request_app", () => createRequestApp(input))
-  )
-  server.registerTool(
     "get_app_structure",
     {
       description:
-        "Read a request app's table fields, screen revision and Builder link.",
+        "Read the table and screen IDs and revisions, the table columns, and the form component ID and field bindings.",
       inputSchema: appInput,
     },
     input => run("get_app_structure", () => getRequestApp(input))
   )
   server.registerTool(
-    "add_form_field",
+    "update_table",
     {
       description:
-        "Add an optional text field to the existing request table and form. Get the current screen revision first.",
-      inputSchema: editInput,
+        "Apply typed patches to a native request table. add_column adds an optional text column. This tool changes only the table.",
+      inputSchema: updateTableInput,
     },
-    input => run("add_form_field", () => addFormField(input))
+    input => run("update_table", () => updateTable(input))
+  )
+  server.registerTool(
+    "update_screen",
+    {
+      description:
+        "Apply typed patches to a request screen. bind_form_field adds an existing column from the form's bound table to the specified form component. This tool changes only the screen.",
+      inputSchema: updateScreenInput,
+    },
+    input => run("update_screen", () => updateScreen(input))
   )
 
   await server.connect(transport)

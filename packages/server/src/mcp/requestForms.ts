@@ -1,10 +1,5 @@
-import { randomUUID } from "node:crypto"
-import { context, events, roles } from "@budibase/backend-core"
-import {
-  FieldType,
-  INTERNAL_TABLE_SOURCE_ID,
-  TableSourceType,
-} from "@budibase/types"
+import { context } from "@budibase/backend-core"
+import { FieldType } from "@budibase/types"
 import type {
   Component,
   Screen,
@@ -13,7 +8,6 @@ import type {
   WorkspaceApp,
 } from "@budibase/types"
 import { z } from "zod"
-import { defaultAppNavigator } from "../constants/definitions"
 import sdk from "../sdk"
 
 const route = "/request"
@@ -28,32 +22,47 @@ const fieldName = z
     name => !Object.prototype.hasOwnProperty.call(Object.prototype, name),
     "Reserved field name"
   )
-const field = z.object({ name: fieldName, required: z.boolean() })
-export const createInput = z.object({
-  name: fieldName,
-  fields: z.array(field).min(1).max(12),
-})
 export const appInput = z.object({ appId: z.string().min(1) })
-export const editInput = appInput.extend({
-  fieldName,
-  screenRevision: z.string().min(1),
+
+const revision = z.string().min(1)
+export const updateTableInput = z.strictObject({
+  tableId: z.string().min(1),
+  expectedRevision: revision,
+  patches: z
+    .array(
+      z.strictObject({
+        op: z.literal("add_column"),
+        name: fieldName,
+        type: z.literal("string"),
+        required: z.literal(false),
+      })
+    )
+    .min(1)
+    .max(12),
+})
+export const updateScreenInput = z.strictObject({
+  screenId: z.string().min(1),
+  expectedRevision: revision,
+  patches: z
+    .array(
+      z.strictObject({
+        op: z.literal("bind_form_field"),
+        componentId: z.string().min(1),
+        columnName: fieldName,
+      })
+    )
+    .min(1)
+    .max(12),
 })
 
-const column = ({
-  name,
-  required,
-}: z.infer<typeof field>): TableSchema[string] => ({
+const formFields = z.array(
+  z.union([z.string(), z.looseObject({ name: z.string() })])
+)
+
+const column = ({ name }: { name: string }): TableSchema[string] => ({
   name,
   type: FieldType.STRING,
-  constraints: { type: "string", presence: required },
-})
-
-const component = (name: string, type: string): Component => ({
-  _id: randomUUID(),
-  _instanceName: name,
-  _component: type,
-  _styles: { normal: {}, hover: {}, active: {}, selected: {} },
-  _children: [],
+  constraints: { type: "string", presence: false },
 })
 
 const findScreen = async (app: WorkspaceApp) =>
@@ -89,16 +98,27 @@ const describe = ({
   app,
   screen,
   table,
+  form,
 }: {
   app: WorkspaceApp
   screen: Screen
   table: Table
+  form: Component
 }) => ({
   name: app.name,
   appId: app._id,
   screenId: screen._id,
   screenRevision: screen._rev,
   tableId: table._id,
+  tableRevision: table._rev,
+  formComponentId: form._id,
+  formFields: formFields
+    .parse(form.fields)
+    .map(field =>
+      typeof field === "string"
+        ? { name: field, active: true }
+        : { name: field.name, active: field.active !== false }
+    ),
   fields: Object.values(table.schema)
     .filter(field => !field.autocolumn)
     .map(field => ({
@@ -135,131 +155,94 @@ const load = async ({ appId }: z.infer<typeof appInput>) => {
 export const getRequestApp = async (input: z.infer<typeof appInput>) =>
   describe(await load(input))
 
-export const createRequestApp = async ({
-  name,
-  fields,
-}: z.infer<typeof createInput>) => {
-  if (
-    new Set(fields.map(field => field.name.toLowerCase())).size !==
-    fields.length
-  ) {
-    throw new Error("Field names must be distinct.")
-  }
-
-  return sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const url = appPrefix + name.toLowerCase().replaceAll(" ", "-")
-    const app =
-      (await sdk.workspaceApps.fetch()).find(app => app.url === url) ??
-      (await sdk.workspaceApps.create({
-        name,
-        url,
-        navigation: defaultAppNavigator(name),
-        isDefault: false,
-        projectIds: await sdk.projects.resolveProjectIds(undefined),
-      }))
-    const existing = await findScreen(app)
-    if (existing) {
-      return getRequestApp({ appId: app._id! })
-    }
-
-    // The app ID makes the table name stable across retries after a screen-save failure.
-    const tableName = `${name} requests (${app._id})`
-    const table =
-      (await sdk.tables.getAllInternalTables()).find(
-        table => table.name === tableName
-      ) ??
-      (await sdk.tables.create({
-        type: "table",
-        name: tableName,
-        sourceId: INTERNAL_TABLE_SOURCE_ID,
-        sourceType: TableSourceType.INTERNAL,
-        schema: Object.fromEntries(
-          fields.map(field => [field.name, column(field)])
-        ),
-        primaryDisplay: fields[0].name,
-        projectIds: app.projectIds,
-      }))
-
-    const form = {
-      ...component("Request form", formComponent),
-      actionType: "Create",
-      title: name,
-      showSaveButton: true,
-      saveButtonLabel: "Submit request",
-      buttonPosition: "bottom",
-      dataSource: {
-        type: "table",
-        label: table.name,
-        resourceId: table._id,
-        tableId: table._id,
-      },
-      fields: fields.map(({ name }) => ({ name, active: true })),
-    }
-    const screen = await sdk.screens.create({
-      workspaceAppId: app._id!,
-      name: "Request form",
-      width: "Large",
-      showNavigation: false,
-      routing: {
-        route,
-        roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
-        homeScreen: true,
-      },
-      props: {
-        ...component("Request form", "@budibase/standard-components/container"),
-        layout: "flex",
-        direction: "column",
-        size: "grow",
-        gap: "M",
-        _children: [form],
-      },
-    })
-    await events.screen.created(screen)
-    return describe({ app, screen, table })
-  })
-}
-
-export const addFormField = async ({
-  appId,
-  fieldName: name,
-  screenRevision,
-}: z.infer<typeof editInput>) =>
+export const updateTable = async ({
+  tableId,
+  expectedRevision,
+  patches,
+}: z.infer<typeof updateTableInput>) =>
   sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const { app, screen, form, table } = await load({ appId })
-    if (screen._rev !== screenRevision) {
-      throw new Error("The form changed. Inspect it again before editing.")
-    }
-    const configuredFields = z
-      .array(z.union([z.string(), z.looseObject({ name: z.string() })]))
-      .safeParse(form.fields)
-    if (!configuredFields.success) {
-      throw new Error("The form's field configuration is unsupported.")
-    }
-
-    const existing = Object.values(table.schema).find(
-      field => field.name.toLowerCase() === name.toLowerCase()
+    const apps = await listRequestApps()
+    const table = (await sdk.tables.getAllInternalTables()).find(
+      table =>
+        table._id === tableId &&
+        apps.some(app => table.name === `${app.name} requests (${app.appId})`)
     )
-    if (
-      existing &&
-      (existing.name !== name ||
-        existing.type !== FieldType.STRING ||
-        existing.constraints?.presence)
-    ) {
-      throw new Error("A different column already uses that name.")
+    if (!table) {
+      throw new Error("Request table not found in the configured workspace.")
     }
-    if (
-      configuredFields.data.some(
-        field => (typeof field === "string" ? field : field.name) === name
-      )
-    ) {
-      return describe({ app, screen, table })
+    if (table._rev !== expectedRevision) {
+      throw new Error("The table changed. Inspect it again before editing.")
     }
 
-    if (!existing) {
-      table.schema[name] = column({ name, required: false })
-      await sdk.tables.update(table)
+    const names = new Set(
+      Object.keys(table.schema).map(name => name.toLowerCase())
+    )
+    for (const patch of patches) {
+      const key = patch.name.toLowerCase()
+      if (names.has(key)) {
+        throw new Error(`Column "${patch.name}" already exists.`)
+      }
+      names.add(key)
+      table.schema[patch.name] = column(patch)
     }
-    form.fields = [...configuredFields.data, { name, active: true }]
-    const savedScreen = await sdk.screens.update(screen)
-    return describe({ app, screen: savedScreen, table })
+    await sdk.tables.update(table)
+    const saved = await sdk.tables.getTable(tableId)
+    return {
+      tableId,
+      tableRevision: saved._rev,
+      addedColumns: patches.map(patch => patch.name),
+    }
+  })
+
+export const updateScreen = async ({
+  screenId,
+  expectedRevision,
+  patches,
+}: z.infer<typeof updateScreenInput>) =>
+  sdk.projects.doWithProjectAssignmentsLock(async () => {
+    const apps = await listRequestApps()
+    const target = (
+      await sdk.screens.fetch(undefined, { repairMissingWorkspaceAppId: false })
+    ).find(
+      screen =>
+        screen._id === screenId &&
+        screen.routing.route === route &&
+        apps.some(app => app.appId === screen.workspaceAppId)
+    )
+    if (!target) {
+      throw new Error("Request screen not found in the configured workspace.")
+    }
+    const { app, screen, form, table } = await load({
+      appId: target.workspaceAppId,
+    })
+    if (screen._id !== screenId || screen._rev !== expectedRevision) {
+      throw new Error("The screen changed. Inspect it again before editing.")
+    }
+
+    const fields = formFields.parse(form.fields)
+    const names = new Set(
+      fields.map(field => (typeof field === "string" ? field : field.name))
+    )
+    for (const patch of patches) {
+      if (patch.componentId !== form._id) {
+        throw new Error(
+          "The target form component was not found on the screen."
+        )
+      }
+      if (!Object.hasOwn(table.schema, patch.columnName)) {
+        throw new Error(
+          `Column "${patch.columnName}" does not exist on the form's table.`
+        )
+      }
+      if (names.has(patch.columnName)) {
+        throw new Error(
+          `Column "${patch.columnName}" already has a form field.`
+        )
+      }
+      names.add(patch.columnName)
+      fields.push({ name: patch.columnName, active: true })
+    }
+    form.fields = fields
+    const saved = await sdk.screens.update(screen)
+    return describe({ app, screen: saved, table, form })
   })
