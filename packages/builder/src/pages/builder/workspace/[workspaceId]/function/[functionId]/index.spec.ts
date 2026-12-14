@@ -69,11 +69,10 @@ vi.mock("@budibase/bbui", async () => ({
   Button: MockFunctionButton,
   Heading: MockComponent,
   Helpers: { uuid: vi.fn().mockReturnValue("test-session") },
-  Icon: MockComponent,
   ProgressCircle: MockComponent,
   Tab: MockComponent,
   Tabs: MockComponent,
-  notifications: { success: mocks.notificationsSuccess },
+  notifications: { success: mocks.notificationsSuccess, error: vi.fn() },
 }))
 vi.mock("@/components/common/TopBar.svelte", () => ({
   default: MockFunctionTopBar,
@@ -116,6 +115,388 @@ describe("Function editor route", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it("shows build success before returning to the disabled Build function button", async () => {
+    const fn = createFunction("function-a")
+    mocks.fetchOne.mockResolvedValue(fn)
+    mocks.build.mockResolvedValue({ ...fn, readiness: "ready" })
+    mocks.available.set(true)
+    render(FunctionPage)
+
+    const buildButton = await screen.findByRole("button", {
+      name: "Build function",
+    })
+    vi.useFakeTimers()
+    await fireEvent.click(buildButton)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const success = screen.getByRole("button", { name: "Build succeeded" })
+    expect(success).toBeDisabled()
+    expect(success.closest(".code-actions")).toHaveClass("build-succeeded")
+    expect(success.querySelector(".ph-fill.ph-check-circle")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    )
+
+    await act(() => vi.advanceTimersByTimeAsync(4000))
+    expect(
+      screen.getByRole("button", { name: "Build function" })
+    ).toBeDisabled()
+    expect(buildButton.closest(".code-actions")).not.toHaveClass(
+      "build-succeeded"
+    )
+    expect(buildButton.querySelector(".ph-check-circle")).toBeNull()
+  })
+
+  it("shows a retry action after a failed build", async () => {
+    const fn = createFunction("function-a")
+    mocks.fetchOne.mockResolvedValue(fn)
+    mocks.build.mockResolvedValue({ ...fn, readiness: "build_failed" })
+    mocks.available.set(true)
+    render(FunctionPage)
+
+    const buildButton = await screen.findByRole("button", {
+      name: "Build function",
+    })
+    vi.useFakeTimers()
+    await fireEvent.click(buildButton)
+    await act(() => vi.advanceTimersByTimeAsync(4000))
+
+    expect(screen.getByRole("button", { name: "Retry build" })).toBeEnabled()
+  })
+
+  it("builds the saved revision when clicked before autosave starts", async () => {
+    const fn = { ...createFunction("function-a"), readiness: "ready" as const }
+    const savedFunction = {
+      ...createFunction("function-a"),
+      _rev: "2",
+      source: "edited source",
+    }
+    mocks.fetchOne.mockResolvedValue(fn)
+    mocks.save.mockResolvedValue(savedFunction)
+    mocks.build.mockResolvedValue({ ...savedFunction, readiness: "ready" })
+    mocks.available.set(true)
+    render(FunctionPage)
+
+    const editor = await screen.findByRole("textbox")
+    expect(
+      screen.getByRole("button", { name: "Build function" })
+    ).toBeDisabled()
+    vi.useFakeTimers()
+    await fireEvent.input(editor, { target: { value: savedFunction.source } })
+    const buildButton = screen.getByRole("button", { name: "Build function" })
+    expect(buildButton).toBeEnabled()
+    await fireEvent.click(buildButton)
+    await act(() => vi.advanceTimersByTimeAsync(500))
+
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+      fn,
+      expect.objectContaining({ source: savedFunction.source })
+    )
+    expect(mocks.build).toHaveBeenCalledExactlyOnceWith(savedFunction)
+  })
+
+  it("shows the save error and lets the user retry without building stale code", async () => {
+    const fn = createFunction("function-a")
+    const savedFunction = { ...fn, _rev: "2", source: "edited source" }
+    mocks.fetchOne.mockResolvedValue(fn)
+    mocks.save
+      .mockRejectedValueOnce(new Error("Save failed"))
+      .mockResolvedValueOnce(savedFunction)
+    mocks.build.mockResolvedValue({ ...savedFunction, readiness: "ready" })
+    mocks.available.set(true)
+    render(FunctionPage)
+
+    const editor = await screen.findByRole("textbox")
+    vi.useFakeTimers()
+    await fireEvent.input(editor, { target: { value: savedFunction.source } })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Build function" })
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole("alert")).toHaveTextContent("Save failed")
+    expect(mocks.build).not.toHaveBeenCalled()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Build function" })
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(mocks.build).toHaveBeenCalledExactlyOnceWith(savedFunction)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("does not start the build when the user switches Functions during its save", async () => {
+    let resolveSave: (value: FunctionResponse) => void = () => undefined
+    const pendingSave = new Promise<FunctionResponse>(resolve => {
+      resolveSave = resolve
+    })
+    mocks.fetchOne.mockImplementation(async (id: string) => createFunction(id))
+    mocks.save.mockReturnValueOnce(pendingSave)
+    mocks.available.set(true)
+    render(FunctionPage)
+
+    const editor = await screen.findByRole("textbox")
+    await fireEvent.input(editor, { target: { value: "A edited" } })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Build function" })
+    )
+    expect(screen.getByRole("button", { name: "Preparing..." })).toBeDisabled()
+
+    mocks.params.set({ workspaceId: "app_dev_one", functionId: "function-b" })
+    await waitFor(() =>
+      expect(screen.getByTestId("function-name")).toHaveTextContent(
+        "function-b"
+      )
+    )
+    expect(screen.getByRole("button", { name: "Build function" })).toBeEnabled()
+    await act(async () => {
+      resolveSave({
+        ...createFunction("function-a"),
+        _rev: "2",
+        source: "A edited",
+      })
+      await pendingSave
+    })
+
+    expect(mocks.build).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Build function" })).toBeEnabled()
+  })
+
+  it("keeps the selected Function in view when a previous build finishes", async () => {
+    let resolveBuild: (value: FunctionResponse) => void = () => undefined
+    const pendingBuild = new Promise<FunctionResponse>(resolve => {
+      resolveBuild = resolve
+    })
+    const functionA = createFunction("function-a")
+    mocks.fetchOne.mockImplementation(async (id: string) => createFunction(id))
+    mocks.build.mockReturnValueOnce(pendingBuild)
+    mocks.available.set(true)
+    render(FunctionPage)
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Build function" })
+    )
+    await waitFor(() => expect(mocks.build).toHaveBeenCalledWith(functionA))
+    mocks.params.set({ workspaceId: "app_dev_one", functionId: "function-b" })
+    await waitFor(() =>
+      expect(screen.getByTestId("function-name")).toHaveTextContent(
+        "function-b"
+      )
+    )
+    await act(async () => {
+      resolveBuild({ ...functionA, readiness: "ready" })
+      await pendingBuild
+    })
+
+    expect(screen.getByTestId("function-name")).toHaveTextContent("function-b")
+    expect(screen.getByRole("button", { name: "Build function" })).toBeEnabled()
+    expect(screen.queryByText("Build succeeded")).not.toBeInTheDocument()
+  })
+
+  it("builds another Function while a build is pending and saves edits on return", async () => {
+    let finishA: (value: FunctionResponse) => void = () => undefined
+    let finishB: (value: FunctionResponse) => void = () => undefined
+    const pendingA = new Promise<FunctionResponse>(resolve => {
+      finishA = resolve
+    })
+    const pendingB = new Promise<FunctionResponse>(resolve => {
+      finishB = resolve
+    })
+    const functionA = { ...createFunction("function-a"), source: "A original" }
+    const functionB = { ...createFunction("function-b"), source: "B original" }
+    const builtA = { ...functionA, _rev: "2-a", readiness: "ready" as const }
+    mocks.fetchOne.mockImplementation(async (id: string) =>
+      id === functionA._id ? functionA : functionB
+    )
+    mocks.build.mockReturnValueOnce(pendingA).mockReturnValueOnce(pendingB)
+    mocks.save.mockImplementation(async (fn, request) => ({
+      ...fn,
+      ...request,
+      _rev: fn._id === functionB._id ? "2-b" : "3-a",
+      readiness: "build_required",
+    }))
+    mocks.available.set(true)
+    render(FunctionPage)
+    const buildA = await screen.findByRole("button", { name: "Build function" })
+
+    vi.useFakeTimers()
+    await fireEvent.click(buildA)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(mocks.build).toHaveBeenCalledExactlyOnceWith(functionA)
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "A edited before switching" },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(mocks.save).not.toHaveBeenCalled()
+
+    await act(async () => {
+      mocks.params.set({
+        workspaceId: "app_dev_one",
+        functionId: functionB._id,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "B edited" },
+    })
+    const buildB = screen.getByRole("button", { name: "Build function" })
+    expect(buildB).toBeEnabled()
+    await fireEvent.click(buildB)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(mocks.build).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        _id: functionB._id,
+        _rev: "2-b",
+        source: "B edited",
+      })
+    )
+
+    await act(async () => {
+      mocks.params.set({
+        workspaceId: "app_dev_one",
+        functionId: functionA._id,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole("button", { name: "Building..." })).toBeDisabled()
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "A edited after returning" },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(mocks.save).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      finishA(builtA)
+      await pendingA
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(mocks.save).toHaveBeenCalledTimes(2)
+    expect(mocks.save).toHaveBeenLastCalledWith(
+      builtA,
+      expect.objectContaining({
+        _rev: "2-a",
+        source: "A edited after returning",
+      })
+    )
+
+    await act(async () => {
+      finishB({
+        ...functionB,
+        _rev: "3-b",
+        source: "B edited",
+        readiness: "ready",
+      })
+      await pendingB
+    })
+    expect(screen.getByTestId("function-name")).toHaveTextContent(
+      functionA.name
+    )
+    expect(screen.getByRole("textbox")).toHaveValue("A edited after returning")
+    expect(screen.getByRole("button", { name: "Build function" })).toBeEnabled()
+  })
+
+  it("uses the build revision when a return load finishes with an older revision", async () => {
+    let finishBuild: (value: FunctionResponse) => void = () => undefined
+    let finishReload: (value: FunctionResponse) => void = () => undefined
+    const pendingBuild = new Promise<FunctionResponse>(resolve => {
+      finishBuild = resolve
+    })
+    const pendingReload = new Promise<FunctionResponse>(resolve => {
+      finishReload = resolve
+    })
+    const functionA = createFunction("function-a")
+    const builtA = { ...functionA, _rev: "2-a", readiness: "ready" as const }
+    mocks.fetchOne
+      .mockResolvedValueOnce(functionA)
+      .mockResolvedValueOnce(createFunction("function-b"))
+      .mockReturnValueOnce(pendingReload)
+    mocks.build.mockReturnValueOnce(pendingBuild)
+    mocks.save.mockImplementation(async (fn, request) => ({
+      ...fn,
+      ...request,
+      _rev: "3-a",
+    }))
+    mocks.available.set(true)
+    render(FunctionPage)
+    const build = await screen.findByRole("button", { name: "Build function" })
+
+    vi.useFakeTimers()
+    await fireEvent.click(build)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    await act(async () => {
+      mocks.params.set({ workspaceId: "app_dev_one", functionId: "function-b" })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await act(async () => {
+      mocks.params.set({ workspaceId: "app_dev_one", functionId: "function-a" })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(mocks.fetchOne).toHaveBeenNthCalledWith(3, functionA._id)
+    await act(async () => {
+      finishBuild(builtA)
+      await pendingBuild
+    })
+    await act(async () => {
+      finishReload(functionA)
+      await pendingReload
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "A edited after reloading" },
+    })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+      builtA,
+      expect.objectContaining({
+        _rev: "2-a",
+        source: "A edited after reloading",
+      })
+    )
+  })
+
+  it("saves edits made during a build against the revision returned by the build", async () => {
+    let resolveBuild: (value: FunctionResponse) => void = () => undefined
+    const pendingBuild = new Promise<FunctionResponse>(resolve => {
+      resolveBuild = resolve
+    })
+    const fn = createFunction("function-a")
+    const builtFunction = { ...fn, _rev: "2", readiness: "ready" as const }
+    mocks.fetchOne.mockResolvedValue(fn)
+    mocks.build.mockReturnValueOnce(pendingBuild)
+    mocks.save.mockResolvedValue({ ...fn, _rev: "3", source: "newer edit" })
+    mocks.available.set(true)
+    render(FunctionPage)
+
+    const editor = await screen.findByRole("textbox")
+    vi.useFakeTimers()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Build function" })
+    )
+    await fireEvent.input(editor, { target: { value: "newer edit" } })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    const building = screen.getByRole("button", { name: "Building..." })
+    expect(building).toBeDisabled()
+    expect(building.closest(".code-actions")).toHaveClass("build-in-progress")
+    expect(building.querySelector(".ph-spinner-gap")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    )
+    expect(mocks.save).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveBuild(builtFunction)
+      await pendingBuild
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+      builtFunction,
+      expect.objectContaining({ _rev: "2", source: "newer edit" })
+    )
+    expect(screen.getByRole("button", { name: "Build function" })).toBeEnabled()
   })
 
   it("saves input definitions with the current source and refreshes compile diagnostics", async () => {
@@ -270,7 +651,7 @@ describe("Function editor route", () => {
     expect(mocks.notificationsSuccess).not.toHaveBeenCalled()
   })
 
-  it("blocks Build after returning to a Function until its save finishes", async () => {
+  it("waits for an in-flight save after returning to a Function and builds the saved revision", async () => {
     let resolveSave: (value: FunctionResponse) => void = () => undefined
     const pendingSave = new Promise<FunctionResponse>(resolve => {
       resolveSave = resolve
@@ -299,20 +680,17 @@ describe("Function editor route", () => {
       mocks.params.set({ workspaceId: "app_dev_one", functionId: "function-a" })
       await vi.advanceTimersByTimeAsync(0)
     })
-    const buildButton = screen.getByRole("button", { name: "Build" })
+    const buildButton = screen.getByRole("button", { name: "Build function" })
     await fireEvent.click(buildButton)
-    const buildsWhileSaving = mocks.build.mock.calls.length
-    const blockedWhileSaving = buildButton.hasAttribute("disabled")
+    expect(screen.getByRole("button", { name: "Preparing..." })).toBeDisabled()
+    expect(mocks.build).not.toHaveBeenCalled()
     await act(async () => {
       resolveSave({ ...functionA, _rev: "2", source: "A edited" })
       await pendingSave
     })
     await act(() => vi.advanceTimersByTimeAsync(0))
-    await fireEvent.click(screen.getByRole("button", { name: "Build" }))
 
     expect(mocks.save).toHaveBeenCalledTimes(1)
-    expect(blockedWhileSaving).toBe(true)
-    expect(buildsWhileSaving).toBe(0)
     expect(mocks.build).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         _id: "function-a",
@@ -394,7 +772,9 @@ describe("Function editor route", () => {
       resolveSave({ ...createFunction("function-a"), _rev: "2" })
       await pendingSave
     })
-    await fireEvent.click(screen.getByRole("button", { name: "Build" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Build function" })
+    )
 
     expect(mocks.build).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ _id: "function-b", _rev: "1" })

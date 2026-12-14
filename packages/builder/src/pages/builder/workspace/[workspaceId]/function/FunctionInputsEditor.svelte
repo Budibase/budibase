@@ -10,8 +10,10 @@
     FunctionInputDefinition,
     FunctionInputType,
   } from "@budibase/types"
+  import RailSectionHeader from "@/components/common/RailSectionHeader.svelte"
   import SchemaFieldRow from "@/components/common/SchemaFieldRow.svelte"
   import { getErrorMessage } from "@/helpers/errors"
+  import FunctionPanelIntro from "./FunctionPanelIntro.svelte"
 
   export interface Props {
     inputSchema?: FunctionInputDefinition[]
@@ -35,6 +37,7 @@
   let errors = $state<string[]>([])
   let inputErrors = $state<string[][]>([])
   let dirty = $derived(JSON.stringify(drafts) !== syncedSchema)
+  let empty = $derived(!drafts.length && !dirty)
 
   $effect(() => {
     const serialized = JSON.stringify(inputSchema)
@@ -97,13 +100,31 @@
   }
 </script>
 
+{#snippet saveButton()}
+  <Button primary size="S" disabled={saving || !dirty} on:click={save}>
+    {saving ? "Saving..." : "Save"}
+  </Button>
+{/snippet}
+
 <div class="inputs-panel">
-  <div class="header">
-    <h3>Inputs</h3>
-    <Button primary size="S" disabled={saving || !dirty} on:click={save}
-      >{saving ? "Saving..." : "Save"}</Button
+  <RailSectionHeader
+    title="Inputs"
+    actions={empty ? undefined : saveButton}
+    inlineActions
+  />
+  <FunctionPanelIntro
+    description="Define the values this function can receive when it runs."
+  >
+    <Button
+      secondary
+      disabled={saving || drafts.length >= MAX_FUNCTION_INPUTS}
+      on:click={() => {
+        drafts = [...drafts, { name: "", type: "string" }]
+      }}
     >
-  </div>
+      Add input
+    </Button>
+  </FunctionPanelIntro>
   {#each drafts as input, index}
     <div class="input" role="group" aria-label={`Input ${index + 1}`}>
       <SchemaFieldRow
@@ -135,43 +156,25 @@
       {/if}
     </div>
   {/each}
+  {#if !drafts.length && dirty}<p>Save to remove all inputs.</p>{/if}
   {#if errors.length}
     <div role="alert">
       {#each errors as error}<p>{error}</p>{/each}
     </div>
   {/if}
   {#if saveError}<p role="alert">{saveError}</p>{/if}
-  <div class="actions">
-    <Button
-      quiet
-      secondary
-      icon="plus"
-      disabled={saving || drafts.length >= MAX_FUNCTION_INPUTS}
-      on:click={() => {
-        drafts = [...drafts, { name: "", type: "string" }]
-      }}>Add input</Button
-    >
-  </div>
 </div>
 
 <style>
   .inputs-panel {
+    --schema-field-type-width: 8rem;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--spacing-m);
     font-size: 13px;
   }
-  .header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  h3,
   p {
     margin: 0;
-  }
-  p {
     color: var(--spectrum-global-color-gray-700);
     line-height: 1.5;
   }
@@ -184,10 +187,5 @@
   [role="alert"] p,
   p[role="alert"] {
     color: var(--spectrum-global-color-red-700);
-  }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
   }
 </style>

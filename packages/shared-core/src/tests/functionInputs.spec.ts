@@ -56,9 +56,9 @@ describe("Function input definitions", () => {
         { name: "__proto__", type: "object" },
       ])
     ).toEqual([
-      { index: 1, message: "input names must be unique." },
-      { index: 2, message: "use a valid identifier of up to 128 characters." },
-      { index: 3, message: "use a valid identifier of up to 128 characters." },
+      { index: 1, message: "Input names must be unique." },
+      { index: 2, message: "Use a valid identifier of up to 128 characters." },
+      { index: 3, message: "Use a valid identifier of up to 128 characters." },
       { index: 4, message: "__proto__ cannot be used as an input name." },
     ])
   })

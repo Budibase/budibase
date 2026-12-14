@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import RailSectionHeader from "@/components/common/RailSectionHeader.svelte"
   import { getErrorMessage } from "@/helpers/errors"
   import {
     ActionButton,
@@ -20,6 +21,7 @@
     FunctionQueryCatalogEntry,
     FunctionQueryKind,
   } from "@budibase/types"
+  import FunctionPanelIntro from "./FunctionPanelIntro.svelte"
   import {
     hasFunctionQueryAliasErrors,
     toFunctionQueryAlias,
@@ -106,6 +108,7 @@
   let dirty = $derived(
     JSON.stringify(drafts) !== syncedCapabilities || parameterMetadataChanged
   )
+  let empty = $derived(!drafts.length && !dirty)
 
   $effect(() => {
     onDirtyChange(dirty)
@@ -255,15 +258,73 @@
   }
 </script>
 
+{#snippet saveButton()}
+  <Button primary size="S" disabled={saving || !dirty} on:click={save}>
+    {saving ? "Saving..." : "Save"}
+  </Button>
+{/snippet}
+
 <section class="query-editor">
-  <div class="rail-heading">
-    <Body size="S" weight="500">Linked queries</Body>
-    <div class="query-actions">
-      <Button primary size="S" disabled={saving || !dirty} on:click={save}>
-        {saving ? "Saving..." : "Save"}
-      </Button>
+  <RailSectionHeader
+    title="Linked queries"
+    actions={empty ? undefined : saveButton}
+    inlineActions
+  />
+
+  <FunctionPanelIntro
+    description="Run saved Data and API queries from your function."
+    testId={empty ? "linked-queries-empty" : undefined}
+  >
+    <div class="query-popover-container">
+      <ActionMenu
+        align="left"
+        roundedPopover
+        portalTarget=".query-popover-container"
+      >
+        <div slot="control">
+          <Button secondary disabled={catalogLoading || !!catalogError}>
+            Add query
+          </Button>
+        </div>
+        <div class="query-menu">
+          <input
+            class="query-search"
+            type="search"
+            aria-label="Search saved queries"
+            placeholder="Search"
+            bind:value={querySearch}
+          />
+          {#each queryKinds as kind}
+            {@const options = getAvailableQueries(kind)}
+            {#if options.length}
+              <div class="query-menu-section">
+                <div class="query-menu-label">
+                  {kind === "data" ? "Data queries" : "API Explorer queries"}
+                </div>
+                {#each options as entry (entry.queryId)}
+                  <MenuItem on:click={() => addQuery(entry.queryId)}>
+                    <div class="query-option">
+                      <Icon
+                        name={kind === "api" ? "globe-simple" : "database"}
+                        size="S"
+                      />
+                      <span>
+                        <strong>{entry.queryName}</strong>
+                        <small>{getOptionSubtitle(entry)}</small>
+                      </span>
+                    </div>
+                  </MenuItem>
+                {/each}
+              </div>
+            {/if}
+          {/each}
+          {#if !getAvailableQueries("data").length && !getAvailableQueries("api").length}
+            <div class="menu-empty">No queries available</div>
+          {/if}
+        </div>
+      </ActionMenu>
     </div>
-  </div>
+  </FunctionPanelIntro>
 
   {#if catalogLoading}
     <div class="catalog-state" data-testid="query-catalog-loading">
@@ -278,11 +339,7 @@
     </div>
   {/if}
 
-  {#if !drafts.length}
-    <div class="empty" data-testid="linked-queries-empty">
-      No queries linked yet. Add a Data or API Explorer query to use it in code.
-    </div>
-  {:else}
+  {#if drafts.length}
     <div class="linked-queries">
       {#each drafts as capability, index (capability.queryId)}
         {@const entry = catalogByQueryId.get(capability.queryId)}
@@ -375,62 +432,11 @@
         </article>
       {/each}
     </div>
+  {:else if dirty}
+    <Body size="S" color="var(--spectrum-global-color-gray-700)">
+      Save to unlink all queries.
+    </Body>
   {/if}
-
-  <div class="query-popover-container">
-    <ActionMenu
-      align="left"
-      roundedPopover
-      portalTarget=".query-popover-container"
-    >
-      <div slot="control">
-        <Button
-          quiet
-          secondary
-          icon="plus"
-          disabled={catalogLoading || !!catalogError}
-        >
-          Add query
-        </Button>
-      </div>
-      <div class="query-menu">
-        <input
-          class="query-search"
-          type="search"
-          aria-label="Search saved queries"
-          placeholder="Search"
-          bind:value={querySearch}
-        />
-        {#each queryKinds as kind}
-          {@const options = getAvailableQueries(kind)}
-          {#if options.length}
-            <div class="query-menu-section">
-              <div class="query-menu-label">
-                {kind === "data" ? "Data queries" : "API Explorer queries"}
-              </div>
-              {#each options as entry (entry.queryId)}
-                <MenuItem on:click={() => addQuery(entry.queryId)}>
-                  <div class="query-option">
-                    <Icon
-                      name={kind === "api" ? "globe-simple" : "database"}
-                      size="S"
-                    />
-                    <span>
-                      <strong>{entry.queryName}</strong>
-                      <small>{getOptionSubtitle(entry)}</small>
-                    </span>
-                  </div>
-                </MenuItem>
-              {/each}
-            </div>
-          {/if}
-        {/each}
-        {#if !getAvailableQueries("data").length && !getAvailableQueries("api").length}
-          <div class="menu-empty">No queries available</div>
-        {/if}
-      </div>
-    </ActionMenu>
-  </div>
 
   {#if showErrors && errors.some(error => !!error.missingQuery)}
     <div class="save-error" role="alert">
@@ -455,16 +461,9 @@
   .query-editor {
     gap: var(--spacing-m);
   }
-  .rail-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-m);
-  }
   .linked-queries {
     gap: 6px;
   }
-  .query-actions,
   .catalog-state,
   .query-row,
   .query-row-toggle,
@@ -513,8 +512,7 @@
     font-size: 11px;
     font-weight: 400;
   }
-  .menu-empty,
-  .empty {
+  .menu-empty {
     padding: var(--spacing-m);
     color: var(--spectrum-global-color-gray-600);
     font-size: var(--font-size-s);

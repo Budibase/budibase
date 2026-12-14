@@ -28,15 +28,19 @@ describe("FunctionInputsEditor", () => {
   it("saves a new input definition", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined)
     render(FunctionInputsEditor, { onSave })
-    await fireEvent.click(screen.getByRole("button", { name: /Add input/ }))
-    await fireEvent.input(
-      within(
-        screen.getByRole("group", { name: "Input 1" })
-      ).getByPlaceholderText("Enter input name"),
-      {
-        target: { value: "customerId" },
-      }
+    expect(
+      screen.queryByRole("button", { name: "Save" })
+    ).not.toBeInTheDocument()
+    const addInput = screen.getByRole("button", { name: /Add input/ })
+    await fireEvent.click(addInput)
+    const field = within(
+      screen.getByRole("group", { name: "Input 1" })
+    ).getByPlaceholderText("Enter input name")
+    expect(addInput).toBeInTheDocument()
+    expect(addInput.compareDocumentPosition(field)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
     )
+    await fireEvent.input(field, { target: { value: "customerId" } })
     await fireEvent.click(screen.getByRole("button", { name: /String/ }))
     await fireEvent.click(await screen.findByRole("option", { name: /Number/ }))
     await fireEvent.click(screen.getByRole("button", { name: "Save" }))
@@ -84,7 +88,7 @@ describe("FunctionInputsEditor", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(
       within(screen.getByRole("group", { name: "Input 2" })).getByRole("alert")
-    ).toHaveTextContent("input names must be unique")
+    ).toHaveTextContent("Input names must be unique")
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
     await fireEvent.input(
@@ -99,7 +103,7 @@ describe("FunctionInputsEditor", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(
       within(screen.getByRole("group", { name: "Input 2" })).getByRole("alert")
-    ).toHaveTextContent("use a valid identifier")
+    ).toHaveTextContent("Use a valid identifier")
     expect(onSave).not.toHaveBeenCalled()
     await fireEvent.input(
       within(

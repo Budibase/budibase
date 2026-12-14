@@ -42,11 +42,11 @@ export const validateFunctionInputSchema = (
     ) {
       errors.push({
         index,
-        message: `use a valid identifier of up to ${MAX_FUNCTION_INPUT_NAME_LENGTH} characters.`,
+        message: `Use a valid identifier of up to ${MAX_FUNCTION_INPUT_NAME_LENGTH} characters.`,
       })
     }
     if (names.has(input.name)) {
-      errors.push({ index, message: "input names must be unique." })
+      errors.push({ index, message: "Input names must be unique." })
     }
     names.add(input.name)
     if (!FUNCTION_INPUT_TYPES.includes(input.type)) {

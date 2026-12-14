@@ -2,6 +2,7 @@
 
 <script lang="ts">
   import { API } from "@/api"
+  import RailSectionHeader from "@/components/common/RailSectionHeader.svelte"
   import { getErrorMessage } from "@/helpers/errors"
   import {
     Badge,
@@ -17,6 +18,7 @@
     FunctionRunSummary,
   } from "@budibase/types"
   import { untrack } from "svelte"
+  import FunctionPanelIntro from "./FunctionPanelIntro.svelte"
   import FunctionRunDetail from "./FunctionRunDetail.svelte"
   import {
     formatFunctionRunDuration,
@@ -169,24 +171,26 @@
   })
 </script>
 
-<section class="logs" class:compact aria-label="Function logs">
-  <div class="logs-heading">
-    <div>
-      {#if compact}
-        <Body size="S" weight="500">Logs</Body>
-      {:else}
-        <Heading size="M">Logs</Heading>
-      {/if}
+{#snippet refreshButton()}
+  <Button
+    secondary
+    size="S"
+    disabled={loading}
+    on:click={() => loadRuns({ requestedFunctionId: functionId })}
+  >
+    Refresh
+  </Button>
+{/snippet}
+
+<section class="logs" aria-label="Function logs">
+  {#if compact}
+    <RailSectionHeader title="Logs" actions={refreshButton} inlineActions />
+  {:else}
+    <div class="logs-heading">
+      <Heading size="M">Logs</Heading>
+      {@render refreshButton()}
     </div>
-    <Button
-      secondary
-      size="S"
-      disabled={loading}
-      on:click={() => loadRuns({ requestedFunctionId: functionId })}
-    >
-      Refresh
-    </Button>
-  </div>
+  {/if}
 
   {#if loading && !runs.length}
     <div class="state" data-testid="function-logs-loading">
@@ -207,13 +211,20 @@
       >
     </div>
   {:else if !runs.length}
-    <div class="state" data-testid="function-logs-empty">
-      <Icon name="clock" size="L" />
-      <Heading size="S">No Function runs yet</Heading>
-      <Body size="S" color="var(--spectrum-global-color-gray-600)">
-        Runs will appear here after this Function is invoked.
-      </Body>
-    </div>
+    {#if compact}
+      <FunctionPanelIntro
+        description="Run the function to see the status and output of each run."
+        testId="function-logs-empty"
+      />
+    {:else}
+      <div class="state" data-testid="function-logs-empty">
+        <Icon name="clock" size="L" />
+        <Heading size="S">No Function runs yet</Heading>
+        <Body size="S" color="var(--spectrum-global-color-gray-600)">
+          Runs will appear here after this Function is invoked.
+        </Body>
+      </div>
+    {/if}
   {:else}
     {#if error}
       <div class="pagination-error" role="alert">
@@ -352,15 +363,6 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--spacing-m);
-  }
-  .logs-heading > div {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-xs);
-  }
-  .compact .logs-heading {
-    align-items: flex-start;
-    flex-direction: column;
   }
   .run-list {
     display: flex;

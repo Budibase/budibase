@@ -22,12 +22,12 @@ const isCompilerRequest = (value: unknown): value is FunctionCompilerRequest =>
 process.once("message", async (message: unknown) => {
   if (!isCompilerRequest(message)) {
     process.exitCode = 1
-    process.disconnect()
+    process.disconnect?.()
     return
   }
 
   const result = await compileFunctionInProcess(message)
   if (process.send) {
-    process.send(result, undefined, {}, () => process.disconnect())
+    process.send(result, undefined, {}, () => process.disconnect?.())
   }
 })

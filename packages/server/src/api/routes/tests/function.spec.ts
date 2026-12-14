@@ -186,7 +186,7 @@ export default async function () { return { output: { text: inputs.value?.toUppe
         {
           status: 400,
           body: {
-            message: "Input 1: use a valid identifier of up to 128 characters.",
+            message: "Input 1: Use a valid identifier of up to 128 characters.",
           },
         }
       )
@@ -202,7 +202,7 @@ export default async function () { return { output: { text: inputs.value?.toUppe
         },
         {
           status: 400,
-          body: { message: "Input 2: input names must be unique." },
+          body: { message: "Input 2: Input names must be unique." },
         }
       )
       await config.api.function.create(
