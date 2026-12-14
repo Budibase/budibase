@@ -10,7 +10,6 @@ const defaultState: HomeUrlState = {
   selectedProjectId: "",
   sortColumn: "updated",
   sortOrder: "desc",
-  projectsEnabled: true,
 }
 
 describe("buildHomeUrl", () => {
@@ -29,13 +28,8 @@ describe("buildHomeUrl", () => {
     )
   })
 
-  it("omits default updated sort when projects are enabled", () => {
-    const result = buildHomeUrl("/builder/workspace/home", "", {
-      ...defaultState,
-      sortColumn: "updated",
-      sortOrder: "desc",
-      projectsEnabled: true,
-    })
+  it("omits the default updated sort", () => {
+    const result = buildHomeUrl("/builder/workspace/home", "", defaultState)
 
     expect(result).toBe("/builder/workspace/home")
   })
@@ -44,29 +38,24 @@ describe("buildHomeUrl", () => {
     expect(normaliseHomeSortColumn("created")).toBeNull()
   })
 
-  it("removes project state when projects are disabled", () => {
+  it("removes the project parameter when the selection is cleared", () => {
     const result = buildHomeUrl(
       "/builder/workspace/home",
       "?project=project_1&create=app",
-      {
-        ...defaultState,
-        selectedProjectId: "project_1",
-        projectsEnabled: false,
-      }
+      defaultState
     )
 
     expect(result).toBe("/builder/workspace/home")
   })
 
-  it("removes project-only sort state when projects are disabled", () => {
+  it("preserves the project sort order", () => {
     const result = buildHomeUrl("/builder/workspace/home", "?sort=projects", {
       ...defaultState,
       sortColumn: "projects",
       sortOrder: "asc",
-      projectsEnabled: false,
     })
 
-    expect(result).toBe("/builder/workspace/home")
+    expect(result).toBe("/builder/workspace/home?sort=projects&order=asc")
   })
 
   it("writes the data type filter", () => {
