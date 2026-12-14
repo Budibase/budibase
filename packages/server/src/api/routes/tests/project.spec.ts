@@ -38,8 +38,6 @@ import { Header, helpers } from "@budibase/shared-core"
 import fsp from "fs/promises"
 import { tmpdir } from "os"
 import { join } from "path"
-import { Readable } from "stream"
-import { pipeline } from "stream/promises"
 import * as tar from "tar"
 import { TRIGGER_DEFINITIONS } from "../../../automations"
 import { createAutomationBuilder } from "../../../automations/tests/utilities/AutomationTestBuilder"
@@ -92,7 +90,6 @@ jest.mock("@slack/web-api", () => ({
 describe("/projects", () => {
   const config = new TestConfiguration()
   let cleanupAIConfig: undefined | (() => Promise<void>)
-  type PipelineDestination = Parameters<typeof pipeline>[1]
   const packageLimits: { MAX_PROJECT_PACKAGE_ENTRIES: number } =
     projectPackageConstants
 
@@ -190,23 +187,16 @@ describe("/projects", () => {
 
   const readTarEntries = async (buffer: Buffer) => {
     const files = new Map<string, Buffer>()
-    const parser = tar.list({
-      onReadEntry: entry => {
+    await tar.list({
+      input: new Uint8Array(buffer),
+      onEntry: async entry => {
         if (entry.type === "Directory") {
           return
         }
 
-        const chunks: Buffer[] = []
-        entry.on("data", chunk => chunks.push(chunk))
-        entry.on("end", () => {
-          files.set(
-            entry.path,
-            Buffer.concat(chunks.map(chunk => new Uint8Array(chunk)))
-          )
-        })
+        files.set(entry.path, Buffer.from(await entry.bytes()))
       },
     })
-    await pipeline(Readable.from(buffer), parser as PipelineDestination)
     return files
   }
 
@@ -1970,6 +1960,16 @@ describe("/projects", () => {
           expect((await config.api.project.fetch()).projects).toEqual([])
         }
       )
+    })
+  })
+
+  it("imports a project archive created with tar 7.5.22", async () => {
+    await withProjectsEnabled(async () => {
+      const archive = await fsp.readFile(
+        join(__dirname, "fixtures/project-tar-7.5.22.tar.gz")
+      )
+      const imported = await config.api.project.import(archive)
+      expect(imported.project.name).toBe("Operations")
     })
   })
 

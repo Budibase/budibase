@@ -7,7 +7,7 @@ const config: Config = {
     "^.+\\.js$": "@swc/jest",
   },
   transformIgnorePatterns: [
-    "/node_modules/(?!uuid/|ai/|@ai-sdk/|@workflow/).*",
+    "^(?!.*?/node_modules/sanitize-html/node_modules/).*?/node_modules/(?!uuid/|ai/|@ai-sdk/|@workflow/).*",
   ],
   setupFiles: ["./tests/jestEnv.ts"],
   globalSetup: "./../../globalSetup.ts",

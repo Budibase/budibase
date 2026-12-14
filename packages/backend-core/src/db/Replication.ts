@@ -255,7 +255,8 @@ class Replication {
         }
       }
 
-      const nextSince = changes.results.at(-1)?.seq ?? changes.last_seq
+      const lastChange = changes.results[changes.results.length - 1]
+      const nextSince = lastChange?.seq ?? changes.last_seq
       hasMoreChanges =
         changes.results.length === TOMBSTONE_CHANGES_BATCH_SIZE &&
         nextSince !== scanUntil
