@@ -2,7 +2,7 @@
 ARG BASEIMG=budibase/database:2.1.0
 FROM budibase/minio:final AS minio
 
-FROM node:26.13.1-bookworm-slim AS build
+FROM node:26.15.0-bookworm-slim AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
@@ -41,6 +41,7 @@ FROM $BASEIMG AS runner
 ARG TARGETARCH
 ENV TARGETARCH=$TARGETARCH
 ENV COUCHDB_USER="" COUCHDB_PASSWORD=""
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 #TARGETBUILD can be set to single (for single docker image) or aas (for azure app service)
 # e.g. docker build --build-arg TARGETBUILD=aas ....
 ARG TARGETBUILD=single

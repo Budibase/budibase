@@ -100,10 +100,6 @@ export async function save(ctx: UserCtx<SaveRoleRequest, SaveRoleResponse>) {
   }
   const isNewVersion = version === roles.RoleIDVersion.NAME
 
-  if (_id && roles.isBuiltin(_id)) {
-    ctx.throw(400, "Cannot update builtin roles.")
-  }
-
   // if not id found, then its creation
   if (!_id) {
     _id = dbCore.generateRoleID(name)
@@ -112,6 +108,14 @@ export async function save(ctx: UserCtx<SaveRoleRequest, SaveRoleResponse>) {
   // version 2 roles need updated to add back role_
   else if (isNewVersion) {
     _id = dbCore.prefixRoleID(_id)
+  }
+
+  if (
+    Object.values(roles.BUILTIN_ROLE_IDS).some(builtin =>
+      roles.roleIDsAreEqual(_id!, builtin)
+    )
+  ) {
+    ctx.throw(400, "Cannot update builtin roles.")
   }
 
   const allRoles = (await roles.getAllRoles()).map(role => ({
