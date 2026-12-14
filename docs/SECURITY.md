@@ -32,10 +32,6 @@ The deployment owns client IP identification and IP-based traffic controls. The 
 
 Close a report and its private advisory as **Invalid** on both Cloud and self-hosted when its only finding is that the application lacks an IP-based restriction or that a caller can evade one by changing the apparent client IP. For example, obtaining a fresh per-IP request quota by appearing to come from a different address falls under this rule. If the report also establishes a bypass of an account-based lockout, unauthorized access to protected data, or a failure of a configured deployment-edge control, assess that impact separately under the usual standards, including the bounded account-lockout guidance below.
 
-### Password hashes in operational logs
-
-Keep personal information and credential material out of routine operational logs, including logs forwarded to Datadog. Classify confirmed logging of a stored password hash as **High**. A hash is not a plaintext password, but it is credential material that can be attacked offline, and logging it creates another copy with a wider audience and retention. Do not downgrade the finding solely because the response omits the hash, reading the log requires separate access, or cracking has not been demonstrated. Verify that the hash reaches the log on the affected deployment and record the destination and who can read it. Assess other personal information in logs by its actual sensitivity and exposure.
-
 ### Bounded account lockout races
 
 Per-account lockouts limit password guessing; large spam or distributed attacks need controls at the network edge. A race that permits a bounded, modest increase in password checks is an **engineering chore** when login still requires the correct password and the additional guesses remain far below what would make a practical dictionary attack feasible. A correct guess completing after another request sets the lock does not, by itself, establish a separate account-takeover path.
@@ -105,7 +101,6 @@ Each row classifies the specific outcome described. Verify the starting access a
 | Browser script injection or cross-site request forgery | Content supplied by an app user causes a privileged change through another user's browser. Record the victim's role and the action their session authorizes.                  | High              |
 | Server-side request forgery or path traversal          | The worker exposes a protected file or internal response. The affected deployment confines the disclosure to ordinary records within one tenant.                              | High              |
 | Secret disclosure                                      | An app user who can run a configured query can also retrieve a usable data source credential beyond their grant.                                                              | High              |
-| Credential material in logs                            | A stored password hash reaches routine operational logs, including external log aggregation.                                                                                  | High              |
 | Security misconfiguration                              | A shipping default exposes private workspace data to anonymous visitors on an affected deployment.                                                                            | High              |
 | Denial of service                                      | An unauthenticated caller can repeatedly disable core app functionality for a tenant. Record the affected service, duration, and recovery requirements.                       | High              |
 | Exceptional conditions                                 | When a permission lookup fails, the request proceeds and returns records outside the user's grant.                                                                            | High              |
@@ -115,7 +110,7 @@ Each row classifies the specific outcome described. Verify the starting access a
 | HTML injection                                         | User-controlled content can spoof a published app screen, but the deployed policy blocks script execution and no privileged action is established.                            | Engineering chore |
 | Limited availability impact                            | A Builder can slow an isolated feature in their workspace without disrupting core tenant or shared services.                                                                  | Engineering chore |
 | Software supply chain                                  | An affected dependency ships in the worker. A specific integration might reach the vulnerable behavior, but that connection remains unverified.                               | Speculative       |
-| Logging                                                | A possible route for secrets into a support log is reported, but redaction or whether sensitive data reaches the log remains unverified.                                      | Speculative       |
+| Logging                                                | A report identifies a possible route for secrets into a support log. Redaction and reader access on the affected deployment remain unverified.                                | Speculative       |
 
 ## User types and access boundaries
 
