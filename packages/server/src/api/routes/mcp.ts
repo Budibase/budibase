@@ -6,13 +6,17 @@ import type { Ctx } from "@budibase/types"
 import { isDevWorkspaceID } from "../../db/utils"
 import {
   appInput,
-  getRequestApp,
-  listRequestApps,
+  getAppStructure,
+  getScreen,
+  getTable,
+  inspectWorkspace,
+  screenInput,
+  tableInput,
   updateScreen,
   updateScreenInput,
   updateTable,
   updateTableInput,
-} from "../../mcp/requestForms"
+} from "../../mcp/workspaceAssets"
 
 const digest = (value: string) =>
   new Uint8Array(createHash("sha256").update(value).digest())
@@ -44,7 +48,7 @@ export const handleMcpRequest = async (ctx: Ctx) => {
   }
 
   const server = new McpServer({
-    name: "budibase-request-forms",
+    name: "budibase-workspace",
     version: "0.1.0",
   })
   const transport = new StreamableHTTPServerTransport({
@@ -72,25 +76,39 @@ export const handleMcpRequest = async (ctx: Ctx) => {
     "inspect_workspace",
     {
       description:
-        "List existing request apps in the configured development workspace.",
+        "List apps, screens, and native tables in the configured development workspace.",
     },
-    () =>
-      run("inspect_workspace", async () => ({ apps: await listRequestApps() }))
+    () => run("inspect_workspace", inspectWorkspace)
   )
   server.registerTool(
     "get_app_structure",
     {
-      description:
-        "Read the table and screen IDs and revisions, the table columns, and the form component ID and field bindings.",
+      description: "List an app's screens and Builder links.",
       inputSchema: appInput,
     },
-    input => run("get_app_structure", () => getRequestApp(input))
+    input => run("get_app_structure", () => getAppStructure(input))
+  )
+  server.registerTool(
+    "get_screen",
+    {
+      description: "Read a screen's component tree, settings, and revision.",
+      inputSchema: screenInput,
+    },
+    input => run("get_screen", () => getScreen(input))
+  )
+  server.registerTool(
+    "get_table",
+    {
+      description: "Read a native table's schema and revision.",
+      inputSchema: tableInput,
+    },
+    input => run("get_table", () => getTable(input))
   )
   server.registerTool(
     "update_table",
     {
       description:
-        "Apply typed patches to a native request table. add_column adds optional text. remove_column drops an optional text column and its stored values after its form binding is removed.",
+        "Apply add_column or remove_column patches to a native table. Supports optional text, number, and boolean columns. Removing a column deletes its stored values.",
       inputSchema: updateTableInput,
     },
     input => run("update_table", () => updateTable(input))
@@ -99,7 +117,7 @@ export const handleMcpRequest = async (ctx: Ctx) => {
     "update_screen",
     {
       description:
-        "Apply typed patches to a request screen. bind_form_field adds a field for an existing table column. unbind_form_field removes the field from the form and keeps its table column.",
+        "Apply update_component patches by component ID. Settings are shallow-merged, so supply the complete value for any setting you change. Inspect the screen first to see the current settings.",
       inputSchema: updateScreenInput,
     },
     input => run("update_screen", () => updateScreen(input))
