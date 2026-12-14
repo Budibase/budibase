@@ -1,7 +1,15 @@
-import { context } from "@budibase/backend-core"
-import { FieldType, InternalTable } from "@budibase/types"
+import { randomUUID } from "node:crypto"
+import { context, events, roles } from "@budibase/backend-core"
+import { DefaultNewAppFontFamily } from "@budibase/shared-core"
+import {
+  FieldType,
+  INTERNAL_TABLE_SOURCE_ID,
+  InternalTable,
+  TableSourceType,
+} from "@budibase/types"
 import type { Component, Screen, Table } from "@budibase/types"
 import { z } from "zod"
+import { defaultAppNavigator } from "../constants/definitions"
 import sdk from "../sdk"
 import { projectAssignmentResult } from "../utilities/projects"
 
@@ -41,6 +49,54 @@ export const updateTableInput = tableInput.extend({
     .max(12),
 })
 
+const componentSettings = z.record(
+  z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_]*$/)
+    .refine(
+      key => !Object.hasOwn(Object.prototype, key),
+      "Reserved component setting"
+    ),
+  z.json()
+)
+
+const assetName = z.string().trim().min(1)
+export const createAppInput = z.strictObject({
+  name: assetName,
+  url: z.string().regex(/^\/[\w-]+$/),
+})
+
+export const createTableInput = z.strictObject({
+  name: assetName,
+  columns: z
+    .array(
+      z.strictObject({
+        name: columnName,
+        type: columnType,
+        required: z.boolean(),
+      })
+    )
+    .min(1)
+    .max(100),
+  primaryDisplay: columnName.optional(),
+})
+
+export const createScreenInput = appInput.extend({
+  name: assetName,
+  route: z.string().regex(/^\/(?:[\w:-]+(?:\/[\w:-]+)*)?$/),
+  components: z
+    .array(
+      z.strictObject({
+        key: id,
+        parentKey: id.optional(),
+        type: z.string().regex(/^@budibase\/standard-components\/[\w-]+$/),
+        name: assetName,
+        settings: componentSettings,
+      })
+    )
+    .max(100),
+})
+
 export const updateScreenInput = screenInput.extend({
   expectedRevision: id,
   patches: z
@@ -48,16 +104,7 @@ export const updateScreenInput = screenInput.extend({
       z.strictObject({
         op: z.literal("update_component"),
         componentId: id,
-        settings: z.record(
-          z
-            .string()
-            .regex(/^[A-Za-z][A-Za-z0-9_]*$/)
-            .refine(
-              key => !Object.hasOwn(Object.prototype, key),
-              "Reserved component setting"
-            ),
-          z.json()
-        ),
+        settings: componentSettings,
       })
     )
     .min(1)
@@ -264,6 +311,158 @@ const validateComponentSettings = async (component: Component) => {
     }
   }
 }
+
+export const createApp = async ({
+  name,
+  url,
+}: z.infer<typeof createAppInput>) =>
+  sdk.projects.doWithProjectAssignmentsLock(async () => {
+    if ((await sdk.workspaceApps.fetch()).some(app => app.url === url)) {
+      throw new Error(`App URL "${url}" is already in use.`)
+    }
+    const app = await sdk.workspaceApps.create({
+      name,
+      url,
+      isDefault: false,
+      navigation: defaultAppNavigator(name),
+      customTheme: { fontFamily: DefaultNewAppFontFamily },
+      projectIds: await sdk.projects.resolveProjectIds(undefined),
+    })
+    await projectAssignmentResult(
+      sdk.projects.propagateProjectDependencyChanges({
+        rootResourceId: app._id!,
+        currentProjectIds: app.projectIds,
+        previousProjectIds: [],
+        savedResource: app,
+      })
+    )
+    return { appId: app._id, name: app.name, url: app.url }
+  })
+
+export const createTable = async ({
+  name,
+  columns,
+  primaryDisplay,
+}: z.infer<typeof createTableInput>) =>
+  sdk.projects.doWithProjectAssignmentsLock(async () => {
+    if (
+      (await sdk.tables.getAllInternalTables()).some(
+        table => table.name.toLowerCase() === name.toLowerCase()
+      )
+    ) {
+      throw new Error(`Table "${name}" already exists.`)
+    }
+    if (
+      new Set(columns.map(column => column.name.toLowerCase())).size !==
+      columns.length
+    ) {
+      throw new Error("Column names must be distinct.")
+    }
+    if (
+      primaryDisplay &&
+      !columns.some(column => column.name === primaryDisplay)
+    ) {
+      throw new Error("The primary display column must be in the table schema.")
+    }
+    const table = await sdk.tables.create({
+      name,
+      type: "table",
+      sourceId: INTERNAL_TABLE_SOURCE_ID,
+      sourceType: TableSourceType.INTERNAL,
+      primaryDisplay: primaryDisplay ?? columns[0].name,
+      schema: Object.fromEntries(
+        columns.map(column => [
+          column.name,
+          {
+            name: column.name,
+            type: column.type,
+            constraints: { type: column.type, presence: column.required },
+          },
+        ])
+      ),
+      projectIds: await sdk.projects.resolveProjectIds(undefined),
+    })
+    return describeTable(table)
+  })
+
+const newComponent = ({
+  type,
+  name,
+  settings,
+}: {
+  type: string
+  name: string
+  settings: z.infer<typeof componentSettings>
+}): Component => ({
+  ...settings,
+  _id: randomUUID(),
+  _component: type,
+  _instanceName: name,
+  _styles: { normal: {}, hover: {}, active: {}, selected: {} },
+  _children: [],
+})
+
+export const createScreen = async ({
+  appId,
+  name,
+  route,
+  components: definitions,
+}: z.infer<typeof createScreenInput>) =>
+  sdk.projects.doWithProjectAssignmentsLock(async () => {
+    const app = (await sdk.workspaceApps.fetch()).find(app => app._id === appId)
+    if (!app?._id) {
+      throw new Error("App not found in the configured workspace.")
+    }
+    const appScreens = (await screens()).filter(
+      screen => screen.workspaceAppId === appId
+    )
+    if (appScreens.some(screen => screen.routing.route === route)) {
+      throw new Error(`Screen route "${route}" already exists in this app.`)
+    }
+
+    const root = newComponent({
+      type: "@budibase/standard-components/container",
+      name,
+      settings: { layout: "flex", direction: "column", size: "grow", gap: "M" },
+    })
+    const byKey = new Map<string, Component>()
+    for (const { key, parentKey, ...definition } of definitions) {
+      if (byKey.has(key)) {
+        throw new Error(`Component key "${key}" is duplicated.`)
+      }
+      const parent = parentKey === undefined ? root : byKey.get(parentKey)
+      if (!parent) {
+        throw new Error(
+          `Parent component "${parentKey}" must appear before its children.`
+        )
+      }
+      const component = newComponent(definition)
+      await validateComponentSettings(component)
+      byKey.set(key, component)
+      parent._children?.push(component)
+    }
+
+    const savedResource = await sdk.screens.create({
+      name,
+      workspaceAppId: appId,
+      routing: {
+        route,
+        roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
+        homeScreen: appScreens.length === 0,
+      },
+      props: root,
+    })
+    await projectAssignmentResult(
+      sdk.projects.propagateProjectDependencyChanges({
+        rootResourceId: app._id,
+        currentProjectIds: app.projectIds,
+        previousProjectIds: app.projectIds,
+        savedResource,
+      })
+    )
+    await events.screen.created(savedResource)
+    return describeScreen(savedResource)
+  })
 
 export const updateScreen = async ({
   screenId,

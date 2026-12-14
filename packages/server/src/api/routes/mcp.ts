@@ -6,6 +6,12 @@ import type { Ctx } from "@budibase/types"
 import { isDevWorkspaceID } from "../../db/utils"
 import {
   appInput,
+  createApp,
+  createAppInput,
+  createScreen,
+  createScreenInput,
+  createTable,
+  createTableInput,
   getAppStructure,
   getScreen,
   getTable,
@@ -121,6 +127,34 @@ export const handleMcpRequest = async (ctx: Ctx) => {
       inputSchema: updateScreenInput,
     },
     input => run("update_screen", () => updateScreen(input))
+  )
+
+  server.registerTool(
+    "create_app",
+    {
+      description:
+        "Create an app in the configured development workspace. Supply a name and a URL path segment.",
+      inputSchema: createAppInput,
+    },
+    input => run("create_app", () => createApp(input))
+  )
+  server.registerTool(
+    "create_table",
+    {
+      description:
+        "Create a native Budibase table with text (string), number, or boolean columns.",
+      inputSchema: createTableInput,
+    },
+    input => run("create_table", () => createTable(input))
+  )
+  server.registerTool(
+    "create_screen",
+    {
+      description:
+        "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. For a table-backed Form Block use @budibase/standard-components/formblock with settings dataSource {type: table, tableId, resourceId}, actionType Create, and fields [{name, active}].",
+      inputSchema: createScreenInput,
+    },
+    input => run("create_screen", () => createScreen(input))
   )
 
   await server.connect(transport)
