@@ -43,6 +43,6 @@ describe("audit log console output", () => {
   it("does not log audit logs when ENABLE_AUDIT_LOG_CONSOLE is not set", async () => {
     await withEnv({ ENABLE_AUDIT_LOG_CONSOLE: undefined }, writeEvent)
 
-    expect(log).not.toHaveBeenCalledWith("Audit log", expect.anything())
+    expect(log).not.toHaveBeenCalled()
   })
 })
