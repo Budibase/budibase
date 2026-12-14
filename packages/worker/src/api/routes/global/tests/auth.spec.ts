@@ -79,7 +79,7 @@ describe("/api/global/auth", () => {
       }
     })
 
-    it("persists an allow-listed Project template intent in the signed init cookie", async () => {
+    it("persists a Project template choice in signed, HTTP-only cookies", async () => {
       const setResponse = await config.api.auth.setInitInfo({
         body: {
           projectTemplate: {
@@ -88,17 +88,22 @@ describe("/api/global/auth", () => {
         },
       })
 
-      const cookie = setResponse.headers["set-cookie"]?.[0]
-      expect(cookie).toMatch(/budibase:init=/i)
-      expect(cookie).toMatch(/HttpOnly/i)
-      expect(cookie).toMatch(/SameSite=Lax/i)
-      const expiry = cookie?.match(/Expires=([^;]+)/i)?.[1]
-      expect(new Date(expiry!).getTime()).toBeGreaterThan(
-        Date.now() + 6 * 24 * 60 * 60 * 1000
+      const headers = setResponse.headers["set-cookie"]
+      const cookies = (Array.isArray(headers) ? headers : [headers]).filter(
+        header => /^budibase:init(?::[\w-]+)?=[^;]/.test(header)
       )
-      expect(new Date(expiry!).getTime()).toBeLessThan(
-        Date.now() + 8 * 24 * 60 * 60 * 1000
-      )
+      expect(cookies).toHaveLength(2)
+      for (const cookie of cookies) {
+        expect(cookie).toMatch(/HttpOnly/i)
+        expect(cookie).toMatch(/SameSite=Lax/i)
+        const expiry = cookie.match(/Expires=([^;]+)/i)?.[1]
+        expect(new Date(expiry!).getTime()).toBeGreaterThan(
+          Date.now() + 6 * 24 * 60 * 60 * 1000
+        )
+        expect(new Date(expiry!).getTime()).toBeLessThan(
+          Date.now() + 8 * 24 * 60 * 60 * 1000
+        )
+      }
 
       const response = await config.api.auth.getInitInfo()
 
@@ -143,7 +148,7 @@ describe("/api/global/auth", () => {
       const response = await config.api.auth.getInitInfo()
       expect(response.body).toEqual({})
       expect(clearResponse.headers["set-cookie"]?.[0]).toMatch(
-        /budibase:init=;/i
+        /^budibase:init:[^=]+=;/
       )
     })
 
@@ -171,6 +176,25 @@ describe("/api/global/auth", () => {
       })
       expect(clearResponse.headers["set-cookie"]).toBeUndefined()
     })
+
+    it.each(["project/support", "project/expense-approval"])(
+      "keeps a fresh selection of %s when an earlier dismissal arrives last",
+      async templateKey => {
+        const first = { templateKey: "project/expense-approval" }
+        const next = { templateKey }
+        await config.api.auth.setInitInfo({ body: { projectTemplate: first } })
+        const previousCookie = config.api.auth.initCookie
+
+        await config.api.auth.setInitInfo({ body: { projectTemplate: next } })
+        await config.api.auth.setRawInitInfo({
+          body: { clearProjectTemplate: first },
+          cookie: previousCookie,
+        })
+
+        const response = await config.api.auth.getInitInfo()
+        expect(response.body).toEqual({ projectTemplate: next })
+      }
+    )
 
     it.each([
       {

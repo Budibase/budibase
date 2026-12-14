@@ -165,36 +165,54 @@ export const logout = async (ctx: UserCtx<void, LogoutResponse>) => {
 
 // INIT
 
+// A late dismissal must only expire its own choice. The shared cookie
+// points to the latest selection, even when responses arrive out of order.
+const templateCookieName = (id: string) => `${Cookie.Init}:${id}`
+
+const readTemplateChoice = (ctx: Ctx) => {
+  try {
+    const pointer = getCookie<{ projectTemplateId: string }>(ctx, Cookie.Init)
+    if (!pointer?.projectTemplateId) {
+      return {}
+    }
+    const name = templateCookieName(pointer.projectTemplateId)
+    const info = getCookie<GetInitInfoResponse>(ctx, name)
+    return { name, projectTemplate: info?.projectTemplate }
+  } catch {
+    return { invalid: true }
+  }
+}
+
 export const setInitInfo = (
   ctx: UserCtx<SetInitInfoRequest, SetInitInfoResponse>
 ) => {
   const { projectTemplate, clearProjectTemplate } = ctx.request.body
-  if (clearProjectTemplate) {
-    try {
-      const initInfo = getCookie<GetInitInfoResponse>(ctx, Cookie.Init)
-      if (
-        initInfo?.projectTemplate?.templateKey ===
-        clearProjectTemplate.templateKey
-      ) {
-        clearCookie(ctx, Cookie.Init)
-      }
-    } catch {
-      clearCookie(ctx, Cookie.Init)
+  const current = readTemplateChoice(ctx)
+  if (projectTemplate) {
+    const projectTemplateId = utilsCore.newid()
+    const options = {
+      sign: true,
+      httpOnly: true,
+      sameSite: "lax" as const,
+      expires: new Date(Date.now() + PROJECT_TEMPLATE_INTENT_TTL_MS),
     }
-  } else if (!projectTemplate) {
-    clearCookie(ctx, Cookie.Init)
-  } else {
+    setCookie(ctx, { projectTemplateId }, Cookie.Init, options)
     setCookie(
       ctx,
-      { projectTemplate: { templateKey: projectTemplate.templateKey } },
-      Cookie.Init,
-      {
-        sign: true,
-        httpOnly: true,
-        sameSite: "lax",
-        expires: new Date(Date.now() + PROJECT_TEMPLATE_INTENT_TTL_MS),
-      }
+      { projectTemplate },
+      templateCookieName(projectTemplateId),
+      options
     )
+  } else if (!clearProjectTemplate) {
+    clearCookie(ctx, Cookie.Init)
+  }
+
+  if (
+    current.name &&
+    (!clearProjectTemplate ||
+      current.projectTemplate?.templateKey === clearProjectTemplate.templateKey)
+  ) {
+    clearCookie(ctx, current.name)
   }
   ctx.body = {
     message: "Init info updated.",
@@ -202,17 +220,11 @@ export const setInitInfo = (
 }
 
 export const getInitInfo = (ctx: UserCtx<void, GetInitInfoResponse>) => {
-  try {
-    const initInfo = getCookie<GetInitInfoResponse>(ctx, Cookie.Init)
-    ctx.body = initInfo?.projectTemplate
-      ? {
-          projectTemplate: initInfo.projectTemplate,
-        }
-      : {}
-  } catch (err) {
+  const { projectTemplate, invalid } = readTemplateChoice(ctx)
+  if (invalid) {
     clearCookie(ctx, Cookie.Init)
-    ctx.body = {}
   }
+  ctx.body = projectTemplate ? { projectTemplate } : {}
 }
 
 // PASSWORD MANAGEMENT

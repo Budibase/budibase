@@ -48,11 +48,15 @@ describe("Project template catalogue API", () => {
       f
     )
 
-  const templateIntentCookie = (templateKey: string) =>
-    `${constants.Cookie.Init}=${jwt.sign(
+  const templateIntentCookie = (templateKey: string) => {
+    const projectTemplateId = "test-choice"
+    const pointer = jwt.sign({ projectTemplateId }, coreEnv.JWT_SECRET!)
+    const choice = jwt.sign(
       { projectTemplate: { templateKey } },
       coreEnv.JWT_SECRET!
-    )}`
+    )
+    return `${constants.Cookie.Init}=${pointer}; ${constants.Cookie.Init}:${projectTemplateId}=${choice}`
+  }
 
   it("returns 404 for catalogue and import when templates are disabled", async () => {
     await features.testutils.withFeatureFlags(

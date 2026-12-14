@@ -2,26 +2,38 @@ import type { SetInitInfoRequest } from "@budibase/types"
 import { TestAPI, type TestAPIOpts } from "./base"
 
 export class AuthAPI extends TestAPI {
-  private initCookie = ""
+  private initCookies = new Map<string, string>()
+
+  get initCookie() {
+    return [...this.initCookies.values()].join("; ")
+  }
 
   setRawInitInfo = async ({
     body,
+    cookie = this.initCookie,
     opts,
   }: {
     body: object
+    cookie?: string
     opts?: TestAPIOpts
   }) => {
     const response = await this.request
       .post("/api/global/auth/init")
-      .set("Cookie", this.initCookie)
+      .set("Cookie", cookie)
       .send(body)
       .expect("Content-Type", /json/)
       .expect(opts?.status ? opts.status : 200)
     const cookies = response.headers["set-cookie"]
     if (cookies) {
-      this.initCookie = (Array.isArray(cookies) ? cookies : [cookies])
-        .map(cookie => cookie.split(";")[0])
-        .join("; ")
+      for (const header of Array.isArray(cookies) ? cookies : [cookies]) {
+        const pair = header.split(";")[0]
+        const [name, value] = pair.split("=")
+        if (value) {
+          this.initCookies.set(name, pair)
+        } else {
+          this.initCookies.delete(name)
+        }
+      }
     }
     return response
   }
