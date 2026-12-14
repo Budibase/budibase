@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "@ai-sdk/svelte": "^5.0.181",
-    "@budibase/bbui": "*",
-    "@budibase/shared-core": "*",
-    "@budibase/types": "*",
+    "@budibase/bbui": "workspace:^",
+    "@budibase/shared-core": "workspace:^",
+    "@budibase/types": "workspace:^",
     "ai": "^7.0.181",
     "dayjs": "^1.10.8",
     "highlight.js": "^11.11.1",

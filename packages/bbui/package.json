@@ -32,8 +32,8 @@
     "dist"
   ],
   "dependencies": {
-    "@budibase/shared-core": "*",
-    "@budibase/string-templates": "*",
+    "@budibase/shared-core": "workspace:^",
+    "@budibase/string-templates": "workspace:^",
     "@spectrum-css/accordion": "3.0.24",
     "@spectrum-css/actionbutton": "1.0.1",
     "@spectrum-css/actiongroup": "1.0.1",

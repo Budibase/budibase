@@ -13,10 +13,10 @@
     "url": "https://github.com/Budibase/budibase-pro.git"
   },
   "dependencies": {
-    "@budibase/backend-core": "*",
-    "@budibase/shared-core": "*",
-    "@budibase/string-templates": "*",
-    "@budibase/types": "*",
+    "@budibase/backend-core": "workspace:^",
+    "@budibase/shared-core": "workspace:^",
+    "@budibase/string-templates": "workspace:^",
+    "@budibase/types": "workspace:^",
     "@koa/router": "15.3.0",
     "bull": "4.10.1",
     "dd-trace": "5.131.1",

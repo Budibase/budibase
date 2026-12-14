@@ -24,11 +24,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@budibase/bbui": "*",
-    "@budibase/frontend-core": "*",
-    "@budibase/shared-core": "*",
-    "@budibase/string-templates": "*",
-    "@budibase/types": "*",
+    "@budibase/bbui": "workspace:*",
+    "@budibase/frontend-core": "workspace:*",
+    "@budibase/shared-core": "workspace:*",
+    "@budibase/string-templates": "workspace:*",
+    "@budibase/types": "workspace:*",
     "@spectrum-css/card": "3.0.3",
     "@spectrum-css/tag": "3.0.0",
     "@svelte-put/qr": "^1.2.1",

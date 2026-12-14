@@ -2706,7 +2706,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@budibase/backend-core@npm:*, @budibase/backend-core@workspace:packages/backend-core":
+"@budibase/backend-core@workspace:*, @budibase/backend-core@workspace:^, @budibase/backend-core@workspace:packages/backend-core":
   version: 0.0.0-use.local
   resolution: "@budibase/backend-core@workspace:packages/backend-core"
   dependencies:
@@ -2715,8 +2715,8 @@ __metadata:
     "@aws-sdk/s3-request-presigner": "npm:3.1034.0"
     "@budibase/nano": "npm:10.1.7"
     "@budibase/pouchdb-replication-stream": "npm:1.2.11"
-    "@budibase/shared-core": "npm:*"
-    "@budibase/types": "npm:*"
+    "@budibase/shared-core": "workspace:^"
+    "@budibase/types": "workspace:^"
     "@govtechsg/passport-openidconnect": "npm:1.0.3"
     "@koa/router": "npm:15.6.0"
     "@shopify/jest-koa-mocks": "npm:5.1.1"
@@ -2778,12 +2778,12 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@budibase/bbui@npm:*, @budibase/bbui@workspace:packages/bbui":
+"@budibase/bbui@workspace:*, @budibase/bbui@workspace:^, @budibase/bbui@workspace:packages/bbui":
   version: 0.0.0-use.local
   resolution: "@budibase/bbui@workspace:packages/bbui"
   dependencies:
-    "@budibase/shared-core": "npm:*"
-    "@budibase/string-templates": "npm:*"
+    "@budibase/shared-core": "workspace:^"
+    "@budibase/string-templates": "workspace:^"
     "@spectrum-css/accordion": "npm:3.0.24"
     "@spectrum-css/actionbutton": "npm:1.0.1"
     "@spectrum-css/actiongroup": "npm:1.0.1"
@@ -2843,12 +2843,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@budibase/builder@workspace:packages/builder"
   dependencies:
-    "@budibase/bbui": "npm:*"
-    "@budibase/client": "npm:*"
-    "@budibase/frontend-core": "npm:*"
-    "@budibase/shared-core": "npm:*"
-    "@budibase/string-templates": "npm:*"
-    "@budibase/types": "npm:*"
+    "@budibase/bbui": "workspace:*"
+    "@budibase/client": "workspace:*"
+    "@budibase/frontend-core": "workspace:*"
+    "@budibase/shared-core": "workspace:*"
+    "@budibase/string-templates": "workspace:*"
+    "@budibase/types": "workspace:*"
     "@codemirror/autocomplete": "npm:6.9.0"
     "@codemirror/commands": "npm:^6.2.4"
     "@codemirror/lang-html": "npm:^6.4.9"
@@ -2898,10 +2898,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@budibase/cli@workspace:packages/cli"
   dependencies:
-    "@budibase/backend-core": "npm:*"
+    "@budibase/backend-core": "workspace:^"
     "@budibase/pouchdb-replication-stream": "npm:1.2.11"
-    "@budibase/string-templates": "npm:*"
-    "@budibase/types": "npm:*"
+    "@budibase/string-templates": "workspace:^"
+    "@budibase/types": "workspace:^"
     "@types/node-fetch": "npm:2.6.4"
     "@types/pouchdb": "npm:^6.4.0"
     chalk: "npm:4.1.0"
@@ -2926,15 +2926,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@budibase/client@npm:*, @budibase/client@workspace:packages/client":
+"@budibase/client@workspace:*, @budibase/client@workspace:packages/client":
   version: 0.0.0-use.local
   resolution: "@budibase/client@workspace:packages/client"
   dependencies:
-    "@budibase/bbui": "npm:*"
-    "@budibase/frontend-core": "npm:*"
-    "@budibase/shared-core": "npm:*"
-    "@budibase/string-templates": "npm:*"
-    "@budibase/types": "npm:*"
+    "@budibase/bbui": "workspace:*"
+    "@budibase/frontend-core": "workspace:*"
+    "@budibase/shared-core": "workspace:*"
+    "@budibase/string-templates": "workspace:*"
+    "@budibase/types": "workspace:*"
     "@spectrum-css/card": "npm:3.0.3"
     "@spectrum-css/tag": "npm:3.0.0"
     "@svelte-put/qr": "npm:^1.2.1"
@@ -2958,14 +2958,14 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@budibase/frontend-core@npm:*, @budibase/frontend-core@workspace:packages/frontend-core":
+"@budibase/frontend-core@workspace:*, @budibase/frontend-core@workspace:packages/frontend-core":
   version: 0.0.0-use.local
   resolution: "@budibase/frontend-core@workspace:packages/frontend-core"
   dependencies:
     "@ai-sdk/svelte": "npm:^5.0.181"
-    "@budibase/bbui": "npm:*"
-    "@budibase/shared-core": "npm:*"
-    "@budibase/types": "npm:*"
+    "@budibase/bbui": "workspace:^"
+    "@budibase/shared-core": "workspace:^"
+    "@budibase/types": "workspace:^"
     ai: "npm:^7.0.181"
     dayjs: "npm:^1.10.8"
     highlight.js: "npm:^11.11.1"
@@ -3025,14 +3025,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@budibase/pro@npm:*, @budibase/pro@workspace:packages/pro":
+"@budibase/pro@workspace:*, @budibase/pro@workspace:packages/pro":
   version: 0.0.0-use.local
   resolution: "@budibase/pro@workspace:packages/pro"
   dependencies:
-    "@budibase/backend-core": "npm:*"
-    "@budibase/shared-core": "npm:*"
-    "@budibase/string-templates": "npm:*"
-    "@budibase/types": "npm:*"
+    "@budibase/backend-core": "workspace:^"
+    "@budibase/shared-core": "workspace:^"
+    "@budibase/string-templates": "workspace:^"
+    "@budibase/types": "workspace:^"
     "@koa/router": "npm:15.3.0"
     "@types/jsonwebtoken": "npm:9.0.3"
     "@types/koa": "npm:3.0.1"
@@ -3082,15 +3082,15 @@ __metadata:
     "@azure/msal-node": "npm:^2.5.1"
     "@babel/core": "npm:^8.0.1"
     "@babel/preset-env": "npm:8.0.2"
-    "@budibase/backend-core": "npm:*"
-    "@budibase/client": "npm:*"
-    "@budibase/frontend-core": "npm:*"
+    "@budibase/backend-core": "workspace:*"
+    "@budibase/client": "workspace:*"
+    "@budibase/frontend-core": "workspace:*"
     "@budibase/nano": "npm:10.1.7"
-    "@budibase/pro": "npm:*"
-    "@budibase/shared-core": "npm:*"
-    "@budibase/string-templates": "npm:*"
-    "@budibase/types": "npm:*"
-    "@budibase/worker": "npm:*"
+    "@budibase/pro": "workspace:*"
+    "@budibase/shared-core": "workspace:*"
+    "@budibase/string-templates": "workspace:*"
+    "@budibase/types": "workspace:*"
+    "@budibase/worker": "workspace:*"
     "@bull-board/api": "npm:8.0.1"
     "@bull-board/koa": "npm:8.0.1"
     "@chat-adapter/slack": "npm:^4.31.0"
@@ -3209,11 +3209,11 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@budibase/shared-core@npm:*, @budibase/shared-core@workspace:packages/shared-core":
+"@budibase/shared-core@workspace:*, @budibase/shared-core@workspace:^, @budibase/shared-core@workspace:packages/shared-core":
   version: 0.0.0-use.local
   resolution: "@budibase/shared-core@workspace:packages/shared-core"
   dependencies:
-    "@budibase/types": "npm:*"
+    "@budibase/types": "workspace:^"
     "@types/sanitize-html": "npm:^2.13.0"
     cron-validate: "npm:1.4.5"
     jest: "catalog:"
@@ -3223,7 +3223,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@budibase/string-templates@npm:*, @budibase/string-templates@workspace:packages/string-templates":
+"@budibase/string-templates@workspace:*, @budibase/string-templates@workspace:^, @budibase/string-templates@workspace:packages/string-templates":
   version: 0.0.0-use.local
   resolution: "@budibase/string-templates@workspace:packages/string-templates"
   dependencies:
@@ -3247,7 +3247,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@budibase/types@npm:*, @budibase/types@workspace:packages/types":
+"@budibase/types@workspace:*, @budibase/types@workspace:^, @budibase/types@workspace:packages/types":
   version: 0.0.0-use.local
   resolution: "@budibase/types@workspace:packages/types"
   dependencies:
@@ -3275,15 +3275,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@budibase/worker@npm:*, @budibase/worker@workspace:packages/worker":
+"@budibase/worker@workspace:*, @budibase/worker@workspace:packages/worker":
   version: 0.0.0-use.local
   resolution: "@budibase/worker@workspace:packages/worker"
   dependencies:
-    "@budibase/backend-core": "npm:*"
-    "@budibase/pro": "npm:*"
-    "@budibase/shared-core": "npm:*"
-    "@budibase/string-templates": "npm:*"
-    "@budibase/types": "npm:*"
+    "@budibase/backend-core": "workspace:*"
+    "@budibase/pro": "workspace:*"
+    "@budibase/shared-core": "workspace:*"
+    "@budibase/string-templates": "workspace:*"
+    "@budibase/types": "workspace:*"
     "@koa/router": "npm:15.6.0"
     "@types/global-agent": "npm:2.1.1"
     "@types/jsonwebtoken": "npm:9.0.3"
