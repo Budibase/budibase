@@ -6,8 +6,6 @@ import { join } from "path"
 import { processStringSync } from "@budibase/string-templates"
 import { SVELTE_VERSION } from "./svelteVersion"
 
-const download = require("download")
-
 const HBS_FILES = ["package.json.hbs", "schema.json.hbs", "README.md.hbs"]
 
 async function getSkeletonUrl(type: string) {
@@ -28,15 +26,23 @@ async function getSkeletonUrl(type: string) {
 
 export async function getSkeleton(type: string, name: string) {
   const url = await getSkeletonUrl(type)
-  const tarballFile = join(os.tmpdir(), "skeleton.tar.gz")
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Failed to download skeleton (HTTP ${response.status})`)
+  }
 
-  // download the full skeleton tarball
-  fs.writeFileSync(tarballFile, await download(url))
-  fs.mkdirSync(name)
-  // extract it and get what we need
-  await tarExtraction.extract({ file: tarballFile, cwd: name })
-  // clear up
-  fs.rmSync(tarballFile)
+  const temporaryDirectory = fs.mkdtempSync(
+    join(os.tmpdir(), "budibase-skeleton-")
+  )
+  try {
+    const tarballFile = join(temporaryDirectory, "skeleton.tar.gz")
+    const archive = new Uint8Array(await response.arrayBuffer())
+    fs.writeFileSync(tarballFile, archive)
+    fs.mkdirSync(name)
+    await tarExtraction.extract({ file: tarballFile, cwd: name })
+  } finally {
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true })
+  }
 }
 
 export async function fleshOutSkeleton(

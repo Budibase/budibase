@@ -17,6 +17,7 @@ vi.mock("@/api", () => {
   return {
     API: {
       fetchAppRoutes: vi.fn(),
+      fetchAppPackage: vi.fn(),
     },
   }
 })
@@ -141,6 +142,23 @@ describe("Workspace Meta Store", () => {
     expect(routeSpy).toBeCalled()
 
     expect(ctx.test.store.routes).toStrictEqual(fakeRoutes)
+  })
+
+  it("Refresh only the used plugins from the API", async ctx => {
+    const pkg = generateAppPackage({ plugins: 1 })
+    ctx.test.workspaceStore.syncWorkspacePackage(pkg)
+    const refreshed = generateAppPackage({ plugins: 2, name: "Renamed app" })
+    const packageSpy = vi
+      .spyOn(API, "fetchAppPackage")
+      .mockResolvedValue(refreshed)
+
+    await ctx.test.workspaceStore.refreshUsedPlugins()
+
+    expect(packageSpy).toHaveBeenCalledWith(pkg.application.appId, null)
+    expect(ctx.test.store.usedPlugins).toStrictEqual(
+      refreshed.application.usedPlugins
+    )
+    expect(ctx.test.store.name).toBe(pkg.application.name)
   })
 
   it("Sync workspace metadata after socket update", ctx => {
