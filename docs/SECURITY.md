@@ -26,6 +26,12 @@ Classify unauthorized disclosure of usable credentials caused by Budibase code o
 
 Budibase intentionally leaves rotation of existing credentials to users. If Budibase code or shipped configuration still exposes usable credentials, keep the issue **Critical**. Once the source is fixed, close any vulnerability report and linked private advisory that deal solely with rotating previously exposed credentials. Advise affected users to rotate those credentials themselves.
 
+### Credentials in builder-managed data sources
+
+A Builder with access to the target workspace is trusted to configure its data sources and queries, including connections that use stored credentials. A masked credential in a data source response does not prevent that Builder from directing requests made with the credential. If the only claimed effect is that the Builder changes a REST data source destination or query in that workspace and a stored credential is sent to the destination, close the vulnerability report and its private advisory as **Invalid**. This applies even when another person originally entered the credential. The bypass of a guard against reusing a masked value can still be tracked as an ordinary product bug.
+
+Verify the actor's builder grant on the specific workspace, their control of the affected data source and query, and the resulting request. Assess any separate impact under the usual standards if a caller without builder access can obtain or redirect the credential, the action reaches another workspace or tenant, or it compromises shared infrastructure or the host. Builder access alone does not excuse those boundary crossings.
+
 ### CSV formula injection
 
 Close CSV formula injection reports and their private advisories as **Speculative** unless there is evidence that opening the Budibase CSV export with the spreadsheet application's default settings discloses data to an unauthorized party or executes a command on the user's machine. A cell displaying the result of a calculation demonstrates formula evaluation alone. Record which claimed impact remains unverified.
