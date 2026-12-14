@@ -3,6 +3,7 @@ import {
   AppScript,
   AutomationSettings,
   EmbedSSOConfig,
+  type FetchAppPackageResponse,
   Plugin,
   PWAManifest,
   UpdateWorkspaceRequest,
@@ -107,11 +108,16 @@ export const INITIAL_WORKSPACE_META_STATE: WorkspaceMetaState = {
 }
 
 export class WorkspaceMetaStore extends BudiStore<WorkspaceMetaState> {
+  private refreshGeneration = 0
+  private metadataRevision = 0
+  private initialisation?: Promise<boolean | undefined>
+
   constructor() {
     super(INITIAL_WORKSPACE_META_STATE)
   }
 
   reset() {
+    this.refreshGeneration++
     this.store.set({ ...INITIAL_WORKSPACE_META_STATE })
   }
 
@@ -148,6 +154,7 @@ export class WorkspaceMetaStore extends BudiStore<WorkspaceMetaState> {
     hasLock: boolean
   }) {
     const { application, clientLibPath, hasLock } = pkg
+    this.refreshGeneration++
     this.update(state => ({
       ...state,
       hasLock,
@@ -182,7 +189,12 @@ export class WorkspaceMetaStore extends BudiStore<WorkspaceMetaState> {
   }
 
   async updateWorkspace(updates: UpdateWorkspaceRequest) {
-    const workspace = await API.saveAppMetadata(get(this.store).appId, updates)
+    const { appId } = get(this.store)
+    const workspace = await API.saveAppMetadata(appId, updates)
+    if (get(this.store).appId !== appId) {
+      return
+    }
+    this.metadataRevision++
     this.syncWorkspace(workspace)
   }
 
@@ -209,14 +221,66 @@ export class WorkspaceMetaStore extends BudiStore<WorkspaceMetaState> {
     }))
   }
 
-  async refresh() {
+  initialisePackage({
+    pkg,
+    load,
+  }: {
+    pkg: FetchAppPackageResponse
+    load: (isCurrent: () => boolean) => Promise<void>
+  }): Promise<boolean> {
+    const request = ++this.refreshGeneration
+    const previous = this.initialisation ?? Promise.resolve()
+    const initialisation = previous.then(async () => {
+      if (request !== this.refreshGeneration) {
+        return false
+      }
+
+      this.syncWorkspacePackage(pkg)
+      const generation = this.refreshGeneration
+      const isCurrent = () => generation === this.refreshGeneration
+      try {
+        await load(isCurrent)
+      } catch (error) {
+        if (isCurrent()) {
+          throw error
+        }
+      }
+      return isCurrent()
+    })
+    // The caller still gets the error. A waiting refresh can retry a failed load.
+    const pending = initialisation.catch(() => undefined)
+    this.initialisation = pending
+    return initialisation.finally(() => {
+      if (this.initialisation === pending) {
+        this.initialisation = undefined
+      }
+    })
+  }
+
+  async refresh(): Promise<boolean> {
+    // Wait for the queued workspace ID. Only a superseded load returns false.
+    if (this.initialisation && (await this.initialisation) === false) {
+      return false
+    }
     const { appId } = get(this.store)
+    const refreshGeneration = ++this.refreshGeneration
+    const metadataRevision = this.metadataRevision
     const { selectedScreenId } = get(screenStore)
     const appPackage = await API.fetchAppPackage(
       appId,
       selectedScreenId ?? null
     )
-    await initialise(appPackage)
+    if (
+      refreshGeneration !== this.refreshGeneration ||
+      get(this.store).appId !== appId
+    ) {
+      return false
+    }
+    // A save can make the fetched metadata stale without replacing the resources.
+    if (metadataRevision !== this.metadataRevision) {
+      return this.refresh()
+    }
+    return await initialise(appPackage)
   }
 
   async refreshUsedPlugins() {
