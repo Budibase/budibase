@@ -152,6 +152,8 @@ export const initialise = (
     pkg,
     load: async isCurrent => {
       const { application, recaptchaKey } = pkg
+      recaptchaStore.syncRecaptcha(application, recaptchaKey)
+      snippets.syncMetadata(application)
       await waitForStoreUpdates([
         workspaceStore.syncWorkspaceRoutes(),
         componentStore.refreshDefinitions(application?.appId),
@@ -162,8 +164,6 @@ export const initialise = (
       builderStore.init(application)
       navigationStore.syncAppNavigation(application?.navigation)
       themeStore.syncAppTheme(application)
-      recaptchaStore.syncRecaptcha(application, recaptchaKey)
-      snippets.syncMetadata(application)
       screenStore.syncAppScreens(pkg, selectedScreenId)
       layoutStore.syncAppLayouts(pkg)
       await workspaceFavouriteStore.sync()

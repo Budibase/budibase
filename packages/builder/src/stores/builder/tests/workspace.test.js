@@ -2,7 +2,7 @@ import { it, expect, describe, beforeEach, vi } from "vitest"
 import { get } from "svelte/store"
 import {
   INITIAL_WORKSPACE_META_STATE,
-  WorkspaceMetaStore,
+  workspaceStore,
 } from "@/stores/builder/workspace"
 import {
   clientFeaturesResp,
@@ -12,6 +12,7 @@ import {
   getScreenDocId,
 } from "./fixtures"
 import { API } from "@/api"
+import { snippets } from "@/stores/builder/snippets"
 import { initialise } from "@/stores/builder"
 
 vi.mock("@/api", () => {
@@ -41,7 +42,8 @@ describe("Workspace Meta Store", () => {
   beforeEach(async ctx => {
     vi.clearAllMocks()
 
-    const workspaceStore = new WorkspaceMetaStore()
+    workspaceStore.reset()
+    snippets.set([])
     API.fetchAppPackage.mockReset()
     initialise.mockReset()
     initialise.mockImplementation(pkg =>
@@ -203,24 +205,68 @@ describe("Workspace Meta Store", () => {
     expect(initialise).toHaveBeenCalledExactlyOnceWith(refreshed)
   })
 
-  it("refreshes imported resources without reverting a concurrent metadata save", async ctx => {
-    const original = generateAppPackage({ name: "Original workspace" })
-    const saved = { ...original.application, name: "Renamed" }
-    const refreshed = { ...original, application: saved }
+  it.each([{ name: "Renamed" }, { pwa: { name: "Installed app" } }])(
+    "refreshes imported resources without reverting a concurrent save of %j",
+    async updates => {
+      const original = generateAppPackage({})
+      const saved = { ...original.application, ...updates }
+      const refreshed = { ...original, application: saved }
+      const pending = Promise.withResolvers()
+      workspaceStore.syncWorkspacePackage(original)
+      API.fetchAppPackage
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(refreshed)
+      API.saveAppMetadata.mockResolvedValueOnce(saved)
+
+      const refreshing = workspaceStore.refresh()
+      await workspaceStore.updateWorkspace(updates)
+      pending.resolve(original)
+
+      expect(await refreshing).toBe(true)
+      expect(initialise).toHaveBeenCalledExactlyOnceWith(refreshed)
+      expect(get(workspaceStore)).toMatchObject(updates)
+    }
+  )
+
+  it("refetches a pending package after a snippet is saved", async () => {
+    const original = generateAppPackage({})
+    const snippet = { name: "total", code: "return 42" }
+    const saved = { ...original.application, snippets: [snippet] }
     const pending = Promise.withResolvers()
-    ctx.test.workspaceStore.syncWorkspacePackage(original)
+    workspaceStore.syncWorkspacePackage(original)
     API.fetchAppPackage
       .mockReturnValueOnce(pending.promise)
-      .mockResolvedValueOnce(refreshed)
+      .mockResolvedValueOnce({ ...original, application: saved })
     API.saveAppMetadata.mockResolvedValueOnce(saved)
 
-    const refreshing = ctx.test.workspaceStore.refresh()
-    await ctx.test.workspaceStore.updateWorkspace({ name: saved.name })
+    const refreshing = workspaceStore.refresh()
+    await snippets.saveSnippet(snippet)
     pending.resolve(original)
+    await refreshing
 
-    expect(await refreshing).toBe(true)
-    expect(initialise).toHaveBeenCalledExactlyOnceWith(refreshed)
-    expect(ctx.test.store.name).toBe(saved.name)
+    expect(initialise).toHaveBeenCalledExactlyOnceWith({
+      ...original,
+      application: saved,
+    })
+    expect(get(snippets)).toEqual([snippet])
+  })
+
+  it("does not apply a snippet deletion after changing workspaces", async () => {
+    const original = generateAppPackage({})
+    const destination = generateAppPackage({})
+    const pending = Promise.withResolvers()
+    workspaceStore.syncWorkspacePackage(original)
+    snippets.set([{ name: "old", code: "return 0" }])
+    API.saveAppMetadata.mockReturnValueOnce(pending.promise)
+
+    const deleting = snippets.deleteSnippet("old")
+    workspaceStore.syncWorkspacePackage(destination)
+    const current = { name: "current", code: "return 1" }
+    snippets.set([current])
+    pending.resolve({ ...original.application, snippets: [] })
+    await deleting
+
+    expect(get(snippets)).toEqual([current])
   })
 
   it("ignores a metadata save from a workspace that has been left", async ctx => {

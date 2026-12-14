@@ -196,10 +196,12 @@ export class WorkspaceMetaStore extends BudiStore<WorkspaceMetaState> {
     }
     this.metadataRevision++
     this.syncWorkspace(workspace)
+    return workspace
   }
 
   // Returned from socket
   syncMetadata(metadata: { name: string; url: string; icon?: WorkspaceIcon }) {
+    this.metadataRevision++
     const { name, url, icon } = metadata
     this.update(state => ({
       ...state,

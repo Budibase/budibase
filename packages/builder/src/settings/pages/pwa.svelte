@@ -98,8 +98,7 @@
         theme_color: getCssVariableValue(pwaConfig.theme_color),
       }
 
-      await API.saveAppMetadata($workspaceStore.appId, { pwa: pwaConfigToSave })
-      workspaceStore.update(state => ({ ...state, pwa: pwaConfigToSave }))
+      await workspaceStore.updateWorkspace({ pwa: pwaConfigToSave })
 
       notifications.success("PWA settings saved successfully")
     } catch (error) {
