@@ -90,7 +90,7 @@ export const handleMcpRequest = async (ctx: Ctx) => {
     "update_table",
     {
       description:
-        "Apply typed patches to a native request table. add_column adds an optional text column. This tool changes only the table.",
+        "Apply typed patches to a native request table. add_column adds optional text. remove_column drops an optional text column and its stored values after its form binding is removed.",
       inputSchema: updateTableInput,
     },
     input => run("update_table", () => updateTable(input))
@@ -99,7 +99,7 @@ export const handleMcpRequest = async (ctx: Ctx) => {
     "update_screen",
     {
       description:
-        "Apply typed patches to a request screen. bind_form_field adds an existing column from the form's bound table to the specified form component. This tool changes only the screen.",
+        "Apply typed patches to a request screen. bind_form_field adds a field for an existing table column. unbind_form_field removes the field from the form and keeps its table column.",
       inputSchema: updateScreenInput,
     },
     input => run("update_screen", () => updateScreen(input))

@@ -30,26 +30,35 @@ export const updateTableInput = z.strictObject({
   expectedRevision: revision,
   patches: z
     .array(
-      z.strictObject({
-        op: z.literal("add_column"),
-        name: fieldName,
-        type: z.literal("string"),
-        required: z.literal(false),
-      })
+      z.discriminatedUnion("op", [
+        z.strictObject({
+          op: z.literal("add_column"),
+          name: fieldName,
+          type: z.literal("string"),
+          required: z.literal(false),
+        }),
+        z.strictObject({
+          op: z.literal("remove_column"),
+          name: fieldName,
+        }),
+      ])
     )
     .min(1)
     .max(12),
 })
+const formPatch = {
+  componentId: z.string().min(1),
+  columnName: fieldName,
+}
 export const updateScreenInput = z.strictObject({
   screenId: z.string().min(1),
   expectedRevision: revision,
   patches: z
     .array(
-      z.strictObject({
-        op: z.literal("bind_form_field"),
-        componentId: z.string().min(1),
-        columnName: fieldName,
-      })
+      z.discriminatedUnion("op", [
+        z.strictObject({ ...formPatch, op: z.literal("bind_form_field") }),
+        z.strictObject({ ...formPatch, op: z.literal("unbind_form_field") }),
+      ])
     )
     .min(1)
     .max(12),
@@ -58,6 +67,9 @@ export const updateScreenInput = z.strictObject({
 const formFields = z.array(
   z.union([z.string(), z.looseObject({ name: z.string() })])
 )
+
+const bindingName = (field: z.infer<typeof formFields>[number]) =>
+  typeof field === "string" ? field : field.name
 
 const column = ({ name }: { name: string }): TableSchema[string] => ({
   name,
@@ -174,23 +186,65 @@ export const updateTable = async ({
       throw new Error("The table changed. Inspect it again before editing.")
     }
 
-    const names = new Set(
-      Object.keys(table.schema).map(name => name.toLowerCase())
-    )
+    const addedColumns: string[] = []
+    const removedColumns: string[] = []
     for (const patch of patches) {
-      const key = patch.name.toLowerCase()
-      if (names.has(key)) {
-        throw new Error(`Column "${patch.name}" already exists.`)
+      if (patch.op === "add_column") {
+        if (
+          Object.keys(table.schema).some(
+            name => name.toLowerCase() === patch.name.toLowerCase()
+          )
+        ) {
+          throw new Error(`Column "${patch.name}" already exists.`)
+        }
+        addedColumns.push(patch.name)
+        table.schema[patch.name] = column(patch)
+        continue
       }
-      names.add(key)
-      table.schema[patch.name] = column(patch)
+
+      const existing = table.schema[patch.name]
+      if (
+        !existing ||
+        existing.type !== FieldType.STRING ||
+        existing.autocolumn ||
+        existing.constraints?.presence ||
+        table.primaryDisplay === patch.name ||
+        table.primary?.includes(patch.name)
+      ) {
+        throw new Error(
+          `Column "${patch.name}" is not a removable optional text column.`
+        )
+      }
+      removedColumns.push(patch.name)
+      delete table.schema[patch.name]
     }
+
+    if (removedColumns.length) {
+      const owner = apps.find(
+        app => table.name === `${app.name} requests (${app.appId})`
+      )
+      const request = await load({ appId: owner?.appId || "" })
+      if (request.table._id !== tableId) {
+        throw new Error("The request form is bound to another table.")
+      }
+      const fields = formFields.parse(request.form.fields)
+      const bound = removedColumns.find(name =>
+        fields.some(field => bindingName(field) === name)
+      )
+      if (bound) {
+        throw new Error(
+          `Remove the form binding for "${bound}" before dropping its column.`
+        )
+      }
+    }
+
     await sdk.tables.update(table)
     const saved = await sdk.tables.getTable(tableId)
     return {
       tableId,
       tableRevision: saved._rev,
-      addedColumns: patches.map(patch => patch.name),
+      addedColumns,
+      removedColumns,
     }
   })
 
@@ -219,28 +273,37 @@ export const updateScreen = async ({
       throw new Error("The screen changed. Inspect it again before editing.")
     }
 
-    const fields = formFields.parse(form.fields)
-    const names = new Set(
-      fields.map(field => (typeof field === "string" ? field : field.name))
-    )
+    let fields = formFields.parse(form.fields)
     for (const patch of patches) {
       if (patch.componentId !== form._id) {
         throw new Error(
           "The target form component was not found on the screen."
         )
       }
+      const hasBinding = fields.some(
+        field => bindingName(field) === patch.columnName
+      )
+      if (patch.op === "unbind_form_field") {
+        if (!hasBinding) {
+          throw new Error(`Column "${patch.columnName}" has no form field.`)
+        }
+        fields = fields.filter(field => bindingName(field) !== patch.columnName)
+        continue
+      }
       if (!Object.hasOwn(table.schema, patch.columnName)) {
         throw new Error(
           `Column "${patch.columnName}" does not exist on the form's table.`
         )
       }
-      if (names.has(patch.columnName)) {
+      if (hasBinding) {
         throw new Error(
           `Column "${patch.columnName}" already has a form field.`
         )
       }
-      names.add(patch.columnName)
       fields.push({ name: patch.columnName, active: true })
+    }
+    if (!fields.length) {
+      throw new Error("Keep at least one configured field on the form.")
     }
     form.fields = fields
     const saved = await sdk.screens.update(screen)
