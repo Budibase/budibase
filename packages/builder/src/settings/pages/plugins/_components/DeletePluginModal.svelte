@@ -1,22 +1,30 @@
-<script>
+<script lang="ts">
   import { Body, ModalContent, notifications } from "@budibase/bbui"
   import { plugins } from "@/stores/portal"
-  import { createEventDispatcher } from "svelte"
+  import { errorField } from "../errors"
+  import type { PluginTableRow } from "../types"
 
-  export let plugin
+  interface Props {
+    plugin: PluginTableRow
+    ondeleted?: () => void
+  }
 
-  let dispatch = createEventDispatcher()
-  $: usedInApps = plugin?.usedInApps || []
-  $: isUsedInApps = usedInApps.length > 0
+  let { plugin, ondeleted }: Props = $props()
+
+  const usedInApps = $derived(plugin?.usedInApps || [])
+  const isUsedInApps = $derived(usedInApps.length > 0)
 
   async function deletePlugin() {
     try {
       const name = plugin.name
+      if (!plugin._id) {
+        throw new Error("Plugin ID missing")
+      }
       await plugins.deletePlugin(plugin._id)
       notifications.success(`Plugin ${name} deleted successfully`)
-      dispatch("deleted")
+      ondeleted?.()
     } catch (error) {
-      const msg = error?.message ? error.message : JSON.stringify(error)
+      const msg = errorField(error) ?? JSON.stringify(error)
       notifications.error(`Error deleting plugin: ${msg}`)
     }
   }

@@ -5,7 +5,11 @@
     selectedScreen,
     componentStore,
     selectedComponent,
+    screenComponentErrors,
   } from "@/stores/builder"
+  import { bb } from "@/stores/bb"
+  import { auth } from "@/stores/portal"
+  import { sdk } from "@budibase/shared-core"
   import ComponentSettingsSection from "./ComponentSettingsSection.svelte"
   import DesignSection from "./DesignSection.svelte"
   import CustomStylesSection from "./CustomStylesSection.svelte"
@@ -15,7 +19,7 @@
     getBindableProperties,
     getComponentBindableProperties,
   } from "@/dataBinding"
-  import { ActionButton, notifications } from "@budibase/bbui"
+  import { ActionButton, InlineAlert, notifications } from "@budibase/bbui"
   import { capitalise } from "@/helpers"
   import { builderStore } from "@/stores/builder"
 
@@ -49,6 +53,12 @@
   $: id = $selectedComponent?._id
   $: id, (section = tabs[0])
   $: componentName = getComponentName(componentInstance)
+  $: missingPlugin = !!$screenComponentErrors[id]?.some(
+    error => error.errorType === "missing-plugin"
+  )
+  $: pluginName = componentInstance?._component?.replace("plugin/", "")
+  // Plugin settings and the plugin API are only open to global builders
+  $: canInstallPlugins = !!$auth.user && sdk.users.isGlobalBuilder($auth.user)
 
   $: highlightedSetting = $builderStore.highlightedSetting
   $: conditionCount = componentInstance?._conditions?.length || 0
@@ -101,7 +111,7 @@
         />
       </span>
       <span slot="panel-header-content">
-        <div class="settings-tabs">
+        <div class="settings-tabs" class:hidden={missingPlugin}>
           {#each tabs as tab}
             {@const isConditionsTab = tab === "conditions"}
             <ActionButton
@@ -129,7 +139,23 @@
           {/each}
         </div>
       </span>
-      {#if section === "settings"}
+      {#if missingPlugin}
+        <div class="missing-plugin">
+          <InlineAlert
+            type="info"
+            header="Plugin not installed"
+            message={`The "${pluginName}" plugin isn't installed, so this component can't be shown or configured. ${
+              canInstallPlugins
+                ? "Install the plugin again"
+                : "Ask a global builder to install it again"
+            }, or delete this component.`}
+            buttonText="Open plugins"
+            onConfirm={canInstallPlugins
+              ? () => bb.settings("/plugins")
+              : undefined}
+          />
+        </div>
+      {:else if section === "settings"}
         <ComponentSettingsSection
           {componentInstance}
           {componentDefinition}
@@ -137,8 +163,7 @@
           {componentBindings}
           {isScreen}
         />
-      {/if}
-      {#if section === "styles"}
+      {:else if section === "styles"}
         <DesignSection
           {componentInstance}
           {componentBindings}
@@ -152,8 +177,7 @@
           iconTooltip={componentName}
           componentTitle={title}
         />
-      {/if}
-      {#if section === "conditions"}
+      {:else if section === "conditions"}
         <ConditionalUISection
           {componentInstance}
           {componentDefinition}
@@ -171,6 +195,22 @@
     gap: var(--spacing-xs);
     padding: 0 var(--spacing-l);
     padding-bottom: var(--spacing-l);
+  }
+  .settings-tabs.hidden {
+    display: none;
+  }
+  .missing-plugin {
+    padding: 0 var(--spacing-l);
+  }
+  .missing-plugin :global(.spectrum-InLineAlert-footer) {
+    text-align: left;
+  }
+  .missing-plugin :global(.spectrum-InLineAlert-footer .spectrum-Button) {
+    margin-left: 0;
+  }
+  .missing-plugin :global(.spectrum-InLineAlert > i) {
+    float: left;
+    padding-right: 4px;
   }
   .conditions-tab-label {
     display: inline-flex;

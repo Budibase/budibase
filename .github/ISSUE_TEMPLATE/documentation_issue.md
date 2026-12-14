@@ -2,7 +2,7 @@
 name: Documentation Issue
 about: Report missing, incorrect, or outdated documentation
 title: "[Docs]: "
-labels: documentation, docs-needed, needs-triage
+labels: docs-needed, documentation, needs-triage
 assignees: ""
 ---
 

@@ -3,7 +3,11 @@
   import type { RestTemplate } from "@budibase/types"
   import { bb } from "@/stores/bb"
 
-  export let row: RestTemplate
+  interface Props {
+    row: RestTemplate
+  }
+
+  let { row }: Props = $props()
 </script>
 
 <ActionButton

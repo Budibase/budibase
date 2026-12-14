@@ -109,6 +109,24 @@ describe("SMTP email automations", () => {
     })
   })
 
+  it("resolves the subject binding once before sending it to the worker", async () => {
+    jest
+      .mocked(workerRequests.sendSmtpEmail)
+      .mockResolvedValueOnce(
+        generateResponse("user1@example.com", "admin@example.com")
+      )
+    await createAutomationBuilder(config)
+      .onAppAction()
+      .sendSmtpEmail(
+        smtpInputs({ subject: "Request from {{ trigger.fields.name }}" })
+      )
+      .test({ fields: { name: "{{ company }}" } })
+
+    expect(workerRequests.sendSmtpEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: "Request from {{ company }}" })
+    )
+  })
+
   it("should provide default contents when none are supplied", async () => {
     jest
       .spyOn(workerRequests, "sendSmtpEmail")

@@ -174,16 +174,19 @@ async function checkIfFormulaUpdated(
   table: Table,
   { oldTable }: { oldTable?: Table }
 ) {
-  // look to see if any formula values have changed
-  const shouldUpdate = Object.values(table.schema).find(
-    column =>
-      isStaticFormula(column) &&
-      (!oldTable ||
-        !oldTable.schema[column.name] ||
-        !isEqual(oldTable.schema[column.name], column))
-  )
-  // if a static formula column has updated, then need to run the update
-  if (shouldUpdate != null) {
+  const shouldUpdate = Object.entries(table.schema).some(([name, column]) => {
+    if (!isStaticFormula(column)) {
+      return false
+    }
+    const previous = oldTable?.schema[name]
+    return (
+      !previous ||
+      !isStaticFormula(previous) ||
+      previous.formula !== column.formula ||
+      previous.responseType !== column.responseType
+    )
+  })
+  if (shouldUpdate) {
     await updateAllFormulasInTable(table)
   }
 }

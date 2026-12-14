@@ -19,9 +19,12 @@
           "default": "10000"
         },
         {
+          "name": "API_ENCRYPTION_KEY",
+          "label": "API encryption key"
+        },
+        {
           "name": "JWT_SECRET",
-          "label": "JWT secret",
-          "default": "change-me"
+          "label": "JWT secret"
         },
         {
           "name": "MINIO_ACCESS_KEY",
@@ -30,8 +33,7 @@
         },
         {
           "name": "MINIO_SECRET_KEY",
-          "label": "MinIO secret key",
-          "default": "change-me"
+          "label": "MinIO secret key"
         },
         {
           "name": "COUCH_DB_USER",
@@ -40,18 +42,27 @@
         },
         {
           "name": "COUCH_DB_PASSWORD",
-          "label": "Couch DB password",
-          "default": "change-me"
+          "label": "Couch DB password"
         },
         {
           "name": "REDIS_PASSWORD",
-          "label": "Redis password",
-          "default": "change-me"
+          "label": "Redis password"
         },
         {
           "name": "INTERNAL_API_KEY",
-          "label": "Internal API key",
-          "default": "change-me"
+          "label": "Internal API key"
+        },
+        {
+          "name": "LITELLM_MASTER_KEY",
+          "label": "LiteLLM master key"
+        },
+        {
+          "name": "LITELLM_SALT_KEY",
+          "label": "LiteLLM salt key"
+        },
+        {
+          "name": "LITELLM_DB_PASSWORD",
+          "label": "LiteLLM database password"
         },
         {
           "name": "APP_PORT",

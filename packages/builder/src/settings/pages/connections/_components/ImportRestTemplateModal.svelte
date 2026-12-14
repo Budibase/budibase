@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte"
   import kebabCase from "lodash/kebabCase"
   import {
     Body,
@@ -14,19 +15,26 @@
   import type { RestTemplate, UIFile } from "@budibase/types"
   import { restTemplates } from "@/stores/builder/restTemplates"
 
-  export let onUploaded:
-    | ((_template: RestTemplate) => Promise<void> | void)
-    | undefined = undefined
-  export let onCancel: (() => void) | undefined = undefined
-  export let template: RestTemplate | undefined = undefined
+  interface Props {
+    onUploaded?: (_template: RestTemplate) => Promise<void> | void
+    onCancel?: () => void
+    template?: RestTemplate
+  }
 
-  let name = template?.name ?? ""
-  let description = template?.description ?? ""
-  let file: File | undefined
-  let fileError: string | undefined
-  let nameError: string | undefined
+  let {
+    onUploaded = undefined,
+    onCancel = undefined,
+    template = undefined,
+  }: Props = $props()
 
-  $: disabled = !name.trim() || (!template && !file)
+  // Editable copies. Callers remount the modal each time it opens.
+  let name = $state(untrack(() => template?.name ?? ""))
+  let description = $state(untrack(() => template?.description ?? ""))
+  let file = $state<File>()
+  let fileError = $state<string>()
+  let nameError = $state<string>()
+
+  let disabled = $derived(!name.trim() || (!template && !file))
 
   const handleFileChange = (
     event: CustomEvent<Array<UIFile | File | undefined>>

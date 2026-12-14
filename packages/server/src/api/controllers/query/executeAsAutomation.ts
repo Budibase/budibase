@@ -71,7 +71,7 @@ export const executeQueryAsAutomation = async (
       datasource,
       queryVerb: query.queryVerb,
       fields: query.fields,
-      parameters: enrichParameters({
+      ...enrichParameters({
         query,
         requestParameters: ctx.request.body.parameters,
       }),

@@ -16,6 +16,7 @@ jest.mock("@budibase/backend-core", () => {
 })
 
 import { BodyType } from "@budibase/types"
+import * as jsRunner from "../../../jsRunner"
 import { enrichContext, fetch } from "./queries"
 
 jest.mock("../../utils", () => ({
@@ -23,6 +24,10 @@ jest.mock("../../utils", () => ({
 }))
 
 describe("queries SDK", () => {
+  beforeAll(() => {
+    jsRunner.init()
+  })
+
   describe("fetch", () => {
     beforeEach(() => {
       jest.clearAllMocks()
@@ -51,6 +56,73 @@ describe("queries SDK", () => {
   })
 
   describe("enrichContext", () => {
+    it("evaluates JavaScript bindings in query strings", async () => {
+      const result = await enrichContext(
+        { queryString: 'abc={{ js "cmV0dXJuIDEyMw==" }}' },
+        {},
+        { allowJS: true, restFields: true }
+      )
+
+      expect(result).toEqual({ queryString: "abc=123" })
+    })
+
+    it("leaves an empty query parameter when JavaScript returns no value", async () => {
+      const result = await enrichContext(
+        { queryString: 'abc={{ js "cmV0dXJuIG51bGw=" }}' },
+        {},
+        { allowJS: true, restFields: true }
+      )
+
+      expect(result).toEqual({ queryString: "abc=" })
+    })
+
+    it("does not evaluate JavaScript by default", async () => {
+      const result = await enrichContext({
+        queryString: 'abc={{ js "cmV0dXJuIDEyMw==" }}',
+      })
+
+      expect(result).toEqual({ queryString: "abc=" })
+    })
+
+    it("evaluates mixed and repeated bindings without reprocessing results", async () => {
+      const result = await enrichContext(
+        {
+          queryString:
+            'a={{ value }}&b={{ js "cmV0dXJuIDEyMw==" }}&c={{ value }}&d={{ missing }}',
+        },
+        { value: "{{ missing }}" },
+        { allowJS: true, restFields: true }
+      )
+
+      expect(result).toEqual({
+        queryString:
+          "a=%7B%7B%20missing%20%7D%7D&b=123&c=%7B%7B%20missing%20%7D%7D&d=",
+      })
+    })
+
+    it("limits REST JavaScript to endpoint, query parameter and header values", async () => {
+      const js = '{{ js "cmV0dXJuIDEyMw==" }}'
+      const result = await enrichContext(
+        {
+          path: js,
+          queryString: `param=${js}`,
+          headers: { test: js, [js]: "value" },
+          other: js,
+          nested: { value: js },
+        },
+        {},
+        { allowJS: true, restFields: true }
+      )
+
+      expect(result).toEqual({
+        path: 123,
+        queryString: "param=123",
+        headers: { test: 123, "": "value" },
+        other: "",
+        nested: { value: "" },
+      })
+    })
+
     it.each([
       ["false", false],
       ["0", 0],

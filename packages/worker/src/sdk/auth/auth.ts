@@ -8,7 +8,12 @@ import {
   utils as coreUtils,
   cache,
 } from "@budibase/backend-core"
-import { PlatformLogoutOpts, User, EmailTemplatePurpose } from "@budibase/types"
+import {
+  PlatformLogoutOpts,
+  User,
+  PlatformEmailSubject,
+  EmailTemplatePurpose,
+} from "@budibase/types"
 import jwt from "jsonwebtoken"
 import * as userSdk from "../users"
 import * as emails from "../../utilities/email"
@@ -75,7 +80,7 @@ export const reset = async (email: string) => {
   // send password reset
   await emails.sendEmail(email, EmailTemplatePurpose.PASSWORD_RECOVERY, {
     user,
-    subject: "{{ company }} platform password reset",
+    subjectTemplate: PlatformEmailSubject.PASSWORD_RECOVERY,
   })
   await events.user.passwordResetRequested(user)
 }

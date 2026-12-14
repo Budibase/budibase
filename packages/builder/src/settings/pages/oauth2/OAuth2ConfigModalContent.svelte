@@ -19,23 +19,39 @@
     OAuth2GrantType,
     PASSWORD_REPLACEMENT,
   } from "@budibase/types"
+  import { untrack } from "svelte"
   import type { ZodType } from "zod"
   import { z } from "zod"
 
-  export let config: OAuth2Config | undefined = undefined
+  interface Props {
+    config?: OAuth2Config
+  }
 
-  let errors: Record<string, string> = {}
-  let hasBeenSubmitted = false
+  let { config = undefined }: Props = $props()
 
-  $: data = (config as Partial<OAuth2Config>) ?? {}
+  // An editable copy of the config the form opened with. bbui Modal mounts a
+  // fresh form each time it opens
+  let data = $state<Partial<OAuth2Config>>(
+    untrack(() => ({
+      ...config,
+      grantType: config?.grantType ?? OAuth2GrantType.CLIENT_CREDENTIALS,
+      audience: config?.audience ?? "",
+    }))
+  )
+  let errors = $state<Record<string, string>>({})
+  let hasBeenSubmitted = $state(false)
 
-  $: data.grantType ??= OAuth2GrantType.CLIENT_CREDENTIALS
-  $: data.audience ??= ""
+  const isCreation = $derived(!config)
+  const title = $derived(
+    isCreation ? "Create new OAuth2 connection" : "Edit OAuth2 connection"
+  )
 
-  $: isCreation = !config
-  $: title = isCreation
-    ? "Create new OAuth2 connection"
-    : "Edit OAuth2 connection"
+  // Set by the secret the form opened with, so typing a new secret doesn't
+  // change it
+  const isProtectedPassword = $derived(
+    config?.clientSecret === PASSWORD_REPLACEMENT ||
+      config?.clientSecret.match(/{{\s*env\.[^\s]+\s*}}/)
+  )
 
   const methods = [
     {
@@ -56,12 +72,12 @@
       .trim()
       .min(1, errorMessage)
 
-  const validateConfig = (config: Partial<OAuth2Config>) => {
+  const validateConfig = (values: Partial<OAuth2Config>) => {
     const validator = z.object({
       name: requiredString("Name is required.").refine(
         val =>
           !$oauth2.configs
-            .filter(c => c._id !== config._id)
+            .filter(c => c._id !== values._id)
             .map(c => c.name.toLowerCase())
             .includes(val.toLowerCase()),
         {
@@ -87,7 +103,7 @@
         .optional(),
     }) satisfies ZodType<InsertOAuth2ConfigRequest>
 
-    const validationResult = validator.safeParse(config)
+    const validationResult = validator.safeParse(values)
     errors = {}
     if (!validationResult.success) {
       const flattened = validationResult.error.flatten()
@@ -104,7 +120,18 @@
     return validationResult
   }
 
-  $: saveOAuth2Config = async () => {
+  // After the first save, errors follow every change to the form. The configs
+  // store isn't tracked: a successful create refetches it while the modal is
+  // still closing, which would flag the new config's own name as taken
+  $effect.pre(() => {
+    if (!hasBeenSubmitted) {
+      return
+    }
+    const values = $state.snapshot(data)
+    untrack(() => validateConfig(values))
+  })
+
+  const saveOAuth2Config = async () => {
     hasBeenSubmitted = true
     const validationResult = validateConfig(data)
     if (validationResult.error) {
@@ -132,28 +159,25 @@
         return keepOpen
       }
 
-      if (isCreation) {
+      if (!config) {
         await oauth2.create(configData)
         notifications.success("Settings created.")
       } else {
         await oauth2.edit({
           ...configData,
-          _id: config!._id,
-          _rev: config!._rev,
+          _id: config._id,
+          _rev: config._rev,
         })
         notifications.success("Settings saved.")
       }
-    } catch (e: any) {
-      notifications.error(`Failed to save config - ${e.message}`)
+    } catch (e) {
+      // API errors are plain objects with a message, not Error instances
+      const message =
+        typeof e === "object" && e && "message" in e ? e.message : undefined
+      notifications.error(`Failed to save config - ${message}`)
       return keepOpen
     }
   }
-
-  $: hasBeenSubmitted && validateConfig(data)
-
-  $: isProtectedPassword =
-    config?.clientSecret === PASSWORD_REPLACEMENT ||
-    config?.clientSecret.match(/{{\s*env\.[^\s]+\s*}}/)
 </script>
 
 <ModalContent onConfirm={saveOAuth2Config} size="M">

@@ -25,14 +25,14 @@
     oauth2.fetch()
   })
 
-  $: configs = $oauth2.configs.map(c => {
-    return {
+  const configs = $derived(
+    $oauth2.configs.map(c => ({
       ...c,
       lastUsed: c.lastUsage
-        ? `${capitalise(durationFromNow(c.lastUsage))}`
+        ? capitalise(durationFromNow(c.lastUsage))
         : "Never used",
-    }
-  })
+    }))
+  )
 </script>
 
 <Layout noPadding>

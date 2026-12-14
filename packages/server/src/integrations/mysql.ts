@@ -28,6 +28,8 @@ import {
 } from "./utils"
 import { isDate, NUMBER_REGEX } from "../utilities"
 import { MySQLColumn } from "./base/types"
+import type { TransactionQuery } from "./base/query"
+import { runTransaction } from "./base/transaction"
 import { getReadableErrorMessage } from "./base/errorMapping"
 import { sql, utils } from "@budibase/backend-core"
 import mysql from "mysql2/promise"
@@ -426,25 +428,48 @@ class MySQLIntegration extends Sql implements DatasourcePlus, SqlDatasource {
     return results.length ? results : [{ deleted: true }]
   }
 
+  async transaction<T>(
+    run: (query: TransactionQuery) => Promise<T>
+  ): Promise<T> {
+    return runTransaction({
+      begin: async () => {
+        await this.connect()
+        await this.client!.beginTransaction()
+      },
+      run: () => run(json => this.queryOnConnection(json)),
+      commit: () => this.client!.commit(),
+      rollback: () => this.client!.rollback(),
+      close: async () => {
+        if (this.client) {
+          await this.disconnect()
+        }
+      },
+    })
+  }
+
   async query(json: EnrichedQueryJson): Promise<DatasourcePlusQueryResponse> {
     await this.connect()
     try {
-      const queryFn = (query: any) =>
-        this.internalQuery(query, { connect: false, disableCoercion: true })
-      const processFn = (result: any) => {
-        if (Array.isArray(result)) {
-          return this.convertJsonStringColumns(
-            json.table,
-            result,
-            json.tableAliases
-          )
-        }
-        return result
-      }
-      return await this.queryWithReturning(json, queryFn, processFn)
+      return await this.queryOnConnection(json)
     } finally {
       await this.disconnect()
     }
+  }
+
+  private queryOnConnection(json: EnrichedQueryJson) {
+    const queryFn = (query: any) =>
+      this.internalQuery(query, { connect: false, disableCoercion: true })
+    const processFn = (result: any) => {
+      if (Array.isArray(result)) {
+        return this.convertJsonStringColumns(
+          json.table,
+          result,
+          json.tableAliases
+        )
+      }
+      return result
+    }
+    return this.queryWithReturning(json, queryFn, processFn)
   }
 }
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ModalContent, Body, Input, notifications } from "@budibase/bbui"
+  import { ModalContent, Body, CopyInput, notifications } from "@budibase/bbui"
   import { users } from "@/stores/portal/users"
   import { admin } from "@/stores/portal/admin"
   import { generateTemporaryPassword } from "@/helpers/password"
@@ -48,5 +48,5 @@
     password. The user will need this to login. Once the user has logged in they
     will be asked to create a new password that is more secure.</Body
   >
-  <Input disabled label="Password" value={password} />
+  <CopyInput label="Password" value={password} />
 </ModalContent>

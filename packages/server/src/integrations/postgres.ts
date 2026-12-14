@@ -28,6 +28,8 @@ import {
   quotePostgresIdentifier,
 } from "./utils"
 import { PostgresColumn } from "./base/types"
+import type { TransactionQuery } from "./base/query"
+import { runTransaction } from "./base/transaction"
 import { escapeDangerousCharacters } from "../utilities"
 import { v4 as uuidv4 } from "uuid"
 import { isIP } from "net"
@@ -413,7 +415,7 @@ class PostgresIntegration extends Sql implements DatasourcePlus, SqlDatasource {
     })
   }
 
-  async internalQuery(query: SqlQuery, close = true) {
+  async internalQuery(query: SqlQuery, close = true, inTransaction = false) {
     if (!this.open) {
       await this.openConnection()
     }
@@ -435,7 +437,9 @@ class PostgresIntegration extends Sql implements DatasourcePlus, SqlDatasource {
       this.log(query.sql, bindings)
       return await client.query(query.sql, bindings)
     } catch (err: any) {
-      await this.closeConnection()
+      if (!inTransaction) {
+        await this.closeConnection()
+      }
       let readableMessage = getReadableErrorMessage(
         SourceName.POSTGRES,
         err.code
@@ -736,18 +740,42 @@ class PostgresIntegration extends Sql implements DatasourcePlus, SqlDatasource {
     return response.rows.length ? response.rows : [{ deleted: true }]
   }
 
-  async query(json: EnrichedQueryJson): Promise<DatasourcePlusQueryResponse> {
+  async transaction<T>(
+    run: (query: TransactionQuery) => Promise<T>
+  ): Promise<T> {
+    return runTransaction({
+      begin: async () => {
+        await this.openConnection()
+        await this.client.query("BEGIN")
+      },
+      run: () => run(json => this.query(json, true)),
+      commit: () => this.client.query("COMMIT"),
+      rollback: () => this.client.query("ROLLBACK"),
+      close: () => this.closeConnection(),
+    })
+  }
+
+  async query(
+    json: EnrichedQueryJson,
+    inTransaction = false
+  ): Promise<DatasourcePlusQueryResponse> {
     const operation = this._operation(json).toLowerCase()
     const input = this._query(json) as SqlQuery
     if (Array.isArray(input)) {
       const responses = []
       for (let query of input) {
-        responses.push(await this.internalQuery(query, false))
+        responses.push(await this.internalQuery(query, false, inTransaction))
       }
-      await this.closeConnection()
+      if (!inTransaction) {
+        await this.closeConnection()
+      }
       return responses
     } else {
-      const response = await this.internalQuery(input)
+      const response = await this.internalQuery(
+        input,
+        !inTransaction,
+        inTransaction
+      )
       return response.rows.length ? response.rows : [{ [operation]: true }]
     }
   }

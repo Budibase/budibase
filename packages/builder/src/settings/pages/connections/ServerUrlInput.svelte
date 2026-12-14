@@ -1,20 +1,31 @@
 <script lang="ts">
   import "@spectrum-css/textfield/dist/index-vars.css"
-  import { createEventDispatcher } from "svelte"
   import { clickOutside, Icon, Divider } from "@budibase/bbui"
   import type { OpenAPIServer } from "@budibase/types"
 
-  export let value: string = ""
-  export let label: string = "Base URL"
-  export let servers: OpenAPIServer[] = []
-  export let disabled: boolean = false
-  export let error: string = ""
+  interface Props {
+    value?: string
+    label?: string
+    servers?: OpenAPIServer[]
+    disabled?: boolean
+    error?: string
+    onchange?: (value: string) => void
+    onblur?: () => void
+  }
 
-  const dispatch = createEventDispatcher()
+  let {
+    value = $bindable(""),
+    label = "Base URL",
+    servers = [],
+    disabled = false,
+    error = "",
+    onchange = undefined,
+    onblur = undefined,
+  }: Props = $props()
 
-  let open = false
-  let focus = false
-  let inputId = `server-url-${Math.random().toString(36).slice(2)}`
+  let open = $state(false)
+  let focus = $state(false)
+  const inputId = `server-url-${Math.random().toString(36).slice(2)}`
 
   const resolveWithDefaults = (server: OpenAPIServer) =>
     server.url.replace(
@@ -22,14 +33,15 @@
       (_, key) => server.variables?.[key]?.default ?? `{${key}}`
     )
 
-  $: firstServerUrl =
+  let firstServerUrl = $derived(
     servers.length > 0
       ? resolveWithDefaults(servers[0])
       : "https://api.example.com"
+  )
 
   const selectServer = (server: OpenAPIServer) => {
     value = resolveWithDefaults(server)
-    dispatch("change", value)
+    onchange?.(value)
     open = false
     focus = false
   }
@@ -75,14 +87,14 @@
         type="text"
         {value}
         {disabled}
-        on:input={e => {
+        oninput={e => {
           value = e.currentTarget.value
-          dispatch("change", value)
+          onchange?.(value)
         }}
-        on:focus={() => (focus = true)}
-        on:blur={() => {
+        onfocus={() => (focus = true)}
+        onblur={() => {
           focus = false
-          dispatch("blur")
+          onblur?.()
         }}
         placeholder={firstServerUrl}
       />
@@ -102,7 +114,7 @@
               role="option"
               aria-selected="false"
               tabindex="0"
-              on:click={() => selectServer(server)}
+              onclick={() => selectServer(server)}
             >
               <div class="spectrum-Menu-itemLabel">
                 <div class="server-label">

@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@ai-sdk/provider-utils": "^5.0.83",
-    "@budibase/nano": "10.1.6",
+    "@budibase/nano": "10.1.7",
     "@types/json-schema": "^7.0.15",
     "@types/koa": "3.0.1",
     "@types/redlock": "4.0.7",

@@ -125,11 +125,18 @@ export class ComponentStore extends BudiStore<ComponentState> {
       key.startsWith("plugin/")
     )
 
-    // Update store
+    // Update store. Plugins can be installed, updated or deleted while the
+    // builder is open, so their cached settings are dropped and rebuilt from
+    // the new definitions when next needed.
     this.update(state => ({
       ...state,
       components,
       customComponents,
+      settingsCache: Object.fromEntries(
+        Object.entries(state.settingsCache).filter(
+          ([type]) => !type.startsWith("plugin/")
+        )
+      ),
     }))
 
     // Sync client features to app store
@@ -1338,7 +1345,8 @@ export class ComponentStore extends BudiStore<ComponentState> {
 
   /**
    * Retrieve an array of the component settings.
-   * These settings are cached because they cannot change at run time.
+   * Built-in component settings are cached because they cannot change at run
+   * time. Plugin settings are cached too, but refreshDefinitions clears them.
    * Searches a component's definition for a setting matching a certain predicate.
    */
   getComponentSettings(componentType: string) {

@@ -27,12 +27,14 @@ export const enrichParameters = ({
 }: {
   query: Query
   requestParameters?: QueryEventParameters
-}): QueryEventParameters => {
+}) => {
+  const parameterBindings: string[] = []
   const paramNotSet = (value: unknown) => value === "" || value == undefined
   validateQueryInputs(requestParameters)
   for (const parameter of query.parameters ?? []) {
     let value = requestParameters[parameter.name]
     if (value == null || value === "") {
+      parameterBindings.push(parameter.name)
       value = parameter.default
     }
     if (query.nullDefaultSupport && paramNotSet(value)) {
@@ -40,5 +42,5 @@ export const enrichParameters = ({
     }
     requestParameters[parameter.name] = value
   }
-  return requestParameters
+  return { parameters: requestParameters, parameterBindings }
 }
