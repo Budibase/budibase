@@ -1,6 +1,7 @@
 import {
   cache,
   db as dbCore,
+  env,
   logging,
   users,
   utils,
@@ -72,7 +73,11 @@ export async function write(
     )
   }
   doc.fallback = fallback
-  return await auditLogs.save(doc)
+  const saved = await auditLogs.save(doc)
+  if (saved && env.ENABLE_AUDIT_LOG_CONSOLE) {
+    console.log("Audit log", { _logKey: "auditLog", ...saved })
+  }
+  return saved
 }
 
 async function enrich(logs: AuditLogDoc[]): Promise<AuditLogEnriched[]> {
