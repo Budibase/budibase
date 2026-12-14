@@ -50,7 +50,7 @@
     "test:watch": "yarn jest --watch --runInBand",
     "license:update": "node scripts/licenses/updateLicense.js",
     "license:generate": "yarn --cwd ../.. build --scope @budibase/pro && yarn run license:update && ts-node -r tsconfig-paths/register ./scripts/licenses/generate.ts",
-    "ai:js:test": "NODE_OPTIONS=\"--no-node-snapshot $NODE_OPTIONS\" ts-node --transpileOnly -r tsconfig-paths/register ./scripts/test-ai-js-gen.ts"
+    "ai:js:test": "NODE_OPTIONS=\"--no-node-snapshot ${NODE_OPTIONS:-}\" ts-node --transpileOnly -r tsconfig-paths/register ./scripts/test-ai-js-gen.ts"
   },
   "nx": {
     "targets": {
