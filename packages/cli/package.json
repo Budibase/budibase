@@ -14,7 +14,7 @@
   "scripts": {
     "tsc": "node ./scripts/build.js",
     "build": "yarn tsc",
-    "check:types": "tsc -p tsconfig.json --noEmit --incremental --paths null",
+    "check:types": "yarn run -B tsc -p tsconfig.json --noEmit --incremental --paths null",
     "start": "ts-node ./src/index.ts"
   },
   "dependencies": {
@@ -41,6 +41,7 @@
   "devDependencies": {
     "@types/node-fetch": "2.6.4",
     "@types/pouchdb": "^6.4.0",
-    "ts-node": "10.8.1"
+    "ts-node": "10.8.1",
+    "typescript": "catalog:"
   }
 }

@@ -1,7 +1,7 @@
 #!/bin/sh
 
-if [[ -z $CLUSTER_MODE ]]; then
-  yarn run:docker
+if [ -z "$CLUSTER_MODE" ]; then
+  exec npm run --silent run:docker
 else
-  yarn run:docker:cluster
+  exec npm run --silent run:docker:cluster
 fi

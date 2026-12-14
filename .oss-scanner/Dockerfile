@@ -18,12 +18,12 @@ RUN apt-get update \
         python3 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install --global yarn@1.22.22
+RUN npm install --global corepack@0.37.0 && corepack enable
 
 COPY . /src
 WORKDIR /src
 
-RUN yarn --frozen-lockfile
+RUN yarn install --immutable
 RUN yarn build
 
 CMD ["bash"]

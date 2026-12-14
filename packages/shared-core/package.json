@@ -8,12 +8,12 @@
   "author": "Budibase",
   "license": "GPL-3.0",
   "scripts": {
-    "prebuild": "rimraf dist/",
-    "build": "node ../../scripts/build.js && yarn build:types",
-    "build:dev": "yarn prebuild && tsc --build --watch --preserveWatchOutput",
-    "build:types": " tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
-    "check:types": "tsc -p tsconfig.json --noEmit --incremental --paths null",
-    "test": "jest",
+    "clean:build": "rimraf dist/",
+    "build": "yarn clean:build && node ../../scripts/build.js && yarn build:types",
+    "build:dev": "yarn clean:build && yarn tsc --build --watch --preserveWatchOutput",
+    "build:types": "yarn tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
+    "check:types": "yarn tsc -p tsconfig.json --noEmit --incremental --paths null",
+    "test": "yarn jest",
     "test:watch": "yarn test --watchAll"
   },
   "dependencies": {
@@ -23,7 +23,9 @@
   },
   "devDependencies": {
     "@types/sanitize-html": "^2.13.0",
-    "rimraf": "3.0.2"
+    "jest": "catalog:",
+    "rimraf": "3.0.2",
+    "typescript": "catalog:"
   },
   "nx": {
     "targets": {
