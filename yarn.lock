@@ -2810,7 +2810,7 @@ __metadata:
     safe-regex: "npm:2.1.1"
     sanitize-s3-objectkey: "npm:0.0.1"
     semver: "npm:^7.5.4"
-    tar: "npm:8.0.2"
+    tar: "npm:8.0.3"
     timekeeper: "npm:2.2.0"
     undici: "npm:^8.5.0"
     uuid: "npm:^14.0.0"
@@ -2954,7 +2954,7 @@ __metadata:
     posthog-node: "npm:4.0.1"
     pouchdb: "npm:9.0.0"
     randomstring: "npm:1.1.5"
-    tar: "npm:8.0.2"
+    tar: "npm:8.0.3"
     ts-node: "npm:10.8.1"
     yaml: "npm:^2.8.3"
   bin:
@@ -3185,7 +3185,7 @@ __metadata:
     jest-mock: "npm:^30.0.5"
     jest-openapi: "npm:0.14.2"
     joi: "npm:18.3.1"
-    js-yaml: "npm:5.5.1"
+    js-yaml: "npm:5.6.0"
     jsonschema: "npm:1.4.0"
     jsonwebtoken: "npm:9.0.2"
     knex: "npm:2.4.2"
@@ -3198,7 +3198,7 @@ __metadata:
     lodash: "npm:4.18.1"
     mailparser: "npm:3.15.0"
     memorystream: "npm:0.3.1"
-    mongodb: "npm:7.8.0"
+    mongodb: "npm:7.9.0"
     mssql: "npm:12.8.3"
     mysql2: "npm:3.23.1"
     nock: "npm:13.5.4"
@@ -3221,7 +3221,7 @@ __metadata:
     supertest: "npm:6.3.3"
     svelte: "npm:5.59.1"
     swagger-jsdoc: "npm:6.1.0"
-    tar: "npm:8.0.2"
+    tar: "npm:8.0.3"
     timekeeper: "npm:2.2.0"
     tmp: "npm:0.2.7"
     to-json-schema: "npm:0.2.5"
@@ -19783,14 +19783,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"js-yaml@npm:5.5.1":
-  version: 5.5.1
-  resolution: "js-yaml@npm:5.5.1"
+"js-yaml@npm:5.6.0":
+  version: 5.6.0
+  resolution: "js-yaml@npm:5.6.0"
   dependencies:
     argparse: "npm:^3.0.3"
   bin:
     js-yaml: bin/js-yaml.mjs
-  checksum: 10c0/bfbb271056717cbdea2a49a2be9ea3bb427cc92c75848bf7982d64c59982f9355c8dae4b40b32ef475c6ae6f35d7e5383719ac8075d39e48d99e97c2ebc72a84
+  checksum: 10c0/ce17a1209c69bdba8725dda4e9a2067eba89461dda23ed24cdfec7dab968b39e5fe1610c5d3cf2ab28588a2c93744ca270bbeb6f50dc618f076e5bd10c94e7fd
   languageName: node
   linkType: hard
 
@@ -22375,9 +22375,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mongodb@npm:7.8.0":
-  version: 7.8.0
-  resolution: "mongodb@npm:7.8.0"
+"mongodb@npm:7.9.0":
+  version: 7.9.0
+  resolution: "mongodb@npm:7.9.0"
   dependencies:
     "@mongodb-js/saslprep": "npm:^1.5.0"
     bson: "npm:^7.3.2"
@@ -22405,7 +22405,7 @@ __metadata:
       optional: true
     socks:
       optional: true
-  checksum: 10c0/abdf1e7465717963839c26cc2d785ca73036a8ef84574080e6ac59077182c396a0a310f726dbe432efa05c5d9b72deb4049cf395bbe2976a2d3b58c299462017
+  checksum: 10c0/383053508163ac9ce4c39718165387b1df8f9db11b4801e2c6b7b846825cd940734064e4134bc61ddd0d03ef956b47a397ad35b7bcfb81f220b63ea36ee50b47
   languageName: node
   linkType: hard
 
@@ -28261,10 +28261,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.0.2":
-  version: 8.0.2
-  resolution: "tar@npm:8.0.2"
-  checksum: 10c0/fbdf2240bbcf40e8a04a33f5ce5a0de51265bebc09a6a9fdefe913cd0ed15b26d7144d94fb5f535d8b2f1ab6a122b492b197310f533a73c9d5e7aee040a33157
+"tar@npm:8.0.3":
+  version: 8.0.3
+  resolution: "tar@npm:8.0.3"
+  checksum: 10c0/6d7653252422b4fd9b0964d2f4880abf605ca180cd9391765cc373d99af2569fe4e8a59c8b8ba85a9ac6fae3c6c905889cbab19c164385ffa6a02b86a2595614
   languageName: node
   linkType: hard
 
