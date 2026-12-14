@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@budibase/types": "*",
-    "isolated-vm": "^6.0.1",
+    "isolated-vm": "^7.0.2",
     "zod": "^4.2.1"
   },
   "devDependencies": {
