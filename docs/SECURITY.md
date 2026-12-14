@@ -36,6 +36,12 @@ CSV formula injection claims are **Speculative** unless opening the Budibase CSV
 
 If either impact is demonstrated, severity depends on the usual impact criteria. If the effect requires enabling external content, overriding a security warning, or clicking a link after opening the file, the claim that opening the export alone causes harm remains **Speculative**.
 
+### Bash automation arguments are Builder configured
+
+The Bash automation step is an explicit command-execution capability on self-hosted deployments. Builders choose its command and arguments and are responsible for keeping untrusted values out of shell code, including interpreter script arguments such as `bash -c` or `sh -c`. A public webhook does not change who configured the step.
+
+Classify a report as **Invalid** when its only command-execution path requires an authorized Builder to place an untrusted binding into an argument that the Builder chose to execute as code. The resulting execution follows that unsafe configuration, even if a webhook caller controls the binding's value. Check for a separate Budibase flaw that executes data as code despite a safe Builder configuration, lets someone without Builder authority change the step, or crosses another security boundary; assess any such path under the usual standards. This step is unavailable on Budibase Cloud.
+
 ### Client IP controls belong at the deployment edge
 
 The deployment owns client IP identification and IP-based traffic controls. The trusted client address depends on which proxies and load balancers handle the request and how they forward it. Budibase Cloud uses Cloudflare at the edge. Self-hosted operators configure these controls at their WAF, load balancer, or reverse proxy.
