@@ -22,10 +22,10 @@
   "author": "Budibase",
   "license": "GPL-3.0",
   "scripts": {
-    "prebuild": "rimraf dist/",
+    "clean:build": "rimraf dist/",
     "prepack": "cp package.json dist",
-    "build": "yarn prebuild && node ./scripts/build.js && yarn build:types",
-    "build:dev": "yarn prebuild && yarn tsc --build --watch --preserveWatchOutput",
+    "build": "yarn clean:build && node ./scripts/build.js && yarn build:types",
+    "build:dev": "yarn clean:build && yarn tsc --build --watch --preserveWatchOutput",
     "build:oss": "node ./scripts/build.js",
     "build:types": "yarn tsc -p tsconfig.build.json --emitDeclarationOnly --paths null && yarn tsc -p tsconfig.test-utils.json --paths null",
     "check:types": "yarn tsc -p tsconfig.json --noEmit --incremental --paths null",

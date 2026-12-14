@@ -10,8 +10,8 @@
     "url": "https://github.com/Budibase/budibase.git"
   },
   "scripts": {
-    "prebuild": "rimraf dist/ client/",
-    "build": "yarn prebuild && node ./scripts/build.js && yarn postbuild",
+    "clean:build": "rimraf dist/ client/",
+    "build": "yarn clean:build && node ./scripts/build.js && yarn postbuild",
     "postbuild": "copyfiles -a -u 3 '../client/dist/**/*.js' client && copyfiles -f ../client/manifest.json client",
     "check:types": "yarn tsc -p tsconfig.json --noEmit --incremental --paths null",
     "build:isolated-vm-lib:snippets": "yarn esbuild --minify --bundle src/jsRunner/bundles/snippets.ts --outfile=src/jsRunner/bundles/snippets.ivm.bundle.js --platform=node --format=iife --global-name=snippets",
@@ -19,7 +19,7 @@
     "build:isolated-vm-lib:bson": "yarn esbuild --minify --bundle src/jsRunner/bundles/bsonPackage.ts --outfile=src/jsRunner/bundles/bson.ivm.bundle.js --platform=node --format=iife --global-name=bson",
     "build:isolated-vm-lib:buffer": "yarn esbuild --minify --bundle src/jsRunner/bundles/buffer.ts --outfile=src/jsRunner/bundles/buffer.ivm.bundle.js --platform=node --format=iife --global-name=buffer",
     "build:isolated-vm-libs": "yarn build:isolated-vm-lib:string-templates && yarn build:isolated-vm-lib:bson && yarn build:isolated-vm-lib:snippets && yarn build:isolated-vm-lib:buffer",
-    "build:dev": "yarn prebuild && yarn tsc --build --watch --preserveWatchOutput",
+    "build:dev": "yarn clean:build && yarn tsc --build --watch --preserveWatchOutput",
     "debug": "yarn build && node --expose-gc --inspect=9222 dist/index.js",
     "jest": "NODE_OPTIONS=\"--no-node-snapshot ${NODE_OPTIONS:-}\" yarn run -B jest",
     "test": "bash scripts/test.sh",

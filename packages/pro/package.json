@@ -42,8 +42,8 @@
   },
   "scripts": {
     "setup": "yarn && yarn build",
-    "prebuild": "rimraf dist",
-    "build": "yarn prebuild && node ../../scripts/build.js && yarn build:types",
+    "clean:build": "rimraf dist",
+    "build": "yarn clean:build && node ../../scripts/build.js && yarn build:types",
     "build:types": "yarn tsc -p tsconfig.build.json --emitDeclarationOnly --paths null",
     "check:types": "yarn tsc -p tsconfig.build.json --noEmit --incremental --paths null",
     "test": "yarn jest --runInBand",
