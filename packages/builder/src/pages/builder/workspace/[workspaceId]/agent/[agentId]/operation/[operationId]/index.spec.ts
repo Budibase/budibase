@@ -96,7 +96,7 @@ vi.mock("../../GenerateInstructionsControl.svelte", () => ({
   default: MockGenerateInstructionsControl,
 }))
 vi.mock("../../knowledge/index.svelte", () => ({ default: MockComponent }))
-vi.mock("../../OperationRailSectionHeader.svelte", () => ({
+vi.mock("@/components/common/RailSectionHeader.svelte", () => ({
   default: MockComponent,
 }))
 vi.mock("../../ToolIcon.svelte", () => ({ default: MockComponent }))
