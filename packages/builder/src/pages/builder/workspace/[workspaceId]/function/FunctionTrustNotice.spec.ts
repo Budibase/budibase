@@ -20,8 +20,7 @@ describe("Function trusted author warning", () => {
       "An isolate escape could expose credentials"
     )
     expect(warning).toHaveTextContent("native crash could stop the worker")
-    expect(warning).toHaveTextContent(
-      "people you trust to write JavaScript automations"
-    )
+    expect(warning).toHaveTextContent("self-hosted only")
+    expect(warning).toHaveTextContent("trusted JavaScript authors")
   })
 })

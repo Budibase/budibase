@@ -9,11 +9,10 @@
   </summary>
   <aside aria-label="Functions alpha trusted author warning">
     <Body size="S">
-      Functions alpha is for trusted authors on self-hosted deployments. Code
-      runs inside an automation worker with application credentials and network
-      access. An isolate escape could expose credentials, files, and internal
-      services. A native crash could stop the worker and its automations. Only
-      grant authoring access to people you trust to write JavaScript
+      Functions alpha is self-hosted only. Limit access to trusted JavaScript
+      authors. Code runs in an automation worker with application credentials
+      and network access. An isolate escape could expose credentials, files, and
+      internal services. A native crash could stop the worker and its
       automations.
     </Body>
   </aside>
