@@ -614,7 +614,6 @@
   }
 
   .filters {
-    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--spacing-l);
@@ -624,14 +623,6 @@
     display: grid;
     gap: var(--spacing-l);
     grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr) 40px;
-  }
-
-  @container (max-width: 500px) {
-    .filter:not(.has-extra-column) {
-      grid-template-columns: minmax(0, 1fr) 40px;
-      grid-template-rows: repeat(3, auto);
-      grid-auto-flow: column;
-    }
   }
 
   .filter.has-extra-column {
