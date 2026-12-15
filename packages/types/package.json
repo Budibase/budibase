@@ -8,10 +8,10 @@
   "author": "Budibase",
   "license": "GPL-3.0",
   "scripts": {
-    "prebuild": "rimraf dist/",
-    "build": "node ../../scripts/build.js && tsc -p tsconfig.build.json --emitDeclarationOnly",
-    "build:dev": "yarn prebuild && tsc --build --watch --preserveWatchOutput",
-    "check:types": "tsc -p tsconfig.json --noEmit --incremental --paths null"
+    "clean:build": "rimraf dist/",
+    "build": "yarn clean:build && node ../../scripts/build.js && yarn tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "build:dev": "yarn clean:build && yarn tsc --build --watch --preserveWatchOutput",
+    "check:types": "yarn tsc -p tsconfig.json --noEmit --incremental --paths null"
   },
   "devDependencies": {
     "@ai-sdk/provider-utils": "^5.0.83",
@@ -23,6 +23,7 @@
     "nodemailer": "10.6.1",
     "openai": "6.32.0",
     "rimraf": "3.0.2",
+    "typescript": "catalog:",
     "zod": "^4.2.1"
   },
   "dependencies": {
