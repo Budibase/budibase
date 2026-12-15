@@ -1170,13 +1170,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@azure/msal-common@npm:15.17.0":
-  version: 15.17.0
-  resolution: "@azure/msal-common@npm:15.17.0"
-  checksum: 10c0/9a9b077fd9f2b2275e489652f0f768ebd89b38364ac365f52b2c49fd1f85bbf2bcfccace7fcf4b887b8a751cfc5084302c390130b058d2399300c42ebcfc14b0
-  languageName: node
-  linkType: hard
-
 "@azure/msal-common@npm:16.18.0":
   version: 16.18.0
   resolution: "@azure/msal-common@npm:16.18.0"
@@ -1195,18 +1188,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@azure/msal-node@npm:^3.8.1":
-  version: 3.8.10
-  resolution: "@azure/msal-node@npm:3.8.10"
-  dependencies:
-    "@azure/msal-common": "npm:15.17.0"
-    jsonwebtoken: "npm:^9.0.0"
-    uuid: "npm:^8.3.0"
-  checksum: 10c0/ea23662d992909050f95ab06ae740f3edee94c028e9c3013191bcdf741bafdf73a0007d088c8fcb8c1954fa79183c1c14c98faa1a8182d35c4ea74bcf712cecd
-  languageName: node
-  linkType: hard
-
-"@azure/msal-node@npm:^7.1.0":
+"@azure/msal-node@npm:^7.1.0, @azure/msal-node@npm:^7.2.3":
   version: 7.2.4
   resolution: "@azure/msal-node@npm:7.2.4"
   dependencies:
@@ -2739,7 +2721,7 @@ __metadata:
     csvtojson: "npm:2.0.13"
     dd-trace: "npm:5.131.1"
     dotenv: "npm:16.0.1"
-    google-auth-library: "npm:^10.5.0"
+    google-auth-library: "npm:^9.15.1"
     google-spreadsheet: "npm:@budibase/google-spreadsheet@4.1.5"
     ioredis: "npm:5.3.2"
     ioredis-mock: "npm:8.13.1"
@@ -2785,22 +2767,22 @@ __metadata:
   dependencies:
     "@budibase/shared-core": "workspace:^"
     "@budibase/string-templates": "workspace:^"
-    "@spectrum-css/accordion": "npm:3.0.24"
+    "@spectrum-css/accordion": "npm:3.0.3"
     "@spectrum-css/actionbutton": "npm:1.0.1"
     "@spectrum-css/actiongroup": "npm:1.0.1"
     "@spectrum-css/avatar": "npm:3.0.2"
     "@spectrum-css/button": "npm:3.0.1"
     "@spectrum-css/buttongroup": "npm:3.0.2"
-    "@spectrum-css/calendar": "npm:3.2.7"
+    "@spectrum-css/calendar": "npm:3.0.3"
     "@spectrum-css/checkbox": "npm:3.0.2"
     "@spectrum-css/dialog": "npm:3.0.1"
     "@spectrum-css/divider": "npm:1.0.3"
     "@spectrum-css/dropzone": "npm:3.0.2"
     "@spectrum-css/fieldgroup": "npm:3.0.2"
     "@spectrum-css/fieldlabel": "npm:3.0.1"
-    "@spectrum-css/icon": "npm:3.0.21"
+    "@spectrum-css/icon": "npm:3.0.3"
     "@spectrum-css/illustratedmessage": "npm:3.0.2"
-    "@spectrum-css/inlinealert": "npm:2.0.1"
+    "@spectrum-css/inlinealert": "npm:1.1.1"
     "@spectrum-css/inputgroup": "npm:3.0.2"
     "@spectrum-css/label": "npm:2.0.10"
     "@spectrum-css/link": "npm:3.1.1"
@@ -2819,7 +2801,7 @@ __metadata:
     "@spectrum-css/stepper": "npm:3.0.3"
     "@spectrum-css/switch": "npm:1.0.2"
     "@spectrum-css/table": "npm:3.0.1"
-    "@spectrum-css/tabs": "npm:3.2.12"
+    "@spectrum-css/tabs": "npm:3.0.3"
     "@spectrum-css/tags": "npm:3.0.2"
     "@spectrum-css/textfield": "npm:3.0.1"
     "@spectrum-css/toast": "npm:3.0.1"
@@ -2941,16 +2923,16 @@ __metadata:
     "@budibase/shared-core": "workspace:*"
     "@budibase/string-templates": "workspace:*"
     "@budibase/types": "workspace:*"
-    "@spectrum-css/actionbutton": "npm:1.0.1"
-    "@spectrum-css/asset": "npm:3.0.1"
+    "@spectrum-css/actionbutton": "npm:1.0.4"
+    "@spectrum-css/asset": "npm:3.0.3"
     "@spectrum-css/button": "npm:4.0.0"
-    "@spectrum-css/card": "npm:3.0.3"
-    "@spectrum-css/checkbox": "npm:3.0.2"
-    "@spectrum-css/icon": "npm:3.0.1"
-    "@spectrum-css/quickaction": "npm:3.0.1"
+    "@spectrum-css/card": "npm:4.0.0"
+    "@spectrum-css/checkbox": "npm:3.0.4"
+    "@spectrum-css/icon": "npm:3.0.4"
+    "@spectrum-css/quickaction": "npm:3.0.4"
     "@spectrum-css/tag": "npm:3.0.0"
-    "@spectrum-css/typography": "npm:3.0.1"
-    "@spectrum-css/vars": "npm:3.0.1"
+    "@spectrum-css/typography": "npm:4.0.0"
+    "@spectrum-css/vars": "npm:4.0.0"
     "@svelte-put/qr": "npm:^1.2.1"
     "@sveltejs/vite-plugin-svelte": "npm:^6.1.3"
     apexcharts: "npm:^3.48.0"
@@ -2970,6 +2952,16 @@ __metadata:
     vite: "npm:7.3.7"
     vite-plugin-css-injected-by-js: "npm:3.5.2"
     vitest: "npm:^5.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@budibase/dev-tools@workspace:packages/dev-tools":
+  version: 0.0.0-use.local
+  resolution: "@budibase/dev-tools@workspace:packages/dev-tools"
+  dependencies:
+    madge: "npm:^6.0.0"
+    openapi-typescript: "npm:7.13.0"
+    typescript: "npm:5.9.3"
   languageName: unknown
   linkType: soft
 
@@ -3114,10 +3106,10 @@ __metadata:
     "@bull-board/api": "npm:8.0.1"
     "@bull-board/koa": "npm:8.0.1"
     "@bull-board/ui": "npm:8.0.1"
-    "@chat-adapter/slack": "npm:^4.31.0"
-    "@chat-adapter/state-ioredis": "npm:^4.31.0"
-    "@chat-adapter/state-memory": "npm:^4.31.0"
-    "@chat-adapter/teams": "npm:^4.31.0"
+    "@chat-adapter/slack": "npm:^4.49.0"
+    "@chat-adapter/state-ioredis": "npm:^4.49.0"
+    "@chat-adapter/state-memory": "npm:^4.49.0"
+    "@chat-adapter/teams": "npm:^4.49.0"
     "@elastic/elasticsearch": "npm:7.10.0"
     "@google-cloud/firestore": "npm:7.8.0"
     "@koa/cors": "npm:5.0.0"
@@ -3152,7 +3144,7 @@ __metadata:
     bson: "npm:^7.3.2"
     buffer: "npm:^5.7.1"
     bull: "npm:4.10.1"
-    chat: "npm:^4.31.0"
+    chat: "npm:^4.49.0"
     chokidar: "npm:5.0.0"
     content-disposition: "npm:^0.5.4"
     cookies: "npm:0.9.1"
@@ -3167,7 +3159,7 @@ __metadata:
     execa: "npm:^5.1.1"
     extract-zip: "npm:^2.0.1"
     global-agent: "npm:3.0.0"
-    google-auth-library: "npm:^10.5.0"
+    google-auth-library: "npm:^9.15.1"
     google-spreadsheet: "npm:@budibase/google-spreadsheet@4.1.5"
     html-to-text: "npm:^9.0.5"
     http-graceful-shutdown: "npm:^3.1.12"
@@ -3202,7 +3194,6 @@ __metadata:
     object-sizeof: "npm:2.6.1"
     openai: "npm:6.32.0"
     openapi-types: "npm:9.3.1"
-    openapi-typescript: "npm:7.13.0"
     oracledb: "npm:6.5.1"
     pdf-parse: "npm:^2.4.5"
     pg: "npm:8.10.0"
@@ -3395,57 +3386,65 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@chat-adapter/shared@npm:4.31.0":
-  version: 4.31.0
-  resolution: "@chat-adapter/shared@npm:4.31.0"
-  dependencies:
-    chat: "npm:4.31.0"
-  checksum: 10c0/ce647e1559b83ad046c33db48c1058602a58bb4935cdf8b81ccf7af0bd799d5384f9d90b342f0933d92480b2bd9e9c5a84510cc6830ff05b1a76a632ad1fb8c0
+"@chat-adapter/catalog@npm:4.49.0":
+  version: 4.49.0
+  resolution: "@chat-adapter/catalog@npm:4.49.0"
+  checksum: 10c0/4bf93886806b2e2c0a08731528e3adff473b2433043f61305188d7f313196d85ac9d5bbfa1d41b99231405e847a00d7fc299e2d33270821718c9509daafec7e6
   languageName: node
   linkType: hard
 
-"@chat-adapter/slack@npm:^4.31.0":
-  version: 4.31.0
-  resolution: "@chat-adapter/slack@npm:4.31.0"
+"@chat-adapter/shared@npm:4.49.0":
+  version: 4.49.0
+  resolution: "@chat-adapter/shared@npm:4.49.0"
   dependencies:
-    "@chat-adapter/shared": "npm:4.31.0"
+    chat: "npm:4.49.0"
+  checksum: 10c0/376733d3b2b32537429448b559268f485036da698bb1cc5e1aed64b99a1ffb3f84d109d464b7fddb2750c34fd42eeda45bfea5282ad20a1c5963da3fb35c2857
+  languageName: node
+  linkType: hard
+
+"@chat-adapter/slack@npm:^4.49.0":
+  version: 4.49.0
+  resolution: "@chat-adapter/slack@npm:4.49.0"
+  dependencies:
+    "@chat-adapter/shared": "npm:4.49.0"
     "@slack/socket-mode": "npm:^2.0.5"
-    "@slack/web-api": "npm:^7.14.0"
-    chat: "npm:4.31.0"
-  checksum: 10c0/8e5860e44ce415b53c71bd708c21434eaa57a2330668a9e1e7a5c45fc0b5639e944583b629c993e55117e9c6b2f25cd7f8df64ff1e8c64a152402ef2466ba2d3
+    "@slack/web-api": "npm:^7.18.0"
+    chat: "npm:4.49.0"
+  checksum: 10c0/bce8c5924bcbffd28624606fd4257531070cd0a97aecbd4c4f36dc27c0483ee4ee54ba7468d730ed6d331d6fbd0b389b988472091fa41c88bf3eff1d22f3a33d
   languageName: node
   linkType: hard
 
-"@chat-adapter/state-ioredis@npm:^4.31.0":
-  version: 4.31.0
-  resolution: "@chat-adapter/state-ioredis@npm:4.31.0"
+"@chat-adapter/state-ioredis@npm:^4.49.0":
+  version: 4.49.0
+  resolution: "@chat-adapter/state-ioredis@npm:4.49.0"
   dependencies:
-    chat: "npm:4.31.0"
+    chat: "npm:4.49.0"
     ioredis: "npm:^5.4.1"
-  checksum: 10c0/b0055f25e8cd766a266ce00a0e8da3bf2d3ebefa69dd2f733cb29104e723cbe59e85b99350145f6b2ea10af0024ff2ccbc7fe6e9450c5c717ba6f321e114776c
+  checksum: 10c0/59f91106044eb3509e2237f589a500c280d567013afc83c2561f75d40bf76aca1a3397d62af31b95d86eed109acfefb92f64b9c9fdac983b61cdd5558e5b4894
   languageName: node
   linkType: hard
 
-"@chat-adapter/state-memory@npm:^4.31.0":
-  version: 4.31.0
-  resolution: "@chat-adapter/state-memory@npm:4.31.0"
+"@chat-adapter/state-memory@npm:^4.49.0":
+  version: 4.49.0
+  resolution: "@chat-adapter/state-memory@npm:4.49.0"
   dependencies:
-    chat: "npm:4.31.0"
-  checksum: 10c0/9291a6ada404a758be95b7148cc23d042be743857a2116d214d129426b11d4ea31dd5eb4e3d47e70a7479e13c5b5c4ed64809b2a4673e8ae226088fe362c2f0c
+    chat: "npm:4.49.0"
+  checksum: 10c0/d92936d7d50d7cda6853bcd569e6da75d01d86c3fa0caf8e2224647bda9e8cad36088666a2706eb4c81a68dfaf4e537bc2039a3f8700b3a6612bfd69afb58433
   languageName: node
   linkType: hard
 
-"@chat-adapter/teams@npm:^4.31.0":
-  version: 4.31.0
-  resolution: "@chat-adapter/teams@npm:4.31.0"
+"@chat-adapter/teams@npm:^4.49.0":
+  version: 4.49.0
+  resolution: "@chat-adapter/teams@npm:4.49.0"
   dependencies:
-    "@chat-adapter/shared": "npm:4.31.0"
-    "@microsoft/teams.api": "npm:^2.0.8"
-    "@microsoft/teams.apps": "npm:^2.0.8"
-    "@microsoft/teams.cards": "npm:^2.0.8"
-    "@microsoft/teams.graph-endpoints": "npm:^2.0.8"
-    chat: "npm:4.31.0"
-  checksum: 10c0/af78476c3a5934f9b5bc5eeb86bf9c59583facb4c2f6c85a12d3c450c3af850922a8c905bf4a6c8d1192635d2764b4a7b27b1f0e856d53cfb06a0b6d1658abe5
+    "@chat-adapter/shared": "npm:4.49.0"
+    "@microsoft/teams.api": "npm:^2.0.14"
+    "@microsoft/teams.apps": "npm:^2.0.14"
+    "@microsoft/teams.cards": "npm:^2.0.14"
+    "@microsoft/teams.graph": "npm:^2.0.14"
+    "@microsoft/teams.graph-endpoints": "npm:^2.0.14"
+    chat: "npm:4.49.0"
+  checksum: 10c0/edf538e150e84bda514aa055ae6bb84d6e9fa1f6141225e2bc880ca26d5cfd21ce74aefb9dd1e92a58f29358e148f26ce156f4f2abac30fbe58ebf354d681a16
   languageName: node
   linkType: hard
 
@@ -5759,66 +5758,87 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@microsoft/teams.api@npm:2.0.10, @microsoft/teams.api@npm:^2.0.8":
-  version: 2.0.10
-  resolution: "@microsoft/teams.api@npm:2.0.10"
+"@microsoft/signalr@npm:^11.0.0":
+  version: 11.0.0
+  resolution: "@microsoft/signalr@npm:11.0.0"
   dependencies:
-    "@microsoft/teams.cards": "npm:2.0.10"
-    "@microsoft/teams.common": "npm:2.0.10"
+    abort-controller: "npm:^3.0.0"
+    eventsource: "npm:^2.0.2"
+    fetch-cookie: "npm:^2.0.3"
+    node-fetch: "npm:^2.6.7"
+    ws: "npm:^7.5.10"
+  checksum: 10c0/30a6cbedfc50d8a0351a9d6975d5af42d978556b765ee4acb08162982ac60cc513f135ffd8c04fc5b744e442780819942964e04ff289f3278e0cdc101e461f74
+  languageName: node
+  linkType: hard
+
+"@microsoft/teams.api@npm:2.3.0, @microsoft/teams.api@npm:^2.0.14":
+  version: 2.3.0
+  resolution: "@microsoft/teams.api@npm:2.3.0"
+  dependencies:
+    "@microsoft/teams.cards": "npm:2.3.0"
+    "@microsoft/teams.common": "npm:2.3.0"
+    "@opentelemetry/api": "npm:^1.9.1"
     jwt-decode: "npm:^4.0.0"
-    qs: "npm:^6.14.2"
-  checksum: 10c0/7ab919f26f9e7412c772cbfd6510cc66e66279d02e8e177cf00acbf1f6308a5d3674e84ca1358f6133678e17b708f8860e46eac7a2799bc92b129809eace4777
+    qs: "npm:^6.17.1"
+  checksum: 10c0/230aaad898397abd6d17170615f56d04b9c9dee9724c543b17b2dc54349134654292bd9761c01c9d0e12ad66007ad1bbf0afe4298c3b89c614569bcc04bdda3a
   languageName: node
   linkType: hard
 
-"@microsoft/teams.apps@npm:^2.0.8":
-  version: 2.0.10
-  resolution: "@microsoft/teams.apps@npm:2.0.10"
+"@microsoft/teams.apps@npm:^2.0.14":
+  version: 2.3.0
+  resolution: "@microsoft/teams.apps@npm:2.3.0"
   dependencies:
-    "@azure/msal-node": "npm:^3.8.1"
-    "@microsoft/teams.api": "npm:2.0.10"
-    "@microsoft/teams.common": "npm:2.0.10"
-    "@microsoft/teams.graph": "npm:2.0.10"
-    axios: "npm:^1.15.2"
+    "@azure/msal-node": "npm:^7.2.3"
+    "@microsoft/signalr": "npm:^11.0.0"
+    "@microsoft/teams.api": "npm:2.3.0"
+    "@microsoft/teams.common": "npm:2.3.0"
+    "@microsoft/teams.graph": "npm:2.3.0"
+    "@opentelemetry/api": "npm:^1.9.1"
+    axios: "npm:^1.21.1"
     cors: "npm:^2.8.5"
-    express: "npm:^5.0.0"
+    express: "npm:^5.3.0"
     jsonwebtoken: "npm:^9.0.2"
-    jwks-rsa: "npm:^3.2.0"
+    jwks-rsa: "npm:^4.1.0"
     reflect-metadata: "npm:^0.2.2"
-  checksum: 10c0/79248d46d62db61d315540279274b29769ec653be7d33d5b58c9c8b089e482785abe72bc45a53af30fd66d3309202a91af2fa8f18cd5977b78c20e8348387a6a
+  peerDependencies:
+    node-forge: ^1.4.4
+  peerDependenciesMeta:
+    node-forge:
+      optional: true
+  checksum: 10c0/aa3aff4d1f4d95f86dccfba199dc938a4c0cfd4726937cad8ab4b3a470558524c6b20c6fe8d93c40f3398b8577182be26a8c99f6c18004b466437e8092492501
   languageName: node
   linkType: hard
 
-"@microsoft/teams.cards@npm:2.0.10, @microsoft/teams.cards@npm:^2.0.8":
-  version: 2.0.10
-  resolution: "@microsoft/teams.cards@npm:2.0.10"
-  checksum: 10c0/bb8a5767dfbd752401aeff20320e50bf24dcc78f41b455890718c32199ec71e4eecb826ba1275eb05aec6905be31c20b92db07d212c1d9eb70464b175d78e9c3
+"@microsoft/teams.cards@npm:2.3.0, @microsoft/teams.cards@npm:^2.0.14":
+  version: 2.3.0
+  resolution: "@microsoft/teams.cards@npm:2.3.0"
+  checksum: 10c0/3eed7ca3a9e29abc4f5ba1c212f1c740fc89578cc024680ba05ff623881baaabe84609de80238a371e062c439d0dff64553817458bd345561b778903b1b589d3
   languageName: node
   linkType: hard
 
-"@microsoft/teams.common@npm:2.0.10":
-  version: 2.0.10
-  resolution: "@microsoft/teams.common@npm:2.0.10"
+"@microsoft/teams.common@npm:2.3.0":
+  version: 2.3.0
+  resolution: "@microsoft/teams.common@npm:2.3.0"
   dependencies:
-    axios: "npm:^1.15.2"
-  checksum: 10c0/b813d0709564cb6b244541e874e5ae6c8d5a7ea76ad6c94fde6a2c23c8e77c4c385e16765a3e3be861b077f270a20363ebeadba2729d72ba2f753f69cf644c31
+    axios: "npm:^1.21.1"
+  checksum: 10c0/24e028f43f9b50f67b3ceffa3aa3e56751314a2dbd3ad3d3a2cd44a63bdec188144d56c8f38a0e272185804a68f237074091bfee3244046cb5bc07107ce9647b
   languageName: node
   linkType: hard
 
-"@microsoft/teams.graph-endpoints@npm:^2.0.8":
-  version: 2.0.10
-  resolution: "@microsoft/teams.graph-endpoints@npm:2.0.10"
-  checksum: 10c0/a7637d1aa90ab0cc371817e2e1ffabbc82ecae99ba6d01f1a63f089004c7bc5fb6df83ed47f7c47bb734f2dd388a0d0f896d32fa69ac8c06fc0424a42202d922
+"@microsoft/teams.graph-endpoints@npm:^2.0.14":
+  version: 2.3.0
+  resolution: "@microsoft/teams.graph-endpoints@npm:2.3.0"
+  checksum: 10c0/cfcc373f6470816842245c93fa5a9eb4947cdd8485963b67fefca0d71b7f6f282cc937a12bd1a5ed709358d9529cb00cdfd57ce7ee592710503f3c2a6a2f5de8
   languageName: node
   linkType: hard
 
-"@microsoft/teams.graph@npm:2.0.10":
-  version: 2.0.10
-  resolution: "@microsoft/teams.graph@npm:2.0.10"
+"@microsoft/teams.graph@npm:2.3.0, @microsoft/teams.graph@npm:^2.0.14":
+  version: 2.3.0
+  resolution: "@microsoft/teams.graph@npm:2.3.0"
   dependencies:
-    "@microsoft/teams.common": "npm:2.0.10"
-    qs: "npm:^6.14.2"
-  checksum: 10c0/54e1e803eb021af32c47cca4512cbb5daace11d53790bc2af4df5292c92316337904f702d8e3bb4fbb5e37bbac84d89c612c3259ee79f987277079b4d363ee20
+    "@microsoft/teams.common": "npm:2.3.0"
+    qs: "npm:^6.17.1"
+  checksum: 10c0/7a337ef2d8bf6739412b6b0e02a12042a475eeeb8649cc30b82c6a77e0b5a3700c9361b04ef7740a8997aad19fa25a0af2600bbcc5d9fade542aa7a1f208a5d1
   languageName: node
   linkType: hard
 
@@ -6615,6 +6635,13 @@ __metadata:
   version: 1.9.1
   resolution: "@opentelemetry/api@npm:1.9.1"
   checksum: 10c0/c608485fc8b5a91e1f7e05e843b45b509307456b31cd2ad365933d90813e40ebfedf179f1451c762037e82d7c76aa8500e95d2da3609f640a1206cde5322cd14
+  languageName: node
+  linkType: hard
+
+"@opentelemetry/api@npm:^1.9.1":
+  version: 1.10.0
+  resolution: "@opentelemetry/api@npm:1.10.0"
+  checksum: 10c0/c666f89d882e2e3ea3780b4e419de3ba7e00a80bf334269c3c8507a5e2b4e453e2bc8368f6230f894d789b206c14dde313ea6f51fa7bc629f0eff8480b5d356b
   languageName: node
   linkType: hard
 
@@ -8103,7 +8130,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@slack/web-api@npm:^7.14.0, @slack/web-api@npm:^7.15.0":
+"@slack/web-api@npm:^7.15.0":
   version: 7.15.2
   resolution: "@slack/web-api@npm:7.15.2"
   dependencies:
@@ -8120,6 +8147,26 @@ __metadata:
     p-retry: "npm:^4"
     retry: "npm:^0.13.1"
   checksum: 10c0/47976215aa31b89597443969966117c1a8579c76d682f92f68bd3243dc432a408162f9cc9c881e6cdf703334f944393e8e4f7ab6571ff0b3d0a65b752740e484
+  languageName: node
+  linkType: hard
+
+"@slack/web-api@npm:^7.18.0":
+  version: 7.19.0
+  resolution: "@slack/web-api@npm:7.19.0"
+  dependencies:
+    "@slack/logger": "npm:^4.0.1"
+    "@slack/types": "npm:^2.21.0"
+    "@types/node": "npm:>=18"
+    "@types/retry": "npm:0.12.0"
+    axios: "npm:^1.16.0"
+    eventemitter3: "npm:^5.0.1"
+    form-data: "npm:^4.0.4"
+    is-electron: "npm:2.2.2"
+    is-stream: "npm:^2"
+    p-queue: "npm:^6"
+    p-retry: "npm:^4"
+    retry: "npm:^0.13.1"
+  checksum: 10c0/78d52590feede0e5b55bfb3effa2723e090f3b684878f069d830fee2bad712abc285f4abdd1c0a7d308e19378c330aa86e9795667a229c888ca1862d39dd40d8
   languageName: node
   linkType: hard
 
@@ -8742,13 +8789,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/accordion@npm:3.0.24":
-  version: 3.0.24
-  resolution: "@spectrum-css/accordion@npm:3.0.24"
+"@spectrum-css/accordion@npm:3.0.3":
+  version: 3.0.3
+  resolution: "@spectrum-css/accordion@npm:3.0.3"
   peerDependencies:
-    "@spectrum-css/icon": ^3.0.21
-    "@spectrum-css/vars": ^8.0.0
-  checksum: 10c0/0014505ef9422352038b9143b163b34a14e1c19bcedf66e73966bf7820333aa3630abcc2668e08c7a07a83c123ba22da6bbcd480bc2280fbdd920a1b08b0ec3c
+    "@spectrum-css/icon": ^3.0.1
+    "@spectrum-css/vars": ^3.0.1
+  checksum: 10c0/8d7a460aa3c460e59f318a3903091df69113cf53db0a88932ca0738e30839e2334e7a19ac846d0a1f7dd2199f9cc92fd45e7b916aa0a079ade3e4b82c09c7d07
   languageName: node
   linkType: hard
 
@@ -8758,6 +8805,15 @@ __metadata:
   peerDependencies:
     "@spectrum-css/vars": ^3.0.0-beta.1
   checksum: 10c0/d32c0f576e120e68ea669200a1ca0318b6fbab9042ae9ae79e6a2d4995bc7e34110ca7270c820ce194836047e49606d81bba13982b0af3cb65430ad0df5adbc6
+  languageName: node
+  linkType: hard
+
+"@spectrum-css/actionbutton@npm:1.0.4":
+  version: 1.0.4
+  resolution: "@spectrum-css/actionbutton@npm:1.0.4"
+  peerDependencies:
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/312a3815a7e3a56200155f6fe3abb81991d9456a45e71019d26d45856c3fd84b0f7ad5180d6266b170cdff7af4ed735bb30110ca672dca4afa638fb947d2a404
   languageName: node
   linkType: hard
 
@@ -8771,12 +8827,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/asset@npm:3.0.1":
-  version: 3.0.1
-  resolution: "@spectrum-css/asset@npm:3.0.1"
+"@spectrum-css/asset@npm:3.0.3":
+  version: 3.0.3
+  resolution: "@spectrum-css/asset@npm:3.0.3"
   peerDependencies:
-    "@spectrum-css/vars": ^3.0.0-beta.1
-  checksum: 10c0/8353ca969a4a563c269cfa00ddec35de9814aedcae26608c341b8c2053d242b42a4e9a5eab417331dc1ac192d368d3a3ee9c5238a555255212e3c70670ec8a3d
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/ca39c9ed91b7984c658557039b827f188300fa9f193ac8ebed2d6745f20059fd18ae94f1eb912e8f454eb375920fb299d8b40dc1cbcab96c5390d52166e476ee
   languageName: node
   linkType: hard
 
@@ -8817,29 +8873,29 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/calendar@npm:3.2.7":
-  version: 3.2.7
-  resolution: "@spectrum-css/calendar@npm:3.2.7"
+"@spectrum-css/calendar@npm:3.0.3":
+  version: 3.0.3
+  resolution: "@spectrum-css/calendar@npm:3.0.3"
   peerDependencies:
-    "@spectrum-css/actionbutton": ">=4.0.0"
-    "@spectrum-css/icon": ">=3"
-    "@spectrum-css/vars": ">=9"
-  checksum: 10c0/f9832f6929d322ffd48a6bc4ae1b9cf238d785646c7368bbdd4c18cbc99f8834b01228f2feaa10f8804239420abb624bc6335681eb7bdcab5b827596b591a0af
+    "@spectrum-css/actionbutton": ^1.0.1
+    "@spectrum-css/icon": ^3.0.1
+    "@spectrum-css/vars": ^3.0.1
+  checksum: 10c0/a1ae98b8895f74248920ffcf56535773b0a2bf5d10e19085f7b59a46b13e9b887902a140f7c753a8303cdd84b4e386e9494127b93896399b41bc2e4e018dc3ae
   languageName: node
   linkType: hard
 
-"@spectrum-css/card@npm:3.0.3":
-  version: 3.0.3
-  resolution: "@spectrum-css/card@npm:3.0.3"
+"@spectrum-css/card@npm:4.0.0":
+  version: 4.0.0
+  resolution: "@spectrum-css/card@npm:4.0.0"
   peerDependencies:
-    "@spectrum-css/actionbutton": ^1.0.1
-    "@spectrum-css/asset": ^3.0.1
-    "@spectrum-css/checkbox": ^3.0.1
-    "@spectrum-css/icon": ^3.0.1
-    "@spectrum-css/quickaction": ^3.0.1
-    "@spectrum-css/typography": ^3.0.1
-    "@spectrum-css/vars": ^3.0.1
-  checksum: 10c0/21dffaa7e7c37399eeae236c0c4f9ac3543d46dbb9ade3c9690f7b562cf2198728e077e85790f02d7ce5e37acafc2e646c72b49e18443fffcadcc61784374879
+    "@spectrum-css/actionbutton": ^1.0.4
+    "@spectrum-css/asset": ^3.0.3
+    "@spectrum-css/checkbox": ^3.0.4
+    "@spectrum-css/icon": ^3.0.4
+    "@spectrum-css/quickaction": ^3.0.4
+    "@spectrum-css/typography": ^4.0.0
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/a3da55639b460aced86646f733c76175ce7c7af2db73f20d2de9b0861c69098eea9e840ed6f86124153fa33a86a0f7fbc30a0d749306d9f361b1c6f9b85927b7
   languageName: node
   linkType: hard
 
@@ -8850,6 +8906,16 @@ __metadata:
     "@spectrum-css/icon": ^3.0.1
     "@spectrum-css/vars": ^3.0.1
   checksum: 10c0/43f8aa1973fc907e2033e277ab7699b596b3028e68c7e3d0f5a403b42e050dd429e2ad28c8b6d964fb712a3535fea8c08d1820b632e0b6107a08eb122dd44a23
+  languageName: node
+  linkType: hard
+
+"@spectrum-css/checkbox@npm:3.0.4":
+  version: 3.0.4
+  resolution: "@spectrum-css/checkbox@npm:3.0.4"
+  peerDependencies:
+    "@spectrum-css/icon": ^3.0.4
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/189cf5a679e15373a50a4f8ebe882b2cacc80d042901e59a07a4de35e0a089c5a2802d0a2aa8f2a25cfaa92e2a094a3ba3a89f3c8d7d2555d2c5b9734cedbe82
   languageName: node
   linkType: hard
 
@@ -8911,21 +8977,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/icon@npm:3.0.1":
-  version: 3.0.1
-  resolution: "@spectrum-css/icon@npm:3.0.1"
+"@spectrum-css/icon@npm:3.0.3":
+  version: 3.0.3
+  resolution: "@spectrum-css/icon@npm:3.0.3"
   peerDependencies:
-    "@spectrum-css/vars": ^3.0.0-beta.1
-  checksum: 10c0/68ce1b50da66d5323faa160299df359315a2047170b9e448b869f1ce8736ac68210f59a270fa9750135d03f10e1d22e43fd53e8a8670588a48f59c4d3b05fbcb
+    "@spectrum-css/vars": ^3.0.1
+  checksum: 10c0/71afe5e87a84d4f8695d38017445d161f7e9e7d08e16b6601ba2e63c106819ad2ad9e947542f12937a185df284a18bcbfb0e38db8cdce4ef0d106074ccaf1b4f
   languageName: node
   linkType: hard
 
-"@spectrum-css/icon@npm:3.0.21":
-  version: 3.0.21
-  resolution: "@spectrum-css/icon@npm:3.0.21"
+"@spectrum-css/icon@npm:3.0.4":
+  version: 3.0.4
+  resolution: "@spectrum-css/icon@npm:3.0.4"
   peerDependencies:
-    "@spectrum-css/vars": ^7.0.0
-  checksum: 10c0/9d82a4a8cca3469667a77b78c6fdc51d487098f25eb7b06ffd0e5bf9436a5d6a6ee3b290b1da8b49ad782d62f7d5de48689c313cdd54223bfe7a43c80de08485
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/3e95a2704df6fd4267ea3b40ade1241e17ac8ba575cd14c87d4f251838a0ba3703084079ae1f3d10e1778b0235d519a767b0f73fe5bb7bdec613437bdeea7759
   languageName: node
   linkType: hard
 
@@ -8939,13 +9005,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/inlinealert@npm:2.0.1":
-  version: 2.0.1
-  resolution: "@spectrum-css/inlinealert@npm:2.0.1"
+"@spectrum-css/inlinealert@npm:1.1.1":
+  version: 1.1.1
+  resolution: "@spectrum-css/inlinealert@npm:1.1.1"
   peerDependencies:
-    "@spectrum-css/icon": ^3.0.4
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/d4d237eab58c27d475ffcab456bd36297a661e62f27733386f5047f72d895db1e7fc395de77d72833ab21a33e29b6332efa669cf3e202e5940bec56704a928a1
+    "@spectrum-css/icon": ^3.0.1
+    "@spectrum-css/vars": ^3.0.1
+  checksum: 10c0/70c87e3771bfe80de37b3fe01602cd678e4b281b7d4bc3b6de2b31d93883ddc1b985de633b2795df103cddd6db59ff8e9aadf79b1b4971e15ece7b300eac2726
   languageName: node
   linkType: hard
 
@@ -9062,14 +9128,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/quickaction@npm:3.0.1":
-  version: 3.0.1
-  resolution: "@spectrum-css/quickaction@npm:3.0.1"
+"@spectrum-css/quickaction@npm:3.0.4":
+  version: 3.0.4
+  resolution: "@spectrum-css/quickaction@npm:3.0.4"
   peerDependencies:
-    "@spectrum-css/actionbutton": ^1.0.0-beta.0
-    "@spectrum-css/checkbox": ^3.0.0-beta.0
-    "@spectrum-css/vars": ^3.0.0-beta.1
-  checksum: 10c0/490243cfdc512cded19daf7606a9e2de278bfaeed078b84689e7f10d20e4e73f1fb592b32bad00125af883918441475c712dbcd44924b941e419a3f7348f1806
+    "@spectrum-css/actionbutton": ^1.0.4
+    "@spectrum-css/checkbox": ^3.0.4
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/7ad3995e28d20f8732f2b5296f9c2dbe5ab01f33c20e50640df11910601870dd80a6646bb1927e7a15840a1699cea02f5581bc52d130b4ebb5fe4c6faf63504d
   languageName: node
   linkType: hard
 
@@ -9154,14 +9220,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/tabs@npm:3.2.12":
-  version: 3.2.12
-  resolution: "@spectrum-css/tabs@npm:3.2.12"
+"@spectrum-css/tabs@npm:3.0.3":
+  version: 3.0.3
+  resolution: "@spectrum-css/tabs@npm:3.0.3"
   peerDependencies:
-    "@spectrum-css/menu": ^3.0.11-beta.0
-    "@spectrum-css/picker": ^1.1.6-beta.0
-    "@spectrum-css/vars": ^7.0.0
-  checksum: 10c0/f9147fc678a35ff9cbedf86f563be04539b3c0ad19154cb39140023a0b34ee3d0381c794e5f69fef3181e92f92ad6c71c05eb70e6b22234b742d11d9a58070a2
+    "@spectrum-css/menu": ^3.0.1
+    "@spectrum-css/picker": ^1.0.1
+    "@spectrum-css/vars": ^3.0.1
+  checksum: 10c0/dd43088ac0f0a3f14df7401f00a75c5d2b895c1604bc512fece1bc9e1efb9cdd25f958196478a88243914e0fe7e85b16a5d333d033b88fd28bc16618e962ddd1
   languageName: node
   linkType: hard
 
@@ -9234,6 +9300,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@spectrum-css/typography@npm:4.0.0":
+  version: 4.0.0
+  resolution: "@spectrum-css/typography@npm:4.0.0"
+  peerDependencies:
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/05cd2ad519d9e2d0a829f814357a5fda02b99d8d78c4222454003225c98cceb7e15b10cd9318bb8fdb4acd064f78ad107a823b43e0734c76e74d672c5a2b078d
+  languageName: node
+  linkType: hard
+
 "@spectrum-css/underlay@npm:2.0.9":
   version: 2.0.9
   resolution: "@spectrum-css/underlay@npm:2.0.9"
@@ -9247,6 +9322,13 @@ __metadata:
   version: 3.0.1
   resolution: "@spectrum-css/vars@npm:3.0.1"
   checksum: 10c0/244e3d1fffc527484f9e068d575f12bd3b5f4f4030adf89082b0d95a911b23a02ba55ac4d840e47f771107420b5869b889f6c6e6ef106893910cce3d78bb00da
+  languageName: node
+  linkType: hard
+
+"@spectrum-css/vars@npm:4.0.0":
+  version: 4.0.0
+  resolution: "@spectrum-css/vars@npm:4.0.0"
+  checksum: 10c0/7bf5a938ba6431ba82787dca0b6890c70ddf16e15d50d5e68dc2bb70065b2d15cc83edc9b5f1ea23fe81629a57ee896cf1ba40ed0d00324db41093d5fe4c4f9a
   languageName: node
   linkType: hard
 
@@ -12167,7 +12249,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"axios@npm:1.22.0, axios@npm:^1.15.0, axios@npm:^1.15.1, axios@npm:^1.15.2, axios@npm:^1.22.0, axios@npm:^1.4.0, axios@npm:^1.6.2":
+"axios@npm:1.22.0, axios@npm:^1.15.0, axios@npm:^1.15.1, axios@npm:^1.16.0, axios@npm:^1.21.1, axios@npm:^1.22.0, axios@npm:^1.4.0, axios@npm:^1.6.2":
   version: 1.22.0
   resolution: "axios@npm:1.22.0"
   dependencies:
@@ -12514,7 +12596,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"body-parser@npm:^2.2.1":
+"body-parser@npm:^2.3.0":
   version: 2.4.0
   resolution: "body-parser@npm:2.4.0"
   dependencies:
@@ -13004,10 +13086,11 @@ __metadata:
   languageName: node
   linkType: hard
 
-"chat@npm:4.31.0, chat@npm:^4.31.0":
-  version: 4.31.0
-  resolution: "chat@npm:4.31.0"
+"chat@npm:4.49.0, chat@npm:^4.49.0":
+  version: 4.49.0
+  resolution: "chat@npm:4.49.0"
   dependencies:
+    "@chat-adapter/catalog": "npm:4.49.0"
     "@workflow/serde": "npm:4.1.0-beta.2"
     mdast-util-to-string: "npm:^4.0.0"
     remark-gfm: "npm:^4.0.0"
@@ -13016,14 +13099,20 @@ __metadata:
     remend: "npm:^1.2.1"
     unified: "npm:^11.0.5"
   peerDependencies:
-    ai: ^6.0.182
+    "@opentelemetry/api": ^1.9.0
+    ai: ^6.0.182 || ^7.0.0
+    workflow: ^5.0.0-beta.35
     zod: ^3.0.0 || ^4.0.0
   peerDependenciesMeta:
+    "@opentelemetry/api":
+      optional: true
     ai:
+      optional: true
+    workflow:
       optional: true
     zod:
       optional: true
-  checksum: 10c0/bdcbc4779fe47fa36a8ad7ad4216734c4a1229d69839f55344def5962d435f0239be02b62ea1006b9cedcecefb0aa659176ab60b36aaa2f608d543fc884c089c
+  checksum: 10c0/8fac77e757655eca8bcc14807e9468294af0611ae003d2bb033ddcd6c59bd9d41606957dd058326634845680717aa7be77c1f9eb996188522f211425207ea3a5
   languageName: node
   linkType: hard
 
@@ -13614,7 +13703,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"content-disposition@npm:^1.0.0, content-disposition@npm:~1.0.1":
+"content-disposition@npm:^2.0.1":
+  version: 2.0.1
+  resolution: "content-disposition@npm:2.0.1"
+  checksum: 10c0/8ba0e1f95102343a69a9a4b6f17728209d4ff0402b830b7cda91dcdfbb12eed0201dcd02aaa1e56f9bcf1c5b8ccef4a70e83b58292cf26588d8d5f7d05a0c006
+  languageName: node
+  linkType: hard
+
+"content-disposition@npm:~1.0.1":
   version: 1.0.1
   resolution: "content-disposition@npm:1.0.1"
   checksum: 10c0/bd7ff1fe8d2542d3a2b9a29428cc3591f6ac27bb5595bba2c69664408a68f9538b14cbd92479796ea835b317a09a527c8c7209c4200381dedb0c34d3b658849e
@@ -15198,6 +15294,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"empathic@npm:^2.0.0":
+  version: 2.1.0
+  resolution: "empathic@npm:2.1.0"
+  checksum: 10c0/cf13e2919d680a22140d7cd1637a01f6cf9a727f21d3a54b23489ec01c80eab548b9d832d2e167d00e124a54377660c1d6fd2b5947d905366e4d22fde7b9e082
+  languageName: node
+  linkType: hard
+
 "empathic@npm:^2.0.1":
   version: 2.0.1
   resolution: "empathic@npm:2.0.1"
@@ -15529,14 +15632,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"esbuild-node-externals@npm:^1.14.0":
-  version: 1.20.1
-  resolution: "esbuild-node-externals@npm:1.20.1"
+"esbuild-node-externals@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "esbuild-node-externals@npm:2.0.0"
   dependencies:
-    find-up: "npm:^5.0.0"
+    empathic: "npm:^2.0.0"
   peerDependencies:
-    esbuild: 0.12 - 0.27
-  checksum: 10c0/11281b48195b0a2acb64fcd9b04fb3fd475186ac2b2f06f3e440a2e82519e2590aedb2779f8f10cb4cd20f1ad7024802649eee3328e656f7f8a4ee11f3a886dc
+    esbuild: 0.12 - 0.28
+  checksum: 10c0/86aa73a676b8aba9070bc94fbe83024484d3926788e3cc588117bd1fc7bc8720a8fdd320cfe7fdc7c6a38982bcb4c155121dd51792cdde4358dc3876a283237b
   languageName: node
   linkType: hard
 
@@ -16135,6 +16238,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"eventsource@npm:^2.0.2":
+  version: 2.0.2
+  resolution: "eventsource@npm:2.0.2"
+  checksum: 10c0/0b8c70b35e45dd20f22ff64b001be9d530e33b92ca8bdbac9e004d0be00d957ab02ef33c917315f59bf2f20b178c56af85c52029bc8e6cc2d61c31d87d943573
+  languageName: node
+  linkType: hard
+
 "execa@npm:10.2.1":
   version: 10.2.1
   resolution: "execa@npm:10.2.1"
@@ -16223,14 +16333,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"express@npm:^5.0.0":
-  version: 5.2.1
-  resolution: "express@npm:5.2.1"
+"express@npm:^5.3.0":
+  version: 5.3.0
+  resolution: "express@npm:5.3.0"
   dependencies:
     accepts: "npm:^2.0.0"
-    body-parser: "npm:^2.2.1"
-    content-disposition: "npm:^1.0.0"
-    content-type: "npm:^1.0.5"
+    body-parser: "npm:^2.3.0"
+    content-disposition: "npm:^2.0.1"
+    content-type: "npm:^2.0.0"
     cookie: "npm:^0.7.1"
     cookie-signature: "npm:^1.2.1"
     debug: "npm:^4.4.0"
@@ -16246,16 +16356,16 @@ __metadata:
     on-finished: "npm:^2.4.1"
     once: "npm:^1.4.0"
     parseurl: "npm:^1.3.3"
-    proxy-addr: "npm:^2.0.7"
-    qs: "npm:^6.14.0"
+    proxy-addr: "npm:^2.0.8"
+    qs: "npm:^6.16.0"
     range-parser: "npm:^1.2.1"
     router: "npm:^2.2.0"
     send: "npm:^1.1.0"
     serve-static: "npm:^2.2.0"
     statuses: "npm:^2.0.1"
-    type-is: "npm:^2.0.1"
+    type-is: "npm:^2.1.0"
     vary: "npm:^1.1.2"
-  checksum: 10c0/45e8c841ad188a41402ddcd1294901e861ee0819f632fb494f2ed344ef9c43315d294d443fb48d594e6586a3b779785120f43321417adaef8567316a55072949
+  checksum: 10c0/7d6c1a3e404db0a26f7ed1143ad6bb0bcf33fec8dc66b3e56b59f94f4660e7d3d8395bf03f80e51f6b74ce976856a3e97133a371ec4d012409729fff9233eb15
   languageName: node
   linkType: hard
 
@@ -16540,7 +16650,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fetch-cookie@npm:2.2.0":
+"fetch-cookie@npm:2.2.0, fetch-cookie@npm:^2.0.3":
   version: 2.2.0
   resolution: "fetch-cookie@npm:2.2.0"
   dependencies:
@@ -17409,7 +17519,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"google-auth-library@npm:^10.1.0, google-auth-library@npm:^10.5.0":
+"google-auth-library@npm:^10.1.0":
   version: 10.6.2
   resolution: "google-auth-library@npm:10.6.2"
   dependencies:
@@ -17423,7 +17533,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"google-auth-library@npm:^9.3.0":
+"google-auth-library@npm:^9.15.1, google-auth-library@npm:^9.3.0":
   version: 9.15.1
   resolution: "google-auth-library@npm:9.15.1"
   dependencies:
@@ -19697,10 +19807,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"jose@npm:^4.15.4":
-  version: 4.15.9
-  resolution: "jose@npm:4.15.9"
-  checksum: 10c0/4ed4ddf4a029db04bd167f2215f65d7245e4dc5f36d7ac3c0126aab38d66309a9e692f52df88975d99429e357e5fd8bab340ff20baab544d17684dd1d940a0f4
+"jose@npm:^6.1.3":
+  version: 6.3.1
+  resolution: "jose@npm:6.3.1"
+  checksum: 10c0/3d5389b9de826b1ec2a51677ba41b986f2c034ee5505c39290ba8d5f925c46cd23e563c1fee39891b129060aeea99102ffabb0ad37ab3510d48cdd28479c15df
   languageName: node
   linkType: hard
 
@@ -20157,16 +20267,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"jwks-rsa@npm:^3.2.0":
-  version: 3.2.2
-  resolution: "jwks-rsa@npm:3.2.2"
+"jwks-rsa@npm:^4.1.0":
+  version: 4.1.0
+  resolution: "jwks-rsa@npm:4.1.0"
   dependencies:
     "@types/jsonwebtoken": "npm:^9.0.4"
     debug: "npm:^4.3.4"
-    jose: "npm:^4.15.4"
+    jose: "npm:^6.1.3"
     limiter: "npm:^1.1.5"
-    lru-memoizer: "npm:^2.2.0"
-  checksum: 10c0/a619ee0c5b342e1c9edcd69086d7beb86e3ef1dcce5b8aeb3ac6d0c0014309c90f00e5e7b0ce8143832628244fec8cdff51ecc38a5c3a95a4fcd810d60e79b1a
+    lru-cache: "npm:^11.0.0"
+    lru-memoizer: "npm:^3.0.0"
+  checksum: 10c0/09d03901705fdaaec4ef4dbfdabdcdd91c669b667e1bf10ac765bde3ef4c90f91d53e60ce4e7bfbec715f2490d25f6e0c58c6f75dff800399a2e1b9140e317b2
   languageName: node
   linkType: hard
 
@@ -21219,15 +21330,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lru-cache@npm:6.0.0":
-  version: 6.0.0
-  resolution: "lru-cache@npm:6.0.0"
-  dependencies:
-    yallist: "npm:^4.0.0"
-  checksum: 10c0/cb53e582785c48187d7a188d3379c181b5ca2a9c78d2bce3e7dee36f32761d1c42983da3fe12b55cb74e1779fa94cdc2e5367c028a9b35317184ede0c07a30a9
-  languageName: node
-  linkType: hard
-
 "lru-cache@npm:^10.2.0":
   version: 10.4.3
   resolution: "lru-cache@npm:10.4.3"
@@ -21239,6 +21341,13 @@ __metadata:
   version: 11.2.6
   resolution: "lru-cache@npm:11.2.6"
   checksum: 10c0/73bbffb298760e71b2bfe8ebc16a311c6a60ceddbba919cfedfd8635c2d125fbfb5a39b71818200e67973b11f8d59c5a9e31d6f90722e340e90393663a66e5cd
+  languageName: node
+  linkType: hard
+
+"lru-cache@npm:^11.0.1":
+  version: 11.6.0
+  resolution: "lru-cache@npm:11.6.0"
+  checksum: 10c0/ed8fa3a937130f927be3aca00c58293841bf516dea3fe1e7de11d685941fc9c090dc3345d8e664647af4d4b3c9d095913b7f7eb5ba345068903efb66c940c8a3
   languageName: node
   linkType: hard
 
@@ -21258,13 +21367,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lru-memoizer@npm:^2.2.0":
-  version: 2.3.0
-  resolution: "lru-memoizer@npm:2.3.0"
+"lru-memoizer@npm:^3.0.0":
+  version: 3.0.0
+  resolution: "lru-memoizer@npm:3.0.0"
   dependencies:
     lodash.clonedeep: "npm:^4.5.0"
-    lru-cache: "npm:6.0.0"
-  checksum: 10c0/13cf6bc9ff74cdb167078dbb66d4cf43adc802495da8f56097e6f388b4d7ccb91668beb809bdbc55b62d016c138d7c19a18c5883a2fdbcc7f508ad8a23ec7c65
+    lru-cache: "npm:^11.0.1"
+  checksum: 10c0/d4d1abedd56a79da6416e0c1ae736c6bc084155d45efe427182d4a8318a1054c5fbd9bba154e6dfe8a8b7de7630392186b81faa84f15746eb5459dc0567f181c
   languageName: node
   linkType: hard
 
@@ -25470,7 +25579,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"proxy-addr@npm:^2.0.7":
+"proxy-addr@npm:^2.0.8":
   version: 2.0.8
   resolution: "proxy-addr@npm:2.0.8"
   dependencies:
@@ -25569,13 +25678,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"qs@npm:^6.11.0, qs@npm:^6.14.0, qs@npm:^6.14.1, qs@npm:^6.14.2, qs@npm:^6.16.1, qs@npm:^6.5.2":
+"qs@npm:^6.11.0, qs@npm:^6.14.1, qs@npm:^6.16.1, qs@npm:^6.5.2":
   version: 6.17.1
   resolution: "qs@npm:6.17.1"
   dependencies:
     es-define-property: "npm:^1.0.1"
     side-channel: "npm:^1.1.1"
   checksum: 10c0/55f09dd0282fda70ce9475719158f910f2214477b95aa7284675fb9977c9cdae89fb495423399227331de76766703aaa71372e96cded05046e21713c033e885d
+  languageName: node
+  linkType: hard
+
+"qs@npm:^6.16.0, qs@npm:^6.17.1":
+  version: 6.17.2
+  resolution: "qs@npm:6.17.2"
+  dependencies:
+    es-define-property: "npm:^1.0.1"
+    side-channel: "npm:^1.1.1"
+  checksum: 10c0/37133d66ea408180b7405cb6d58c9670f1711a83c26f695ef0b1fe516ff970ca4580c6cbdaf8f137f2e81353334b51763cb85f0823ff62efbcceb834fa4329be
   languageName: node
   linkType: hard
 
@@ -26473,7 +26592,7 @@ __metadata:
     "@vitest/eslint-plugin": "npm:1.3.5"
     dotenv: "npm:16.0.1"
     esbuild: "catalog:"
-    esbuild-node-externals: "npm:^1.14.0"
+    esbuild-node-externals: "npm:^2.0.0"
     eslint: "npm:9.39.5"
     eslint-plugin-jest: "npm:28.9.0"
     eslint-plugin-local-rules: "npm:3.0.2"
@@ -26484,7 +26603,6 @@ __metadata:
     knip: "npm:^6.40.0"
     lerna: "npm:^10.1.3"
     load-tsconfig: "npm:^0.2.5"
-    madge: "npm:^6.0.0"
     nx: "npm:24.0.6"
     prettier: "npm:3.5.3"
     prettier-plugin-svelte: "npm:^3.4.0"
@@ -26494,7 +26612,6 @@ __metadata:
     svelte-check: "catalog:"
     svelte-eslint-parser: "npm:^1.3.1"
     svelte-fullcalendar: "npm:^3.0.0"
-    svelte-preprocess: "npm:^6.0.3"
     testcontainers: "npm:^12.2.2"
     tsconfig-paths: "npm:^4.2.0"
     typescript: "catalog:"
@@ -27966,46 +28083,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"svelte-preprocess@npm:^6.0.3":
-  version: 6.0.3
-  resolution: "svelte-preprocess@npm:6.0.3"
-  peerDependencies:
-    "@babel/core": ^7.10.2
-    coffeescript: ^2.5.1
-    less: ^3.11.3 || ^4.0.0
-    postcss: ^7 || ^8
-    postcss-load-config: ">=3"
-    pug: ^3.0.0
-    sass: ^1.26.8
-    stylus: ">=0.55"
-    sugarss: ^2.0.0 || ^3.0.0 || ^4.0.0
-    svelte: ^4.0.0 || ^5.0.0-next.100 || ^5.0.0
-    typescript: ^5.0.0
-  peerDependenciesMeta:
-    "@babel/core":
-      optional: true
-    coffeescript:
-      optional: true
-    less:
-      optional: true
-    postcss:
-      optional: true
-    postcss-load-config:
-      optional: true
-    pug:
-      optional: true
-    sass:
-      optional: true
-    stylus:
-      optional: true
-    sugarss:
-      optional: true
-    typescript:
-      optional: true
-  checksum: 10c0/ee6d92f0ae9b00830cae764ce7c286b83e52f142fb617a932bd81f09b4b29c8b2c02ef5e4b6bbade9729cc7c65f7fef55e1a366758766b15a06538df1e55e8ce
-  languageName: node
-  linkType: hard
-
 "svelte-spa-router@npm:^4.0.1":
   version: 4.0.1
   resolution: "svelte-spa-router@npm:4.0.1"
@@ -28937,6 +29014,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"typescript@npm:5.9.3":
+  version: 5.9.3
+  resolution: "typescript@npm:5.9.3"
+  bin:
+    tsc: bin/tsc
+    tsserver: bin/tsserver
+  checksum: 10c0/6bd7552ce39f97e711db5aa048f6f9995b53f1c52f7d8667c1abdc1700c68a76a308f579cd309ce6b53646deb4e9a1be7c813a93baaf0a28ccd536a30270e1c5
+  languageName: node
+  linkType: hard
+
 "typescript@npm:6.0.3":
   version: 6.0.3
   resolution: "typescript@npm:6.0.3"
@@ -28964,6 +29051,16 @@ __metadata:
     tsc: bin/tsc
     tsserver: bin/tsserver
   checksum: 10c0/5f6cad2e728a8a063521328e612d7876e12f0d8a8390d3b3aaa452a6a65e24e9ac8ea22beb72a924fd96ea0a49ea63bb4e251fb922b12eedfb7f7a26475e5c56
+  languageName: node
+  linkType: hard
+
+"typescript@patch:typescript@npm%3A5.9.3#optional!builtin<compat/typescript>":
+  version: 5.9.3
+  resolution: "typescript@patch:typescript@npm%3A5.9.3#optional!builtin<compat/typescript>::version=5.9.3&hash=5786d5"
+  bin:
+    tsc: bin/tsc
+    tsserver: bin/tsserver
+  checksum: 10c0/ad09fdf7a756814dce65bc60c1657b40d44451346858eea230e10f2e95a289d9183b6e32e5c11e95acc0ccc214b4f36289dcad4bf1886b0adb84d711d336a430
   languageName: node
   linkType: hard
 
@@ -30188,7 +30285,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ws@npm:^7.4.6":
+"ws@npm:^7.4.6, ws@npm:^7.5.10":
   version: 7.5.15
   resolution: "ws@npm:7.5.15"
   peerDependencies:

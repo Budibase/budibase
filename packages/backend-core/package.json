@@ -50,7 +50,7 @@
     "csvtojson": "2.0.13",
     "dd-trace": "5.131.1",
     "dotenv": "16.0.1",
-    "google-auth-library": "^10.5.0",
+    "google-auth-library": "^9.15.1",
     "google-spreadsheet": "npm:@budibase/google-spreadsheet@4.1.5",
     "ioredis": "5.3.2",
     "ip-address": "10.7.5",

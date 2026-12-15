@@ -1,0 +1,14 @@
+{
+  "name": "@budibase/dev-tools",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "circular": "cd ../.. && madge packages/server/dist/index.js packages/worker/src/index.ts packages/backend-core/dist/index.js packages/cli/src/index.ts --circular",
+    "generate-openapi": "cd ../server && openapi-typescript specs/openapi.yaml --output src/definitions/openapi.ts"
+  },
+  "devDependencies": {
+    "madge": "^6.0.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

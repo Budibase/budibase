@@ -142,6 +142,36 @@
     position: relative;
     border-bottom-color: var(--spectrum-global-color-gray-200);
   }
+  .spectrum-Tabs--sizeS {
+    --spectrum-tabs-item-height: var(--spectrum-global-dimension-size-500);
+    --spectrum-tabs-text-size: var(--spectrum-global-dimension-font-size-75);
+    --spectrum-tabs-focus-ring-height: var(
+      --spectrum-global-dimension-size-300
+    );
+    --spectrum-tabs-vertical-item-height: var(
+      --spectrum-global-dimension-size-450
+    );
+  }
+  .spectrum-Tabs--sizeM {
+    --spectrum-tabs-item-height: var(--spectrum-global-dimension-size-600);
+    --spectrum-tabs-text-size: var(--spectrum-global-dimension-font-size-100);
+    --spectrum-tabs-focus-ring-height: var(
+      --spectrum-global-dimension-size-400
+    );
+    --spectrum-tabs-vertical-item-height: var(
+      --spectrum-global-dimension-size-550
+    );
+  }
+  .spectrum-Tabs--sizeL {
+    --spectrum-tabs-item-height: var(--spectrum-global-dimension-size-700);
+    --spectrum-tabs-text-size: var(--spectrum-global-dimension-font-size-200);
+    --spectrum-tabs-focus-ring-height: var(
+      --spectrum-global-dimension-size-500
+    );
+    --spectrum-tabs-vertical-item-height: var(
+      --spectrum-global-dimension-size-650
+    );
+  }
   .spectrum-Tabs.hidden {
     display: none;
   }
