@@ -19,11 +19,14 @@
     "dayjs": "^1.10.8",
     "highlight.js": "^11.11.1",
     "lodash": "4.18.1",
-    "socket.io-client": "^4.8.4"
+    "socket.io-client": "^4.8.4",
+    "zod": "^4.2.1"
   },
   "devDependencies": {
+    "svelte": "5.59.1",
     "svelte-check": "catalog:",
     "typescript": "catalog:",
+    "vite": "7.3.7",
     "vitest": "^5.0.0"
   }
 }

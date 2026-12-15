@@ -59,6 +59,7 @@
     "@types/to-json-schema": "^0.2.4",
     "jsdom": "^21.1.1",
     "resize-observer-polyfill": "^1.5.1",
+    "svelte": "5.59.1",
     "svelte-check": "catalog:",
     "typescript": "catalog:",
     "vite": "7.3.7",
