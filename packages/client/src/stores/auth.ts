@@ -1,10 +1,11 @@
 import { API } from "@/api"
-import {
+import type {
   ContextUserMetadata,
   GetGlobalSelfResponse,
   SelfResponse,
 } from "@budibase/types"
-import { writable } from "svelte/store"
+import { get, writable } from "svelte/store"
+import { appStore } from "./app"
 
 type AuthState = ContextUserMetadata | GetGlobalSelfResponse | undefined
 
@@ -21,26 +22,26 @@ const createAuthStore = () => {
   const fetchUser = async () => {
     let globalSelf, appSelf
 
-    // First try and get the global user, to see if we are logged in at all
-    try {
-      globalSelf = await API.fetchBuilderSelf()
-    } catch (error) {
-      store.set(undefined)
-      return
+    // Embed SSO sessions can only read the user for their workspace.
+    if (!get(appStore).embedded) {
+      try {
+        globalSelf = await API.fetchBuilderSelf()
+      } catch {
+        store.set(undefined)
+        return
+      }
     }
 
-    // Then try and get the user for this app to provide via context
     try {
       const res = await API.fetchSelf()
       if (hasAppSelfUser(res)) {
         appSelf = res
       }
-    } catch (error) {
-      // Swallow
+    } catch {
+      // A standalone app can still use the global user.
     }
 
-    // Use the app self if present, otherwise fallback to the global self
-    store.set(appSelf || globalSelf)
+    store.set(appSelf ?? globalSelf)
   }
 
   const logOut = async () => {

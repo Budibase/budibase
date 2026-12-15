@@ -1,0 +1,35 @@
+name: Prepare budisecurity release
+run-name: Prepare budisecurity from ${{ github.sha }}
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.repository == 'Budibase/cloud-security'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate release App token
+        id: release-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: Budibase
+          repositories: deploys-v2
+          permission-contents: write
+      - name: Dispatch the immutable source commit
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/Budibase/deploys-v2/dispatches \
+            --field event_type=private-master-updated \
+            --field 'client_payload[source_repository]=Budibase/cloud-security' \
+            --field 'client_payload[source_ref]=master' \
+            --field "client_payload[source_sha]=$SOURCE_SHA"

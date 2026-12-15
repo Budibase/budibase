@@ -23,9 +23,8 @@ import { dirname, join, resolve, sep } from "path"
 import stream, { Readable } from "stream"
 import { pipeline } from "stream/promises"
 import { ReadableStream } from "stream/web"
-import tar from "tar-fs"
 import { v4 } from "uuid"
-import zlib from "zlib"
+import { extractStream } from "../tarExtraction"
 import { WORKSPACE_DEV_PREFIX, WORKSPACE_PREFIX } from "../db"
 import env from "../environment"
 import { fetchWithBlacklist } from "../utils/outboundFetch"
@@ -777,6 +776,7 @@ export async function uploadDirectory(
   return await tracer.trace("uploadDirectory", async span => {
     span.addTags({ bucketName, localPath, bucketPath })
     bucketName = sanitizeBucket(bucketName)
+    bucketPath = sanitizeKey(bucketPath)
     const files = await fsp.readdir(localPath, { withFileTypes: true })
     span.addTags({ numFiles: files.length })
     for (const file of files) {
@@ -812,7 +812,7 @@ export async function downloadTarballDirect(
     throw new Error(`unexpected response ${response.statusText}`)
   }
 
-  await pipeline(response.body, zlib.createUnzip(), tar.extract(path))
+  await extractStream(response.body, { cwd: path })
 }
 
 export async function downloadTarball(
@@ -828,7 +828,8 @@ export async function downloadTarball(
   }
 
   const tmpPath = join(budibaseTempDir(), path)
-  await pipeline(response.body, zlib.createUnzip(), tar.extract(tmpPath))
+  await fsp.mkdir(tmpPath, { recursive: true })
+  await extractStream(response.body, { cwd: tmpPath })
   if (!env.isTest() && env.SELF_HOSTED) {
     await uploadDirectory(bucketName, tmpPath, path)
   }

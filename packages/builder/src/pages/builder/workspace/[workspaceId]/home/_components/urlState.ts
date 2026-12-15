@@ -6,7 +6,6 @@ export interface HomeUrlState {
   selectedProjectId: string
   sortColumn: HomeSortColumn
   sortOrder: HomeSortOrder
-  projectsEnabled: boolean
 }
 
 export const normaliseHomeSortColumn = (
@@ -48,18 +47,14 @@ export const buildHomeUrl = (
     params.set("type", state.typeFilter)
   }
 
-  if (!state.projectsEnabled || !state.selectedProjectId) {
+  if (!state.selectedProjectId) {
     params.delete("project")
   } else {
     params.set("project", state.selectedProjectId)
   }
 
-  const unsupportedSort =
-    !state.projectsEnabled && state.sortColumn === "projects"
-  const sortColumn = unsupportedSort ? "updated" : state.sortColumn
-  const sortOrder = unsupportedSort ? "desc" : state.sortOrder
-  const defaultSortColumn = "updated"
-  const isDefaultSort = sortColumn === defaultSortColumn && sortOrder === "desc"
+  const { sortColumn, sortOrder } = state
+  const isDefaultSort = sortColumn === "updated" && sortOrder === "desc"
   if (isDefaultSort) {
     params.delete("sort")
     params.delete("order")

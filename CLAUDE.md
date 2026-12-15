@@ -148,7 +148,7 @@ See the [public Cloud hotfix release flow](https://github.com/Budibase/budibase-
 ### Starting the dev environment
 
 1. Docker must be running before `yarn dev`. The dev stack (CouchDB, Redis, MinIO, Nginx, optionally LiteLLM) is started automatically by `yarn dev` via `packages/server/scripts/dev/manage.js`.
-2. `yarn dev` runs: `dev:init` (generates `.env`), `kill-all` (frees ports), `prebuild`, then starts server + worker + builder via `lerna run --stream dev`.
+2. `yarn dev` runs: `dev:init` (generates `.env`), `kill-all` (frees ports), `clean:build`, then starts server + worker + builder via `lerna run --stream dev`.
 3. The worker listens on port **4002** (set by `WORKER_PORT` in `.env`), not 4003. Health check: `curl http://localhost:4002/health`.
 4. Server health check: `curl http://localhost:4001/health`.
 5. Full app is accessible at `http://localhost:10000` via the Nginx proxy.
