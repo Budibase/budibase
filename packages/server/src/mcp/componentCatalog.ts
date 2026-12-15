@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { getBundledComponentLibraryManifest } from "../utilities/fileSystem"
+import { McpToolError } from "./toolError"
 import type { createScreenInput } from "./workspaceAssets"
 
 const library = "@budibase/standard-components"
@@ -99,7 +100,7 @@ export const getComponentCatalog = async ({
     components: types.map(type => {
       const definition = definitions.get(type)
       if (!definition) {
-        throw new Error(
+        throw new McpToolError(
           `Unknown standard component "${type}". Call get_component_catalog without types to list component IDs.`
         )
       }

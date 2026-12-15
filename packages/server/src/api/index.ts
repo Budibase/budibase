@@ -9,6 +9,7 @@ import Router from "@koa/router"
 import zlib from "zlib"
 import { automationQueue } from "../automations"
 import { apiEnabled, automationsEnabled } from "../features"
+import { getMcpBindings, mcpAccess, mcpEndpoint } from "../mcp/access"
 import { cleanupMiddleware as cleanup } from "../middleware/cleanup"
 import { currentWorkspaceMiddleware as currentWorkspace } from "../middleware/currentWorkspace"
 import { workspaceMigrations as migrations } from "../middleware/workspaceMigrations"
@@ -60,8 +61,22 @@ if (apiEnabled()) {
   router.use(assetRoutes.routes())
   router.use(assetRoutes.allowedMethods())
 
-  // MCP validates its own bearer token before API-key authentication.
-  router.post("/api/mcp", handleMcpRequest)
+  if (!getMcpBindings()) {
+    console.warn(
+      "Budibase MCP disabled. Check TENANT_FEATURE_FLAGS and the multi-tenant PLATFORM_URL."
+    )
+  }
+  router.all(
+    "/api/mcp",
+    mcpEndpoint,
+    auth.buildAuthMiddleware([]),
+    mcpAccess,
+    middleware.activeTenant(),
+    pro.licensing(),
+    migrations,
+    cleanup,
+    handleMcpRequest
+  )
 
   router
     .use(

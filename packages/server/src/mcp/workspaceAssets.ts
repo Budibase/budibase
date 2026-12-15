@@ -12,6 +12,7 @@ import { z } from "zod"
 import { defaultAppNavigator } from "../constants/definitions"
 import sdk from "../sdk"
 import { projectAssignmentResult } from "../utilities/projects"
+import { McpToolError } from "./toolError"
 
 const id = z.string().min(1)
 export const appInput = z.strictObject({ appId: id })
@@ -166,7 +167,7 @@ const nativeTables = async () =>
 const findScreen = async ({ screenId }: z.infer<typeof screenInput>) => {
   const screen = (await screens()).find(screen => screen._id === screenId)
   if (!screen) {
-    throw new Error("Screen not found in the configured workspace.")
+    throw new McpToolError("Screen not found in the configured workspace.")
   }
   return screen
 }
@@ -174,7 +175,9 @@ const findScreen = async ({ screenId }: z.infer<typeof screenInput>) => {
 const findTable = async ({ tableId }: z.infer<typeof tableInput>) => {
   const table = (await nativeTables()).find(table => table._id === tableId)
   if (!table) {
-    throw new Error("Native table not found in the configured workspace.")
+    throw new McpToolError(
+      "Native table not found in the configured workspace."
+    )
   }
   return table
 }
@@ -195,7 +198,7 @@ export const inspectWorkspace = async () => {
 export const getAppStructure = async ({ appId }: z.infer<typeof appInput>) => {
   const app = (await sdk.workspaceApps.fetch()).find(app => app._id === appId)
   if (!app) {
-    throw new Error("App not found in the configured workspace.")
+    throw new McpToolError("App not found in the configured workspace.")
   }
   return {
     appId: app._id,
@@ -227,7 +230,7 @@ const checkColumnBindings = async ({
       const fields = formFields.optional().parse(component.fields)
       const bound = fields?.map(bindingName).find(name => names.includes(name))
       if (bound) {
-        throw new Error(
+        throw new McpToolError(
           `Remove the field binding for "${bound}" from screen "${screen._id}" before dropping its column.`
         )
       }
@@ -243,7 +246,9 @@ export const updateTable = async ({
   sdk.projects.doWithProjectAssignmentsLock(async () => {
     const table = await findTable({ tableId })
     if (table._rev !== expectedRevision) {
-      throw new Error("The table changed. Inspect it again before editing.")
+      throw new McpToolError(
+        "The table changed. Inspect it again before editing."
+      )
     }
 
     const names = new Set<string>()
@@ -251,14 +256,16 @@ export const updateTable = async ({
     for (const patch of patches) {
       const key = patch.name.toLowerCase()
       if (names.has(key)) {
-        throw new Error(`Column "${patch.name}" has more than one patch.`)
+        throw new McpToolError(
+          `Column "${patch.name}" has more than one patch.`
+        )
       }
       names.add(key)
       if (patch.op === "add_column") {
         if (
           Object.keys(table.schema).some(name => name.toLowerCase() === key)
         ) {
-          throw new Error(`Column "${patch.name}" already exists.`)
+          throw new McpToolError(`Column "${patch.name}" already exists.`)
         }
         table.schema[patch.name] = {
           name: patch.name,
@@ -277,7 +284,7 @@ export const updateTable = async ({
         table.primaryDisplay === patch.name ||
         table.primary?.includes(patch.name)
       ) {
-        throw new Error(
+        throw new McpToolError(
           `Column "${patch.name}" is not a removable optional text, number, or boolean column.`
         )
       }
@@ -299,13 +306,13 @@ const validateComponentSettings = async (component: Component) => {
   const binding = nativeTableBinding.safeParse(component.dataSource)
   if (!binding.success) return
   if (binding.data.tableId !== binding.data.resourceId) {
-    throw new Error("The component's table binding is inconsistent.")
+    throw new McpToolError("The component's table binding is inconsistent.")
   }
   const table = await findTable({ tableId: binding.data.tableId })
   for (const field of fields ?? []) {
     const name = bindingName(field)
     if (!Object.hasOwn(table.schema, name)) {
-      throw new Error(
+      throw new McpToolError(
         `Column "${name}" does not exist on the component's table.`
       )
     }
@@ -318,7 +325,7 @@ export const createApp = async ({
 }: z.infer<typeof createAppInput>) =>
   sdk.projects.doWithProjectAssignmentsLock(async () => {
     if ((await sdk.workspaceApps.fetch()).some(app => app.url === url)) {
-      throw new Error(`App URL "${url}" is already in use.`)
+      throw new McpToolError(`App URL "${url}" is already in use.`)
     }
     const app = await sdk.workspaceApps.create({
       name,
@@ -350,19 +357,21 @@ export const createTable = async ({
         table => table.name.toLowerCase() === name.toLowerCase()
       )
     ) {
-      throw new Error(`Table "${name}" already exists.`)
+      throw new McpToolError(`Table "${name}" already exists.`)
     }
     if (
       new Set(columns.map(column => column.name.toLowerCase())).size !==
       columns.length
     ) {
-      throw new Error("Column names must be distinct.")
+      throw new McpToolError("Column names must be distinct.")
     }
     if (
       primaryDisplay &&
       !columns.some(column => column.name === primaryDisplay)
     ) {
-      throw new Error("The primary display column must be in the table schema.")
+      throw new McpToolError(
+        "The primary display column must be in the table schema."
+      )
     }
     const table = await sdk.tables.create({
       name,
@@ -411,13 +420,15 @@ export const createScreen = async ({
   sdk.projects.doWithProjectAssignmentsLock(async () => {
     const app = (await sdk.workspaceApps.fetch()).find(app => app._id === appId)
     if (!app?._id) {
-      throw new Error("App not found in the configured workspace.")
+      throw new McpToolError("App not found in the configured workspace.")
     }
     const appScreens = (await screens()).filter(
       screen => screen.workspaceAppId === appId
     )
     if (appScreens.some(screen => screen.routing.route === route)) {
-      throw new Error(`Screen route "${route}" already exists in this app.`)
+      throw new McpToolError(
+        `Screen route "${route}" already exists in this app.`
+      )
     }
 
     const root = newComponent({
@@ -428,11 +439,11 @@ export const createScreen = async ({
     const byKey = new Map<string, Component>()
     for (const { key, parentKey, ...definition } of definitions) {
       if (byKey.has(key)) {
-        throw new Error(`Component key "${key}" is duplicated.`)
+        throw new McpToolError(`Component key "${key}" is duplicated.`)
       }
       const parent = parentKey === undefined ? root : byKey.get(parentKey)
       if (!parent) {
-        throw new Error(
+        throw new McpToolError(
           `Parent component "${parentKey}" must appear before its children.`
         )
       }
@@ -472,13 +483,15 @@ export const updateScreen = async ({
   sdk.projects.doWithProjectAssignmentsLock(async () => {
     const screen = await findScreen({ screenId })
     if (screen._rev !== expectedRevision) {
-      throw new Error("The screen changed. Inspect it again before editing.")
+      throw new McpToolError(
+        "The screen changed. Inspect it again before editing."
+      )
     }
     const app = (await sdk.workspaceApps.fetch()).find(
       app => app._id === screen.workspaceAppId
     )
     if (!app?._id) {
-      throw new Error(
+      throw new McpToolError(
         "The screen's app was not found in the configured workspace."
       )
     }
@@ -491,7 +504,7 @@ export const updateScreen = async ({
     for (const patch of patches) {
       const component = byId.get(patch.componentId)
       if (!component) {
-        throw new Error(
+        throw new McpToolError(
           `Component "${patch.componentId}" not found on the screen.`
         )
       }
