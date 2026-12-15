@@ -1,6 +1,6 @@
 <script>
   import CodeMirror from "./codemirror"
-  import { Label } from "@budibase/bbui"
+  import { Label, Modal, ModalContent } from "@budibase/bbui"
   import { onMount, createEventDispatcher } from "svelte"
   import { themeStore } from "@/stores/portal"
   import { Theme } from "@budibase/types"
@@ -20,9 +20,16 @@
   export let mode
   export let editorHeight = 500
   export let editorWidth = 640
+  export let expandable = false
+  export let modalTitle = "Edit query"
 
   let width
   let height
+  let modal
+
+  export function expand() {
+    modal?.show()
+  }
 
   // We have to expose set and update methods, rather
   // than making this state-driven through props,
@@ -146,7 +153,7 @@
 
     editor.on("change", instance => {
       if (!updating_externally) {
-        const value = instance.getValue()
+        value = instance.getValue()
         dispatch("change", { value })
       }
     })
@@ -182,6 +189,31 @@
 >
   <textarea tabindex="0" bind:this={refs.editor} readonly {value}></textarea>
 </div>
+
+{#if expandable}
+  <Modal bind:this={modal} on:hide={() => set(value, mode)}>
+    <ModalContent
+      size="XL"
+      title={modalTitle}
+      showConfirmButton={false}
+      showCancelButton={false}
+    >
+      <svelte:self
+        {mode}
+        {readOnly}
+        {lineNumbers}
+        {tab}
+        {value}
+        editorHeight={Math.max(300, Math.min(window.innerHeight - 250, 650))}
+        expandable={false}
+        on:change={({ detail }) => {
+          value = detail.value
+          dispatch("change", detail)
+        }}
+      />
+    </ModalContent>
+  </Modal>
+{/if}
 
 <style>
   textarea {

@@ -11,6 +11,8 @@
     Divider,
     ActionButton,
     Checkbox,
+    Modal,
+    ModalContent,
   } from "@budibase/bbui"
   import { capitalise } from "@/helpers"
   import AccessLevelSelect from "./AccessLevelSelect.svelte"
@@ -19,6 +21,7 @@
   import { cloneDeep } from "lodash/fp"
   import BindingBuilder from "@/components/integration/QueryViewerBindingBuilder.svelte"
   import CodeMirrorEditor from "@/components/common/CodeMirrorEditor.svelte"
+  import QueryEditor from "./QueryEditor.svelte"
   import { ValidQueryNameRegex } from "@budibase/shared-core"
   import ExtraQueryConfig from "./ExtraQueryConfig.svelte"
   import QueryViewerSavePromptModal from "./QueryViewerSavePromptModal.svelte"
@@ -44,6 +47,8 @@
     suppressErrors?: boolean
   }
 
+  const isPipeline = (actionType?: string) => actionType === "pipeline"
+
   $: goto = $gotoStore
 
   export let query: Query
@@ -53,6 +58,8 @@
   let modified = false
   let scrolling = false
   let showSidePanel = false
+  let queryEditor: IntegrationQueryEditor
+  let transformerModal: Modal
   let nameError: string | null = null
   let canSaveQuery = false
   let schemaQueryHash = ""
@@ -355,6 +362,14 @@
 
         <div class="heading">
           <Heading weight="heavy" size="XS">Query</Heading>
+          {#if schemaType === "sql" || (schemaType === "json" && !isPipeline(newQuery.fields.extra?.actionType))}
+            <ActionButton
+              quiet
+              icon="arrows-out"
+              tooltip="Expand query editor"
+              on:click={() => queryEditor.expand()}
+            />
+          {/if}
         </div>
         <div class="copy">
           <Body size="S">
@@ -370,7 +385,9 @@
           </Body>
         </div>
         <IntegrationQueryEditor
+          bind:this={queryEditor}
           noLabel
+          expandable
           {datasource}
           bind:query={newQuery}
           height={200}
@@ -437,6 +454,12 @@
         <Divider />
         <div class="heading">
           <Heading weight="heavy" size="XS">Transformer</Heading>
+          <ActionButton
+            quiet
+            icon="arrows-out"
+            tooltip="Expand transformer editor"
+            on:click={() => transformerModal.show()}
+          />
         </div>
         <div class="copy">
           <Body size="S">
@@ -463,6 +486,22 @@
     />
   </div>
 </div>
+
+<Modal bind:this={transformerModal}>
+  <ModalContent
+    size="XL"
+    title="Edit transformer"
+    showConfirmButton={false}
+    showCancelButton={false}
+  >
+    <QueryEditor
+      mode="js"
+      value={newQuery.transformer || ""}
+      editorHeight={Math.max(300, Math.min(window.innerHeight - 250, 650))}
+      on:change={e => (newQuery.transformer = e.detail.value)}
+    />
+  </ModalContent>
+</Modal>
 
 <style>
   .unsaved {
@@ -576,6 +615,9 @@
 
   .heading {
     margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-s);
   }
 
   .copy {

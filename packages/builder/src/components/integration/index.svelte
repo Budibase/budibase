@@ -33,8 +33,14 @@
   export let editable = true
   export let height = 500
   export let noLabel = false
+  export let expandable = false
 
   let stepEditors = []
+  let queryEditor
+
+  export function expand() {
+    queryEditor?.expand()
+  }
 
   $: sqlEditorMode = SQLModes[datasource?.source] || DEFAULT_SQL_MODE
 
@@ -86,8 +92,10 @@
   {#key query._id}
     {#if schema.type === QueryTypes.SQL}
       <Editor
+        bind:this={queryEditor}
         editorHeight={height}
         label={noLabel ? null : "Query"}
+        {expandable}
         mode={sqlEditorMode}
         on:change={updateQuery}
         readOnly={!editable}
@@ -96,8 +104,10 @@
       />
     {:else if shouldDisplayJsonBox}
       <Editor
+        bind:this={queryEditor}
         editorHeight={height}
         label={noLabel ? null : "Query"}
+        {expandable}
         mode="json"
         on:change={updateQuery}
         readOnly={!editable}
@@ -137,7 +147,16 @@
             <div class="subblock">
               <div class="blockSection">
                 <div class="block-options">
-                  Stage {index + 1}
+                  <div class="stage-title">
+                    Stage {index + 1}
+                    <ActionButton
+                      quiet
+                      disabled={!editable}
+                      icon="arrows-out"
+                      tooltip="Expand stage editor"
+                      on:click={() => stepEditors[index].expand()}
+                    />
+                  </div>
                   <div class="block-actions">
                     <div style="margin-right: 24px;">
                       {#if index > 0}
@@ -194,6 +213,8 @@
                       <Editor
                         bind:this={stepEditors[index]}
                         editorHeight={height / 2}
+                        modalTitle="Edit stage"
+                        expandable
                         readOnly={!editable}
                         mode="json"
                         value={typeof step.value === "string"
@@ -264,6 +285,11 @@
     display: flex;
     align-items: center;
     padding-bottom: 24px;
+  }
+  .stage-title {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-s);
   }
   .block-actions {
     justify-content: space-between;
