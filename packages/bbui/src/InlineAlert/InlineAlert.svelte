@@ -31,11 +31,7 @@
   }
 </script>
 
-<div
-  class="spectrum-InLineAlert spectrum-InLineAlert--{type === 'negative'
-    ? 'error'
-    : type}"
->
+<div class="spectrum-InLineAlert spectrum-InLineAlert--{type}">
   <Icon name={icon} size="M" />
   <div class="spectrum-InLineAlert-header">{header}</div>
   <slot>
@@ -70,10 +66,10 @@
     margin-top: 10px;
   }
   .spectrum-InLineAlert {
-    --spectrum-semantic-negative-color-border: #e34850;
-    --spectrum-semantic-positive-color-border: #2d9d78;
-    --spectrum-semantic-positive-color-icon: #2d9d78;
-    --spectrum-semantic-negative-color-icon: #e34850;
+    --spectrum-semantic-negative-border-color: #e34850;
+    --spectrum-semantic-positive-border-color: #2d9d78;
+    --spectrum-semantic-positive-icon-color: #2d9d78;
+    --spectrum-semantic-negative-icon-color: #e34850;
     min-width: 100px;
     margin: 0;
     border-width: 1px;

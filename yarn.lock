@@ -2767,22 +2767,22 @@ __metadata:
   dependencies:
     "@budibase/shared-core": "workspace:^"
     "@budibase/string-templates": "workspace:^"
-    "@spectrum-css/accordion": "npm:3.0.3"
+    "@spectrum-css/accordion": "npm:3.0.24"
     "@spectrum-css/actionbutton": "npm:1.0.1"
     "@spectrum-css/actiongroup": "npm:1.0.1"
     "@spectrum-css/avatar": "npm:3.0.2"
     "@spectrum-css/button": "npm:3.0.1"
     "@spectrum-css/buttongroup": "npm:3.0.2"
-    "@spectrum-css/calendar": "npm:3.0.3"
+    "@spectrum-css/calendar": "npm:3.2.7"
     "@spectrum-css/checkbox": "npm:3.0.2"
     "@spectrum-css/dialog": "npm:3.0.1"
     "@spectrum-css/divider": "npm:1.0.3"
     "@spectrum-css/dropzone": "npm:3.0.2"
     "@spectrum-css/fieldgroup": "npm:3.0.2"
     "@spectrum-css/fieldlabel": "npm:3.0.1"
-    "@spectrum-css/icon": "npm:3.0.3"
+    "@spectrum-css/icon": "npm:3.0.21"
     "@spectrum-css/illustratedmessage": "npm:3.0.2"
-    "@spectrum-css/inlinealert": "npm:1.1.1"
+    "@spectrum-css/inlinealert": "npm:2.0.1"
     "@spectrum-css/inputgroup": "npm:3.0.2"
     "@spectrum-css/label": "npm:2.0.10"
     "@spectrum-css/link": "npm:3.1.1"
@@ -2801,7 +2801,7 @@ __metadata:
     "@spectrum-css/stepper": "npm:3.0.3"
     "@spectrum-css/switch": "npm:1.0.2"
     "@spectrum-css/table": "npm:3.0.1"
-    "@spectrum-css/tabs": "npm:3.0.3"
+    "@spectrum-css/tabs": "npm:3.2.12"
     "@spectrum-css/tags": "npm:3.0.2"
     "@spectrum-css/textfield": "npm:3.0.1"
     "@spectrum-css/toast": "npm:3.0.1"
@@ -2924,16 +2924,16 @@ __metadata:
     "@budibase/shared-core": "workspace:*"
     "@budibase/string-templates": "workspace:*"
     "@budibase/types": "workspace:*"
-    "@spectrum-css/actionbutton": "npm:1.0.4"
-    "@spectrum-css/asset": "npm:3.0.3"
-    "@spectrum-css/button": "npm:4.0.0"
-    "@spectrum-css/card": "npm:4.0.0"
-    "@spectrum-css/checkbox": "npm:3.0.4"
-    "@spectrum-css/icon": "npm:3.0.4"
-    "@spectrum-css/quickaction": "npm:3.0.4"
+    "@spectrum-css/actionbutton": "npm:1.0.1"
+    "@spectrum-css/asset": "npm:3.0.1"
+    "@spectrum-css/button": "npm:3.0.1"
+    "@spectrum-css/card": "npm:3.0.3"
+    "@spectrum-css/checkbox": "npm:3.0.2"
+    "@spectrum-css/icon": "npm:3.0.3"
+    "@spectrum-css/quickaction": "npm:3.0.1"
     "@spectrum-css/tag": "npm:3.0.0"
-    "@spectrum-css/typography": "npm:4.0.0"
-    "@spectrum-css/vars": "npm:4.0.0"
+    "@spectrum-css/typography": "npm:3.0.1"
+    "@spectrum-css/vars": "npm:3.0.1"
     "@svelte-put/qr": "npm:^1.2.1"
     "@sveltejs/vite-plugin-svelte": "catalog:"
     apexcharts: "npm:^3.48.0"
@@ -8781,13 +8781,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/accordion@npm:3.0.3":
-  version: 3.0.3
-  resolution: "@spectrum-css/accordion@npm:3.0.3"
+"@spectrum-css/accordion@npm:3.0.24":
+  version: 3.0.24
+  resolution: "@spectrum-css/accordion@npm:3.0.24"
   peerDependencies:
-    "@spectrum-css/icon": ^3.0.1
-    "@spectrum-css/vars": ^3.0.1
-  checksum: 10c0/8d7a460aa3c460e59f318a3903091df69113cf53db0a88932ca0738e30839e2334e7a19ac846d0a1f7dd2199f9cc92fd45e7b916aa0a079ade3e4b82c09c7d07
+    "@spectrum-css/icon": ^3.0.21
+    "@spectrum-css/vars": ^8.0.0
+  checksum: 10c0/0014505ef9422352038b9143b163b34a14e1c19bcedf66e73966bf7820333aa3630abcc2668e08c7a07a83c123ba22da6bbcd480bc2280fbdd920a1b08b0ec3c
   languageName: node
   linkType: hard
 
@@ -8797,15 +8797,6 @@ __metadata:
   peerDependencies:
     "@spectrum-css/vars": ^3.0.0-beta.1
   checksum: 10c0/d32c0f576e120e68ea669200a1ca0318b6fbab9042ae9ae79e6a2d4995bc7e34110ca7270c820ce194836047e49606d81bba13982b0af3cb65430ad0df5adbc6
-  languageName: node
-  linkType: hard
-
-"@spectrum-css/actionbutton@npm:1.0.4":
-  version: 1.0.4
-  resolution: "@spectrum-css/actionbutton@npm:1.0.4"
-  peerDependencies:
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/312a3815a7e3a56200155f6fe3abb81991d9456a45e71019d26d45856c3fd84b0f7ad5180d6266b170cdff7af4ed735bb30110ca672dca4afa638fb947d2a404
   languageName: node
   linkType: hard
 
@@ -8819,12 +8810,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/asset@npm:3.0.3":
-  version: 3.0.3
-  resolution: "@spectrum-css/asset@npm:3.0.3"
+"@spectrum-css/asset@npm:3.0.1":
+  version: 3.0.1
+  resolution: "@spectrum-css/asset@npm:3.0.1"
   peerDependencies:
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/ca39c9ed91b7984c658557039b827f188300fa9f193ac8ebed2d6745f20059fd18ae94f1eb912e8f454eb375920fb299d8b40dc1cbcab96c5390d52166e476ee
+    "@spectrum-css/vars": ^3.0.0-beta.1
+  checksum: 10c0/8353ca969a4a563c269cfa00ddec35de9814aedcae26608c341b8c2053d242b42a4e9a5eab417331dc1ac192d368d3a3ee9c5238a555255212e3c70670ec8a3d
   languageName: node
   linkType: hard
 
@@ -8846,15 +8837,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/button@npm:4.0.0":
-  version: 4.0.0
-  resolution: "@spectrum-css/button@npm:4.0.0"
-  peerDependencies:
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/60a4ca123c579fde7c00d9a95f0854845844e3bdddc282a3b72104bf910cae26a761dc670db978e77cefc87c44744abf3251538417f5c85a66a4041b15fcd1ae
-  languageName: node
-  linkType: hard
-
 "@spectrum-css/buttongroup@npm:3.0.2":
   version: 3.0.2
   resolution: "@spectrum-css/buttongroup@npm:3.0.2"
@@ -8865,29 +8847,29 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/calendar@npm:3.0.3":
-  version: 3.0.3
-  resolution: "@spectrum-css/calendar@npm:3.0.3"
+"@spectrum-css/calendar@npm:3.2.7":
+  version: 3.2.7
+  resolution: "@spectrum-css/calendar@npm:3.2.7"
   peerDependencies:
-    "@spectrum-css/actionbutton": ^1.0.1
-    "@spectrum-css/icon": ^3.0.1
-    "@spectrum-css/vars": ^3.0.1
-  checksum: 10c0/a1ae98b8895f74248920ffcf56535773b0a2bf5d10e19085f7b59a46b13e9b887902a140f7c753a8303cdd84b4e386e9494127b93896399b41bc2e4e018dc3ae
+    "@spectrum-css/actionbutton": ">=4.0.0"
+    "@spectrum-css/icon": ">=3"
+    "@spectrum-css/vars": ">=9"
+  checksum: 10c0/f9832f6929d322ffd48a6bc4ae1b9cf238d785646c7368bbdd4c18cbc99f8834b01228f2feaa10f8804239420abb624bc6335681eb7bdcab5b827596b591a0af
   languageName: node
   linkType: hard
 
-"@spectrum-css/card@npm:4.0.0":
-  version: 4.0.0
-  resolution: "@spectrum-css/card@npm:4.0.0"
+"@spectrum-css/card@npm:3.0.3":
+  version: 3.0.3
+  resolution: "@spectrum-css/card@npm:3.0.3"
   peerDependencies:
-    "@spectrum-css/actionbutton": ^1.0.4
-    "@spectrum-css/asset": ^3.0.3
-    "@spectrum-css/checkbox": ^3.0.4
-    "@spectrum-css/icon": ^3.0.4
-    "@spectrum-css/quickaction": ^3.0.4
-    "@spectrum-css/typography": ^4.0.0
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/a3da55639b460aced86646f733c76175ce7c7af2db73f20d2de9b0861c69098eea9e840ed6f86124153fa33a86a0f7fbc30a0d749306d9f361b1c6f9b85927b7
+    "@spectrum-css/actionbutton": ^1.0.1
+    "@spectrum-css/asset": ^3.0.1
+    "@spectrum-css/checkbox": ^3.0.1
+    "@spectrum-css/icon": ^3.0.1
+    "@spectrum-css/quickaction": ^3.0.1
+    "@spectrum-css/typography": ^3.0.1
+    "@spectrum-css/vars": ^3.0.1
+  checksum: 10c0/21dffaa7e7c37399eeae236c0c4f9ac3543d46dbb9ade3c9690f7b562cf2198728e077e85790f02d7ce5e37acafc2e646c72b49e18443fffcadcc61784374879
   languageName: node
   linkType: hard
 
@@ -8898,16 +8880,6 @@ __metadata:
     "@spectrum-css/icon": ^3.0.1
     "@spectrum-css/vars": ^3.0.1
   checksum: 10c0/43f8aa1973fc907e2033e277ab7699b596b3028e68c7e3d0f5a403b42e050dd429e2ad28c8b6d964fb712a3535fea8c08d1820b632e0b6107a08eb122dd44a23
-  languageName: node
-  linkType: hard
-
-"@spectrum-css/checkbox@npm:3.0.4":
-  version: 3.0.4
-  resolution: "@spectrum-css/checkbox@npm:3.0.4"
-  peerDependencies:
-    "@spectrum-css/icon": ^3.0.4
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/189cf5a679e15373a50a4f8ebe882b2cacc80d042901e59a07a4de35e0a089c5a2802d0a2aa8f2a25cfaa92e2a094a3ba3a89f3c8d7d2555d2c5b9734cedbe82
   languageName: node
   linkType: hard
 
@@ -8969,21 +8941,21 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@spectrum-css/icon@npm:3.0.21":
+  version: 3.0.21
+  resolution: "@spectrum-css/icon@npm:3.0.21"
+  peerDependencies:
+    "@spectrum-css/vars": ^7.0.0
+  checksum: 10c0/9d82a4a8cca3469667a77b78c6fdc51d487098f25eb7b06ffd0e5bf9436a5d6a6ee3b290b1da8b49ad782d62f7d5de48689c313cdd54223bfe7a43c80de08485
+  languageName: node
+  linkType: hard
+
 "@spectrum-css/icon@npm:3.0.3":
   version: 3.0.3
   resolution: "@spectrum-css/icon@npm:3.0.3"
   peerDependencies:
     "@spectrum-css/vars": ^3.0.1
   checksum: 10c0/71afe5e87a84d4f8695d38017445d161f7e9e7d08e16b6601ba2e63c106819ad2ad9e947542f12937a185df284a18bcbfb0e38db8cdce4ef0d106074ccaf1b4f
-  languageName: node
-  linkType: hard
-
-"@spectrum-css/icon@npm:3.0.4":
-  version: 3.0.4
-  resolution: "@spectrum-css/icon@npm:3.0.4"
-  peerDependencies:
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/3e95a2704df6fd4267ea3b40ade1241e17ac8ba575cd14c87d4f251838a0ba3703084079ae1f3d10e1778b0235d519a767b0f73fe5bb7bdec613437bdeea7759
   languageName: node
   linkType: hard
 
@@ -8997,13 +8969,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/inlinealert@npm:1.1.1":
-  version: 1.1.1
-  resolution: "@spectrum-css/inlinealert@npm:1.1.1"
+"@spectrum-css/inlinealert@npm:2.0.1":
+  version: 2.0.1
+  resolution: "@spectrum-css/inlinealert@npm:2.0.1"
   peerDependencies:
-    "@spectrum-css/icon": ^3.0.1
-    "@spectrum-css/vars": ^3.0.1
-  checksum: 10c0/70c87e3771bfe80de37b3fe01602cd678e4b281b7d4bc3b6de2b31d93883ddc1b985de633b2795df103cddd6db59ff8e9aadf79b1b4971e15ece7b300eac2726
+    "@spectrum-css/icon": ^3.0.4
+    "@spectrum-css/vars": ^4.0.0
+  checksum: 10c0/d4d237eab58c27d475ffcab456bd36297a661e62f27733386f5047f72d895db1e7fc395de77d72833ab21a33e29b6332efa669cf3e202e5940bec56704a928a1
   languageName: node
   linkType: hard
 
@@ -9120,14 +9092,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/quickaction@npm:3.0.4":
-  version: 3.0.4
-  resolution: "@spectrum-css/quickaction@npm:3.0.4"
+"@spectrum-css/quickaction@npm:3.0.1":
+  version: 3.0.1
+  resolution: "@spectrum-css/quickaction@npm:3.0.1"
   peerDependencies:
-    "@spectrum-css/actionbutton": ^1.0.4
-    "@spectrum-css/checkbox": ^3.0.4
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/7ad3995e28d20f8732f2b5296f9c2dbe5ab01f33c20e50640df11910601870dd80a6646bb1927e7a15840a1699cea02f5581bc52d130b4ebb5fe4c6faf63504d
+    "@spectrum-css/actionbutton": ^1.0.0-beta.0
+    "@spectrum-css/checkbox": ^3.0.0-beta.0
+    "@spectrum-css/vars": ^3.0.0-beta.1
+  checksum: 10c0/490243cfdc512cded19daf7606a9e2de278bfaeed078b84689e7f10d20e4e73f1fb592b32bad00125af883918441475c712dbcd44924b941e419a3f7348f1806
   languageName: node
   linkType: hard
 
@@ -9212,14 +9184,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/tabs@npm:3.0.3":
-  version: 3.0.3
-  resolution: "@spectrum-css/tabs@npm:3.0.3"
+"@spectrum-css/tabs@npm:3.2.12":
+  version: 3.2.12
+  resolution: "@spectrum-css/tabs@npm:3.2.12"
   peerDependencies:
-    "@spectrum-css/menu": ^3.0.1
-    "@spectrum-css/picker": ^1.0.1
-    "@spectrum-css/vars": ^3.0.1
-  checksum: 10c0/dd43088ac0f0a3f14df7401f00a75c5d2b895c1604bc512fece1bc9e1efb9cdd25f958196478a88243914e0fe7e85b16a5d333d033b88fd28bc16618e962ddd1
+    "@spectrum-css/menu": ^3.0.11-beta.0
+    "@spectrum-css/picker": ^1.1.6-beta.0
+    "@spectrum-css/vars": ^7.0.0
+  checksum: 10c0/f9147fc678a35ff9cbedf86f563be04539b3c0ad19154cb39140023a0b34ee3d0381c794e5f69fef3181e92f92ad6c71c05eb70e6b22234b742d11d9a58070a2
   languageName: node
   linkType: hard
 
@@ -9292,15 +9264,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spectrum-css/typography@npm:4.0.0":
-  version: 4.0.0
-  resolution: "@spectrum-css/typography@npm:4.0.0"
-  peerDependencies:
-    "@spectrum-css/vars": ^4.0.0
-  checksum: 10c0/05cd2ad519d9e2d0a829f814357a5fda02b99d8d78c4222454003225c98cceb7e15b10cd9318bb8fdb4acd064f78ad107a823b43e0734c76e74d672c5a2b078d
-  languageName: node
-  linkType: hard
-
 "@spectrum-css/underlay@npm:2.0.9":
   version: 2.0.9
   resolution: "@spectrum-css/underlay@npm:2.0.9"
@@ -9314,13 +9277,6 @@ __metadata:
   version: 3.0.1
   resolution: "@spectrum-css/vars@npm:3.0.1"
   checksum: 10c0/244e3d1fffc527484f9e068d575f12bd3b5f4f4030adf89082b0d95a911b23a02ba55ac4d840e47f771107420b5869b889f6c6e6ef106893910cce3d78bb00da
-  languageName: node
-  linkType: hard
-
-"@spectrum-css/vars@npm:4.0.0":
-  version: 4.0.0
-  resolution: "@spectrum-css/vars@npm:4.0.0"
-  checksum: 10c0/7bf5a938ba6431ba82787dca0b6890c70ddf16e15d50d5e68dc2bb70065b2d15cc83edc9b5f1ea23fe81629a57ee896cf1ba40ed0d00324db41093d5fe4c4f9a
   languageName: node
   linkType: hard
 
