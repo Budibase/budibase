@@ -12,18 +12,22 @@
   },
   "dependencies": {
     "@ai-sdk/svelte": "^5.0.181",
-    "@budibase/bbui": "*",
-    "@budibase/shared-core": "*",
-    "@budibase/types": "*",
+    "@budibase/bbui": "workspace:^",
+    "@budibase/shared-core": "workspace:^",
+    "@budibase/types": "workspace:^",
     "ai": "^7.0.181",
     "dayjs": "^1.10.8",
     "highlight.js": "^11.11.1",
     "lodash": "4.18.1",
-    "socket.io-client": "^4.8.4"
+    "socket.io-client": "^4.8.4",
+    "zod": "^4.2.1"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "catalog:",
+    "svelte": "catalog:",
     "svelte-check": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "^5.0.0"
   }
 }
