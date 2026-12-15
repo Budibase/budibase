@@ -591,7 +591,7 @@
   }
 
   .empty-filter-picker {
-    width: 92px;
+    width: 110px;
   }
 
   .filter-groups {
@@ -618,7 +618,7 @@
   .filter {
     display: grid;
     gap: var(--spacing-l);
-    grid-template-columns: minmax(150px, 1fr) 170px minmax(200px, 1fr) 40px;
+    grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr) 40px;
   }
 
   .filter.has-extra-column {

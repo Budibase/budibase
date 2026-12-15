@@ -276,6 +276,28 @@ export default function positionDropdown(element: HTMLElement, opts: Opts) {
           applyTopEdgeStick()
         }
       }
+
+      if (
+        align === PopoverAlignment.Left &&
+        widthMode === "no-anchor" &&
+        resizable
+      ) {
+        const availableWidth = winWidth - 2 * screenOffset
+        if (minWidth != null) {
+          styles.minWidth = Math.min(minWidth, availableWidth)
+        }
+        if (maxWidth != null) {
+          styles.maxWidth = Math.min(maxWidth, availableWidth)
+        }
+
+        // If flipping also clips the popover, slide it in from its original side.
+        const left =
+          styles.left < screenOffset ? anchorBounds.left : styles.left
+        styles.left = Math.max(
+          screenOffset,
+          Math.min(left, winWidth - elementBounds.width - screenOffset)
+        )
+      }
     }
 
     for (const [key, value] of Object.entries(styles)) {
