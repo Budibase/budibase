@@ -2721,7 +2721,7 @@ __metadata:
     csvtojson: "npm:2.0.13"
     dd-trace: "npm:5.131.1"
     dotenv: "npm:16.0.1"
-    google-auth-library: "npm:^9.15.1"
+    google-auth-library: "npm:^10.5.0"
     google-spreadsheet: "npm:@budibase/google-spreadsheet@4.1.5"
     ioredis: "npm:5.3.2"
     ioredis-mock: "npm:8.13.1"
@@ -3151,7 +3151,7 @@ __metadata:
     execa: "npm:^5.1.1"
     extract-zip: "npm:^2.0.1"
     global-agent: "npm:3.0.0"
-    google-auth-library: "npm:^9.15.1"
+    google-auth-library: "npm:^10.5.0"
     google-spreadsheet: "npm:@budibase/google-spreadsheet@4.1.5"
     html-to-text: "npm:^9.0.5"
     http-graceful-shutdown: "npm:^3.1.12"
@@ -17557,7 +17557,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"google-auth-library@npm:^10.1.0":
+"google-auth-library@npm:^10.1.0, google-auth-library@npm:^10.5.0":
   version: 10.6.2
   resolution: "google-auth-library@npm:10.6.2"
   dependencies:
@@ -17571,7 +17571,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"google-auth-library@npm:^9.15.1, google-auth-library@npm:^9.3.0":
+"google-auth-library@npm:^9.3.0":
   version: 9.15.1
   resolution: "google-auth-library@npm:9.15.1"
   dependencies:
