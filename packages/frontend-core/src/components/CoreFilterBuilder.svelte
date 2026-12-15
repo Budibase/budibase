@@ -580,6 +580,7 @@
     align-items: center;
   }
 
+  .empty-filter,
   .group-options {
     flex-wrap: wrap;
   }
@@ -599,8 +600,8 @@
   }
 
   .filter-groups {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    overflow-x: auto;
     gap: var(--spacing-xl);
   }
 
@@ -622,7 +623,7 @@
   .filter {
     display: grid;
     gap: var(--spacing-l);
-    grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr) 40px;
+    grid-template-columns: minmax(100px, 1fr) 170px minmax(100px, 1fr) 40px;
   }
 
   .filter.has-extra-column {
