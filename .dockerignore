@@ -6,6 +6,7 @@ packages/server/scripts/
 !packages/server/scripts/integrations/oracle
 !nx.json
 !/hosting/single/
+!/hosting/proxy/signed-file-types.conf
 !/hosting/litellm_config.yaml
 !/hosting/letsencrypt /
 
