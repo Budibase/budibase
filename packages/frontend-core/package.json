@@ -23,10 +23,10 @@
     "zod": "^4.2.1"
   },
   "devDependencies": {
-    "svelte": "5.59.1",
+    "svelte": "catalog:",
     "svelte-check": "catalog:",
     "typescript": "catalog:",
-    "vite": "7.3.7",
+    "vite": "catalog:",
     "vitest": "^5.0.0"
   }
 }
