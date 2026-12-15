@@ -21,6 +21,7 @@
     "@sveltejs/vite-plugin-svelte": "catalog:",
     "@types/sanitize-html": "^2.13.0",
     "svelte": "catalog:",
+    "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plugin-css-injected-by-js": "3.5.2",
     "vitest": "^5.0.0"
