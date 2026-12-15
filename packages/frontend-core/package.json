@@ -22,6 +22,8 @@
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
+    "svelte-check": "catalog:",
+    "typescript": "catalog:",
     "vitest": "^5.0.0"
   }
 }

@@ -46,18 +46,21 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - uses: ./.github/actions/setup-yarn
+
       - name: Restore hoisted node_modules cache
         id: cache
         uses: actions/cache/restore@v5
         with:
           path: |
+            .yarn/install-state.gz
             node_modules
             packages/*/node_modules
-          key: ${{ runner.os }}-node-hoisted-node-modules-v2-${{ hashFiles('.nvmrc', 'yarn.lock') }}
+          key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
 
       - name: Install dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        run: yarn --frozen-lockfile
+        run: yarn install --immutable
 
       - name: Build
         run: yarn build
