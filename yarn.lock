@@ -2964,6 +2964,7 @@ __metadata:
     "@budibase/bbui": "workspace:^"
     "@budibase/shared-core": "workspace:^"
     "@budibase/types": "workspace:^"
+    "@sveltejs/vite-plugin-svelte": "catalog:"
     ai: "npm:^7.0.181"
     dayjs: "npm:^1.10.8"
     highlight.js: "npm:^11.11.1"
@@ -3067,7 +3068,6 @@ __metadata:
     "@rollup/plugin-node-resolve": "npm:^15.2.3"
     rollup: "npm:4.59.0"
     rollup-plugin-polyfill-node: "npm:^0.13.0"
-    typescript: "catalog:"
   languageName: unknown
   linkType: soft
 

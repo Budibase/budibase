@@ -35,13 +35,17 @@ describe("getLocaleStartDayOfWeek", () => {
     vi.stubGlobal("Intl", {
       Locale: class {
         readonly region?: string
+        readonly maximize: () => Intl.Locale
 
         constructor(code: string) {
-          this.region = new Locale(code).region
+          const locale = new Locale(code)
+          this.region = locale.region
+          this.maximize = () => locale.maximize()
         }
       },
     })
 
+    expect(getLocaleStartDayOfWeek(["en"])).toBe("Sunday")
     expect(getLocaleStartDayOfWeek(["en-US"])).toBe("Sunday")
     expect(getLocaleStartDayOfWeek(["ar-AF"])).toBe("Saturday")
     expect(getLocaleStartDayOfWeek(["dv-MV"])).toBe("Friday")
