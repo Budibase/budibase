@@ -580,6 +580,10 @@
     align-items: center;
   }
 
+  .group-options {
+    flex-wrap: wrap;
+  }
+
   .group-header {
     display: flex;
     justify-content: space-between;
@@ -587,11 +591,11 @@
   }
 
   .operator-picker {
-    width: 74px;
+    flex: 0 0 74px;
   }
 
   .empty-filter-picker {
-    width: 110px;
+    flex: 0 0 110px;
   }
 
   .filter-groups {
@@ -610,6 +614,7 @@
   }
 
   .filters {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--spacing-l);
@@ -619,6 +624,14 @@
     display: grid;
     gap: var(--spacing-l);
     grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr) 40px;
+  }
+
+  @container (max-width: 492px) {
+    .filter:not(.has-extra-column) {
+      grid-template-columns: minmax(0, 1fr) 40px;
+      grid-template-rows: repeat(3, auto);
+      grid-auto-flow: column;
+    }
   }
 
   .filter.has-extra-column {
