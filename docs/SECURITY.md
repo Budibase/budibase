@@ -18,6 +18,18 @@ Material unauthorized access, unauthorized credential disclosure, privilege esca
 
 **Speculative** and **Invalid** describe the evidence for a claim; they are not priorities or engineering chores. A claim is **Speculative** when a necessary path or impact remains unverified after tracing the reported entry point and operation. A claim is **Invalid** when the exact operation on the exact target is authorized, the claimed path is unreachable in the affected deployment, or the behavior has no security consequence. A confirmed low-impact finding is neither Speculative nor Invalid. A duplicate is not Invalid merely because it was reported before.
 
+### Builder responsibility
+
+Classify a report as **Invalid** when the only impact is that a trusted Builder used their workspace permissions to share data they were authorized to disclose, even by mistake. Publishing a public view of the Users table and emailing the same data to an unintended recipient both fall under this rule.
+
+Check what the Builder was authorized to share and what the recipient was granted. Assess any privilege escalation or access beyond either grant under the usual impact criteria. For example, a public view does not authorize visitors to retrieve fields excluded from that view.
+
+### Resource read and write grants
+
+The current Builder access controls for tables, views, and saved queries assign the selected role to both READ and WRITE. A split grant such as `WRITE = PUBLIC` and `READ = POWER` cannot be created through those controls. A report that requires a write-only app user or anonymous visitor must establish how that split exists in an affected deployment; a fixture or a manually constructed permission record does not establish exposure in a standard published app.
+
+The builder-only permission API can store READ and WRITE grants separately, and older configurations may retain a split. Assess a demonstrated affected configuration on its own facts, and distinguish it from a configuration reachable through the current Builder UI. A separate defect that remains reachable with both READ and WRITE granted to the same role is assessed under the usual impact criteria.
+
 ### Credential disclosure and rotation
 
 Unauthorized disclosure of usable credentials caused by Budibase code or shipped configuration is **Critical**.
