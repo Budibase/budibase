@@ -33,7 +33,7 @@
 <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
 <div
   use:styleable={$component.styles}
-  class="spectrum-Card"
+  class="spectrum-Card spectrum-Card--sizeM"
   tabindex="0"
   role="figure"
   class:horizontal
