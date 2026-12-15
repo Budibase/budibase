@@ -18,10 +18,10 @@
     "start": "ts-node ./src/index.ts"
   },
   "dependencies": {
-    "@budibase/backend-core": "*",
+    "@budibase/backend-core": "workspace:^",
     "@budibase/pouchdb-replication-stream": "1.2.11",
-    "@budibase/string-templates": "*",
-    "@budibase/types": "*",
+    "@budibase/string-templates": "workspace:^",
+    "@budibase/types": "workspace:^",
     "chalk": "4.1.0",
     "cli-progress": "3.11.2",
     "commander": "7.1.0",
@@ -39,6 +39,7 @@
     "yaml": "^2.8.3"
   },
   "devDependencies": {
+    "@types/node": "26.6.11",
     "@types/node-fetch": "2.6.4",
     "@types/pouchdb": "^6.4.0",
     "ts-node": "10.8.1",
