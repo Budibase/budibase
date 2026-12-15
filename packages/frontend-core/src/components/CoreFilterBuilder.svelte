@@ -626,7 +626,7 @@
     grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr) 40px;
   }
 
-  @container (max-width: 492px) {
+  @container (max-width: 500px) {
     .filter:not(.has-extra-column) {
       grid-template-columns: minmax(0, 1fr) 40px;
       grid-template-rows: repeat(3, auto);
