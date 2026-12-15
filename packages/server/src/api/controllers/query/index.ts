@@ -90,7 +90,7 @@ function containsHandlebarsBinding(value: unknown): boolean {
 
 function validateQueryInputs(parameters: QueryEventParameters) {
   for (const [key, value] of Object.entries(parameters)) {
-    if (containsHandlebarsBinding(value)) {
+    if (containsHandlebarsBinding(key) || containsHandlebarsBinding(value)) {
       throw new Error(
         `Parameter '${key}' input contains a handlebars binding - this is not allowed.`
       )
