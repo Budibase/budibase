@@ -238,6 +238,39 @@ describe("/mcp", () => {
     await request.post("/mcp").expect("WWW-Authenticate", "Bearer").expect(401)
   })
 
+  it("rejects the entire patch when a column removal would delete data", async () => {
+    const table = await config.createTable()
+    const tableId = table._id!
+    const row = await config.api.row.save(tableId, { name: "Keep me" })
+    const { body } = await client
+      .toolRequest({
+        name: "update_table",
+        args: {
+          tableId,
+          expectedRevision: table._rev,
+          patches: [
+            {
+              op: "add_column",
+              name: "Extra",
+              type: "string",
+              required: false,
+            },
+            { op: "remove_column", name: "name" },
+          ],
+        },
+      })
+      .expect(200)
+    expect(body.result.isError).toBe(true)
+    const saved = await client.callTool({
+      name: "get_table",
+      args: { tableId },
+    })
+    expect(saved.tableRevision).toBe(table._rev)
+    expect(await config.api.row.get(tableId, row._id!)).toMatchObject({
+      name: "Keep me",
+    })
+  })
+
   it("creates and edits a table-backed app, retrying only the failed screen change", async () => {
     const { callTool, toolRequest } = client
     const { appId } = await callTool({

@@ -1,4 +1,3 @@
-import { DefaultNewAppFontFamily } from "@budibase/shared-core"
 import {
   Ctx,
   FetchWorkspaceAppResponse,
@@ -7,12 +6,10 @@ import {
   InsertWorkspaceAppResponse,
   UpdateWorkspaceAppRequest,
   UpdateWorkspaceAppResponse,
-  WithoutDocMetadata,
   WorkspaceApp,
   WorkspaceAppResponse,
 } from "@budibase/types"
 import sdk from "../../sdk"
-import { defaultAppNavigator } from "../../constants/definitions"
 import { projectAssignmentResult } from "../../utilities/projects"
 
 function toWorkspaceAppResponse(
@@ -75,43 +72,18 @@ export async function find(
   ctx.body = toWorkspaceAppResponse(workspaceApp)
 }
 
-async function createUnlocked(
+export async function create(
   ctx: Ctx<InsertWorkspaceAppRequest, InsertWorkspaceAppResponse>
 ) {
-  const { body } = ctx.request
-  const projectIds = await sdk.projects.resolveProjectIds(body.projectIds)
-  const newWorkspaceApp: WithoutDocMetadata<WorkspaceApp> = {
-    name: body.name,
-    url: body.url,
-    disabled: body.disabled,
-    projectIds,
-    navigation: defaultAppNavigator(body.name),
-    customTheme: {
-      fontFamily: DefaultNewAppFontFamily,
-    },
-    isDefault: false,
-  }
-
-  const workspaceApp = await sdk.workspaceApps.create(newWorkspaceApp)
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: workspaceApp._id!,
-      currentProjectIds: workspaceApp.projectIds,
-      previousProjectIds: [],
-      savedResource: workspaceApp,
-    })
-  )
+  const { workspaceApp, projectAssignment } =
+    await sdk.projects.doWithProjectAssignmentsLock(() =>
+      sdk.workspaceApps.createWithDefaults(ctx.request.body)
+    )
   ctx.status = 201
   ctx.body = {
     projectAssignment,
     workspaceApp: toWorkspaceAppResponse(workspaceApp),
   }
-}
-
-export async function create(
-  ctx: Ctx<InsertWorkspaceAppRequest, InsertWorkspaceAppResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => createUnlocked(ctx))
 }
 
 async function editUnlocked(

@@ -55,77 +55,18 @@ export const componentCatalogInput = z.strictObject({
   types: z.array(z.string().min(1)).min(1).max(12).optional(),
 })
 
-const tableBinding = {
-  type: "table",
-  tableId: "<tableId>",
-  resourceId: "<tableId>",
-}
-
-type ScreenComponent = z.infer<typeof componentInput>
-
-const examples: Partial<Record<string, ScreenComponent>> = {
-  [`${library}/formblock`]: {
-    key: "form",
-    type: `${library}/formblock`,
-    name: "Create record",
-    settings: {
-      dataSource: tableBinding,
-      actionType: "Create",
-      fields: [{ name: "<columnName>", active: true }],
-    },
-  },
-  [`${library}/gridblock`]: {
-    key: "grid",
-    type: `${library}/gridblock`,
-    name: "Records",
-    settings: {
-      table: tableBinding,
-      allowAddRows: false,
-      allowEditRows: true,
-      allowDeleteRows: false,
-      allowRowSelection: false,
-    },
-  },
-  [`${library}/textv2`]: {
-    key: "heading",
-    type: `${library}/textv2`,
-    name: "Heading",
-    settings: { text: "## <heading>" },
-  },
-  [`${library}/link`]: {
-    key: "link",
-    type: `${library}/link`,
-    name: "Link",
-    settings: { text: "Open screen", url: "<route>" },
-  },
-}
-
 export const getComponentCatalog = async ({
   types,
 }: z.infer<typeof componentCatalogInput>) => {
   const { definitions, definitionFor } = getComponentDefinitions()
-
-  if (!types) {
-    return {
-      components: Array.from(definitions, ([type, { name, description }]) => ({
-        type,
-        name,
-        description,
-        hasExample: Object.hasOwn(examples, type),
-      })),
-    }
-  }
-
   return {
-    exampleInstructions:
-      "Examples are entries for create_screen.components. Replace placeholders with your content, screen route, or native table ID and exact column names from get_table. For table bindings use the same ID for tableId and resourceId.",
-    components: types.map(type => {
-      return {
-        ...definitionFor(type),
-        type,
-        example: examples[type],
-      }
-    }),
+    components: types
+      ? types.map(type => ({ ...definitionFor(type), type }))
+      : Array.from(definitions, ([type, { name, description }]) => ({
+          type,
+          name,
+          description,
+        })),
   }
 }
 

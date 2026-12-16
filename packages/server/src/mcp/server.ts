@@ -115,14 +115,14 @@ export const createMcpServer = ({
   register({
     name: "get_component_catalog",
     description:
-      "Discover standard components without creating an app. Omit types to list component IDs and names. Pass full IDs in types to get settings, defaults, and create_screen examples where available.",
+      'List standard component IDs or pass full IDs for settings and defaults. For native tables use { type: "table", tableId, resourceId: tableId }. Field configurations use an array of { name, active } with exact column names from get_table.',
     inputSchema: componentCatalogInput,
     action: getComponentCatalog,
   })
   register({
     name: "create_screen",
     description:
-      "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. Use get_component_catalog to discover component IDs, settings, and examples.",
+      "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. Use get_component_catalog to discover component IDs and settings.",
     inputSchema: createScreenInput,
     action: createScreen,
   })

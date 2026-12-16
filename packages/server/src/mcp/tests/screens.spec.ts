@@ -12,18 +12,16 @@ describe("MCP screens", () => {
   })
   afterAll(() => config.end())
 
-  const text = {
-    key: "text",
-    type: "@budibase/standard-components/textv2",
-    name: "Text",
-    settings: { text: "Hello" },
-  }
-  const container = {
-    key: "container",
-    type: "@budibase/standard-components/container",
-    name: "Container",
+  const component = (key: string) => ({
+    key,
+    name: key,
+    type: `@budibase/standard-components/${key}`,
     settings: {},
-  }
+  })
+  const form = component("form")
+  const group = component("fieldgroup")
+  const container = { ...component("container"), parentKey: form.key }
+  const text = component("textv2")
 
   it("links screens without an app ID to the default app", async () => {
     await config.doInContext(undefined, async () => {
@@ -43,22 +41,20 @@ describe("MCP screens", () => {
     })
   })
 
-  const form = {
-    ...container,
-    key: "form",
-    type: "@budibase/standard-components/form",
-  }
-  const group = {
-    ...container,
-    key: "group",
-    type: "@budibase/standard-components/fieldgroup",
-  }
   it.each([
+    {
+      components: [{ ...container, parentKey: "missing" }],
+      message: "must appear before",
+    },
+    {
+      components: [text, { ...container, parentKey: text.key }],
+      message: "cannot contain",
+    },
     { components: [group], message: 'requires a "form" ancestor' },
     {
       components: [
         form,
-        { ...container, parentKey: form.key },
+        container,
         { ...form, key: "nested", parentKey: container.key },
       ],
       message: "cannot contain",
@@ -82,43 +78,16 @@ describe("MCP screens", () => {
         appId: config.getDefaultWorkspaceAppId(),
         name: "Nested",
         route: "/nested",
-        components: [
-          form,
-          { ...container, parentKey: form.key },
-          { ...group, parentKey: container.key },
-        ],
+        components: [form, container, { ...group, parentKey: container.key }],
       })
       const saved = (await sdk.screens.fetch()).find(
         item => item._id === screen.screenId
       )
       expect(saved?.routing.roleId).toBe(roles.BUILTIN_ROLE_IDS.BASIC)
-      expect(screen.components._children).toMatchObject([
-        {
-          _component: form.type,
-          _children: [
-            {
-              _component: container.type,
-              _children: [{ _component: group.type }],
-            },
-          ],
-        },
-      ])
-    })
-  })
-
-  it.each([
-    { key: "missing", message: "must appear before" },
-    { key: "text", message: "cannot contain" },
-  ])("rejects an invalid parent $key", async ({ key, message }) => {
-    await config.doInContext(undefined, async () => {
-      await expect(
-        createScreen({
-          appId: config.getDefaultWorkspaceAppId(),
-          name: "Invalid",
-          route: "/invalid",
-          components: [text, { ...container, parentKey: key }],
-        })
-      ).rejects.toThrow(message)
+      expect(saved?.props).toHaveProperty(
+        "_children.0._children.0._children.0._component",
+        group.type
+      )
     })
   })
 
@@ -192,21 +161,18 @@ describe("MCP screens", () => {
     form.fields = ["Name"]
     const saved = await config.createScreen(screen)
     await config.doInContext(undefined, async () => {
-      const screenId = saved._id!
-      const original = await getScreen({ screenId })
-      const input = {
-        screenId,
-        expectedRevision: original.screenRevision!,
+      await updateScreen({
+        screenId: saved._id!,
+        expectedRevision: saved._rev!,
         patches: [
           {
-            op: "update_component" as const,
+            op: "update_component",
             componentId: form._id!,
             settings: { title: "Changed" },
           },
         ],
-      }
-      await updateScreen(input)
-      const result = await getScreen({ screenId })
+      })
+      const result = await getScreen({ screenId: saved._id! })
       expect(result.components._children).toMatchObject([
         { title: "Changed", fields: ["Name"] },
       ])

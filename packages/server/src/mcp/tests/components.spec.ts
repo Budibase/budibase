@@ -68,19 +68,15 @@ describe("MCP component validation", () => {
     ).resolves.toBeUndefined()
   })
 
-  it("returns current field objects in the form example", async () => {
+  it("exposes the manifest settings for a requested component", async () => {
     const type = `${library}/formblock`
-    const catalog = await getComponentCatalog({ types: [type] })
-    expect(catalog.components).toMatchObject([
+    const { components } = await getComponentCatalog({ types: [type] })
+    expect(components).toMatchObject([
       {
         type,
-        example: {
-          type,
-          settings: {
-            actionType: "Create",
-            fields: [{ name: "<columnName>", active: true }],
-          },
-        },
+        settings: expect.arrayContaining([
+          expect.objectContaining({ key: "dataSource", type: "table" }),
+        ]),
       },
     ])
   })

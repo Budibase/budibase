@@ -1,9 +1,8 @@
-import { events, withEnv } from "@budibase/backend-core"
+import { events } from "@budibase/backend-core"
 import { FieldType } from "@budibase/types"
 import sdk from "../../sdk"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
 import { createTable, getTable, updateTable } from "../tools/tables"
-import { createMcpClient } from "./client"
 
 describe("MCP tables", () => {
   const config = new TestConfiguration()
@@ -91,57 +90,5 @@ describe("MCP tables", () => {
         })
       )
     })
-  })
-
-  it("rejects a mixed patch containing column removal without changing the table or its rows", async () => {
-    const { callTool, toolRequest } = await createMcpClient(config)
-    await withEnv(
-      {
-        SELF_HOSTED: false,
-        DISABLE_ACCOUNT_PORTAL: "1",
-        TENANT_FEATURE_FLAGS: `${config.getTenantId()}:MCP=${config.getDevWorkspaceId()}`,
-      },
-      async () => {
-        const table = await callTool({
-          name: "create_table",
-          args: {
-            name: "Mixed",
-            columns: [
-              { name: "Title", type: "string", required: true },
-              { name: "Notes", type: "string", required: false },
-            ],
-          },
-        })
-        const { tableId, tableRevision } = table
-        const row = await config.api.row.save(tableId, {
-          Title: "Test",
-          Notes: "Keep me",
-        })
-        const { body } = await toolRequest({
-          name: "update_table",
-          args: {
-            tableId,
-            expectedRevision: tableRevision,
-            patches: [
-              {
-                op: "add_column",
-                name: "Extra",
-                type: "string",
-                required: false,
-              },
-              { op: "remove_column", name: "Notes" },
-            ],
-          },
-        }).expect(200)
-
-        expect(body.result.isError).toBe(true)
-        expect(
-          await callTool({ name: "get_table", args: { tableId } })
-        ).toEqual(table)
-        expect(await config.api.row.get(tableId, row._id!)).toMatchObject({
-          Notes: "Keep me",
-        })
-      }
-    )
   })
 })

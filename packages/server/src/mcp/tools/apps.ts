@@ -1,8 +1,5 @@
 import { z } from "zod"
-import { DefaultNewAppFontFamily } from "@budibase/shared-core"
-import { defaultAppNavigator } from "../../constants/definitions"
 import sdk from "../../sdk"
-import { projectAssignmentResult } from "../../utilities/projects"
 import { resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
 
@@ -25,21 +22,9 @@ export const createApp = async ({
     ) {
       throw new McpToolError(`App URL "${url}" is already in use.`)
     }
-    const app = await sdk.workspaceApps.create({
+    const { workspaceApp: app } = await sdk.workspaceApps.createWithDefaults({
       name,
       url,
-      isDefault: false,
-      navigation: defaultAppNavigator(name),
-      customTheme: { fontFamily: DefaultNewAppFontFamily },
-      projectIds: await sdk.projects.resolveProjectIds(undefined),
     })
-    await projectAssignmentResult(
-      sdk.projects.propagateProjectDependencyChanges({
-        rootResourceId: app._id!,
-        currentProjectIds: app.projectIds,
-        previousProjectIds: [],
-        savedResource: app,
-      })
-    )
     return { appId: app._id, name: app.name, url: app.url }
   })

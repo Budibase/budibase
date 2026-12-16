@@ -2,7 +2,6 @@ import { z } from "zod"
 import { events, roles } from "@budibase/backend-core"
 import type { Component, Screen } from "@budibase/types"
 import sdk from "../../sdk"
-import { projectAssignmentResult } from "../../utilities/projects"
 import { createComponentValidator } from "../componentValidation"
 import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
@@ -55,6 +54,14 @@ const findScreen = async ({ screenId }: z.infer<typeof screenInput>) => {
 export const getScreen = async (input: z.infer<typeof screenInput>) =>
   describeScreen(await findScreen(input))
 
+const findApp = async (appId: string) => {
+  const app = (await sdk.workspaceApps.fetch()).find(app => app._id === appId)
+  if (!app?._id) {
+    throw new McpToolError("App not found in the configured workspace.")
+  }
+  return app
+}
+
 export const createScreen = async ({
   appId,
   name,
@@ -62,10 +69,7 @@ export const createScreen = async ({
   components: definitions,
 }: z.infer<typeof createScreenInput>) =>
   sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const app = (await sdk.workspaceApps.fetch()).find(app => app._id === appId)
-    if (!app?._id) {
-      throw new McpToolError("App not found in the configured workspace.")
-    }
+    const app = await findApp(appId)
     const appScreens = (await sdk.screens.fetch()).filter(
       screen => screen.workspaceAppId === appId
     )
@@ -104,26 +108,21 @@ export const createScreen = async ({
     }
 
     validator.validateTree(root)
-    const savedResource = await sdk.screens.create({
-      name,
-      workspaceAppId: appId,
-      routing: {
-        route,
-        roleId: roles.BUILTIN_ROLE_IDS.BASIC,
-        homeScreen: appScreens.length === 0,
+    const { savedScreen } = await sdk.screens.saveWithProjects({
+      app,
+      screen: {
+        name,
+        workspaceAppId: appId,
+        routing: {
+          route,
+          roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+          homeScreen: appScreens.length === 0,
+        },
+        props: root,
       },
-      props: root,
     })
-    await projectAssignmentResult(
-      sdk.projects.propagateProjectDependencyChanges({
-        rootResourceId: app._id,
-        currentProjectIds: app.projectIds,
-        previousProjectIds: app.projectIds,
-        savedResource,
-      })
-    )
-    await events.screen.created(savedResource)
-    return describeScreen(savedResource)
+    await events.screen.created(savedScreen)
+    return describeScreen(savedScreen)
   })
 
 export const updateScreen = async ({
@@ -138,16 +137,8 @@ export const updateScreen = async ({
         "The screen changed. Inspect it again before editing."
       )
     }
-    const app = (await sdk.workspaceApps.fetch()).find(
-      app => app._id === screen.workspaceAppId
-    )
-    if (!app?._id) {
-      throw new McpToolError(
-        "The screen's app was not found in the configured workspace."
-      )
-    }
-
-    const previousResource = structuredClone(screen)
+    const app = await findApp(screen.workspaceAppId)
+    const previousScreen = structuredClone(screen)
     const byId = new Map(
       [...walkComponents(screen.props)].map(component => [
         component._id,
@@ -170,15 +161,10 @@ export const updateScreen = async ({
       await validator.validateSettings({ component, settings })
     }
 
-    const savedResource = await sdk.screens.update(screen)
-    await projectAssignmentResult(
-      sdk.projects.propagateProjectDependencyChanges({
-        rootResourceId: app._id,
-        currentProjectIds: app.projectIds,
-        previousProjectIds: app.projectIds,
-        previousResource,
-        savedResource,
-      })
-    )
-    return describeScreen(savedResource)
+    const { savedScreen } = await sdk.screens.saveWithProjects({
+      screen,
+      app,
+      previousScreen,
+    })
+    return describeScreen(savedScreen)
   })

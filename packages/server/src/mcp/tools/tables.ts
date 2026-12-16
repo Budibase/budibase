@@ -6,6 +6,7 @@ import {
   INTERNAL_TABLE_SOURCE_ID,
   TableSourceType,
   type Table,
+  type TableSchema,
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { resourceIdSchema, resourceNameSchema } from "../schemas"
@@ -14,29 +15,20 @@ import { findTable, nativeTables, tableSummary } from "./workspace"
 
 export const tableInput = z.strictObject({ tableId: resourceIdSchema })
 
-const columnName = z
-  .string()
-  .trim()
-  .min(1)
-  .refine(
+const column = z.strictObject({
+  name: resourceNameSchema.refine(
     name => !name.startsWith("_") && !Object.hasOwn(Object.prototype, name),
     "Reserved column name"
-  )
-const columnType = z.enum([
-  FieldType.STRING,
-  FieldType.NUMBER,
-  FieldType.BOOLEAN,
-])
+  ),
+  type: z.enum([FieldType.STRING, FieldType.NUMBER, FieldType.BOOLEAN]),
+  required: z.boolean(),
+})
+
 export const updateTableInput = tableInput.extend({
   expectedRevision: resourceIdSchema,
   patches: z
     .array(
-      z.strictObject({
-        op: z.literal("add_column"),
-        name: columnName,
-        type: columnType,
-        required: z.literal(false),
-      })
+      column.extend({ op: z.literal("add_column"), required: z.literal(false) })
     )
     .min(1)
     .max(12),
@@ -44,18 +36,28 @@ export const updateTableInput = tableInput.extend({
 
 export const createTableInput = z.strictObject({
   name: resourceNameSchema,
-  columns: z
-    .array(
-      z.strictObject({
-        name: columnName,
-        type: columnType,
-        required: z.boolean(),
-      })
-    )
-    .min(1)
-    .max(100),
-  primaryDisplay: columnName.optional(),
+  columns: z.array(column).min(1).max(100),
+  primaryDisplay: column.shape.name.optional(),
 })
+
+const addColumns = ({
+  schema,
+  columns,
+}: {
+  schema: TableSchema
+  columns: z.infer<typeof column>[]
+}) => {
+  const names = new Set(Object.keys(schema).map(name => name.toLowerCase()))
+  for (const { name, type, required } of columns) {
+    const key = name.toLowerCase()
+    if (names.has(key)) {
+      throw new McpToolError(`Column "${name}" already exists.`)
+    }
+    names.add(key)
+    schema[name] = { name, type, constraints: { type, presence: required } }
+  }
+  return schema
+}
 
 const describeTable = (table: Table) => ({
   ...tableSummary(table),
@@ -80,12 +82,6 @@ export const createTable = async ({
     ) {
       throw new McpToolError(`Table "${name}" already exists.`)
     }
-    if (
-      new Set(columns.map(column => column.name.toLowerCase())).size !==
-      columns.length
-    ) {
-      throw new McpToolError("Column names must be distinct.")
-    }
     const displayColumns = columns.filter(column =>
       isAllowedDisplayField(column.name, column.type)
     )
@@ -103,16 +99,7 @@ export const createTable = async ({
       sourceId: INTERNAL_TABLE_SOURCE_ID,
       sourceType: TableSourceType.INTERNAL,
       primaryDisplay: primaryDisplay ?? displayColumns[0]?.name,
-      schema: Object.fromEntries(
-        columns.map(column => [
-          column.name,
-          {
-            name: column.name,
-            type: column.type,
-            constraints: { type: column.type, presence: column.required },
-          },
-        ])
-      ),
+      schema: addColumns({ schema: {}, columns }),
       projectIds: await sdk.projects.resolveProjectIds(undefined),
     })
     await events.table.created(table)
@@ -133,22 +120,7 @@ export const updateTable = async ({
     }
 
     const previous = structuredClone(table)
-    const names = new Set(
-      Object.keys(table.schema).map(name => name.toLowerCase())
-    )
-    for (const patch of patches) {
-      const key = patch.name.toLowerCase()
-      if (names.has(key)) {
-        throw new McpToolError(`Column "${patch.name}" already exists.`)
-      }
-      names.add(key)
-      table.schema[patch.name] = {
-        name: patch.name,
-        type: patch.type,
-        constraints: { type: patch.type, presence: false },
-      }
-    }
-
+    addColumns({ schema: table.schema, columns: patches })
     await sdk.tables.update(table)
     const saved = await sdk.tables.getTable(tableId)
     await events.table.updated(previous, saved)
