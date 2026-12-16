@@ -3106,7 +3106,7 @@ __metadata:
     "@google-cloud/firestore": "npm:7.8.0"
     "@koa/cors": "npm:5.0.0"
     "@koa/router": "npm:15.6.0"
-    "@modelcontextprotocol/sdk": "npm:^1.0.0"
+    "@modelcontextprotocol/sdk": "npm:^1.32.2"
     "@slack/types": "npm:^2.21.0"
     "@slack/web-api": "npm:^7.15.0"
     "@socket.io/redis-adapter": "npm:^8.2.1"
@@ -5844,7 +5844,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@modelcontextprotocol/sdk@npm:^1.0.0":
+"@modelcontextprotocol/sdk@npm:^1.32.2":
   version: 1.32.2
   resolution: "@modelcontextprotocol/sdk@npm:1.32.2"
   dependencies:
