@@ -1,19 +1,23 @@
-<script>
-  import { Input, notifications } from "@budibase/bbui"
+<script lang="ts">
   import { goto as gotoStore } from "@roxi/routify"
+  import { get } from "svelte/store"
+  import { Input, notifications } from "@budibase/bbui"
   import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
   import { workspaceStore } from "@/stores/builder"
   import { workspacesStore, enrichedApps } from "@/stores/portal"
   import { API } from "@/api"
-  import { get } from "svelte/store"
 
-  $: goto = $gotoStore
+  interface Props {
+    appId: string
+    appName: string
+    onDeleteSuccess?: () => void | Promise<void>
+  }
 
-  export let appId
-  export let appName
-  export let onDeleteSuccess = async () => {}
+  let { appId, appName, onDeleteSuccess = async () => {} }: Props = $props()
 
-  let deleting = false
+  let deleting = $state(false)
+  let deletionModal: ConfirmDialog
+  let deletionConfirmationAppName = $state<string | null>()
 
   export const show = () => {
     deletionModal.show()
@@ -23,14 +27,11 @@
     deletionModal.hide()
   }
 
-  let deletionModal
-  let deletionConfirmationAppName
-
   const copyName = () => {
     deletionConfirmationAppName = appName
   }
 
-  const getPostDeleteRedirectPath = deletedAppId => {
+  const getPostDeleteRedirectPath = (deletedAppId: string) => {
     const nextWorkspace = get(enrichedApps).find(
       workspace => workspace.editable && workspace.devId !== deletedAppId
     )
@@ -39,8 +40,10 @@
       : "/"
   }
 
-  const redirectAfterDeletingCurrentWorkspace = async deletedAppId => {
-    goto(getPostDeleteRedirectPath(deletedAppId))
+  const redirectAfterDeletingCurrentWorkspace = async (
+    deletedAppId: string
+  ) => {
+    $gotoStore(getPostDeleteRedirectPath(deletedAppId))
   }
 
   const deleteApp = async () => {
@@ -85,7 +88,6 @@
   }
 </script>
 
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 <ConfirmDialog
   bind:this={deletionModal}
   title={`Delete workspace`}
@@ -95,7 +97,8 @@
   disabled={deletionConfirmationAppName !== appName || deleting}
 >
   Are you sure you want to delete
-  <span class="app-name" role="button" tabindex={-1} on:click={copyName}>
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <span class="app-name" role="button" tabindex={-1} onclick={copyName}>
     {appName}
   </span>?
 
