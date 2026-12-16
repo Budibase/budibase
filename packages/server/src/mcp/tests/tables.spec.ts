@@ -1,4 +1,4 @@
-import { withEnv } from "@budibase/backend-core"
+import { events, withEnv } from "@budibase/backend-core"
 import { FieldType } from "@budibase/types"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
 import { createTable, getTable, updateTable } from "../tools/tables"
@@ -26,6 +26,7 @@ describe("MCP tables", () => {
 
   it("preserves a concurrent edit when a stale table revision is supplied", async () => {
     await config.doInContext(undefined, async () => {
+      jest.clearAllMocks()
       const table = await createTable({ name: "Items", columns })
       const tableId = table.tableId!
       const patch = {
@@ -40,6 +41,21 @@ describe("MCP tables", () => {
         updateTable({ ...input, patches: [{ ...patch, name: "Other" }] })
       ).rejects.toThrow("table changed")
       expect(await getTable({ tableId })).toEqual(saved)
+      const original = expect.objectContaining({
+        _id: tableId,
+        _rev: table.tableRevision,
+        schema: table.schema,
+      })
+      expect(events.table.created).toHaveBeenCalledWith(original)
+      expect(events.table.updated).toHaveBeenCalledTimes(1)
+      expect(events.table.updated).toHaveBeenCalledWith(
+        original,
+        expect.objectContaining({
+          _id: tableId,
+          _rev: saved.tableRevision,
+          schema: saved.schema,
+        })
+      )
     })
   })
 

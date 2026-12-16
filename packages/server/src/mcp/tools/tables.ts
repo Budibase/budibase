@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { events } from "@budibase/backend-core"
 import {
   FieldType,
   INTERNAL_TABLE_SOURCE_ID,
@@ -110,6 +111,7 @@ export const createTable = async ({
       ),
       projectIds: await sdk.projects.resolveProjectIds(undefined),
     })
+    await events.table.created(table)
     return describeTable(table)
   })
 
@@ -126,6 +128,7 @@ export const updateTable = async ({
       )
     }
 
+    const previous = structuredClone(table)
     const names = new Set(
       Object.keys(table.schema).map(name => name.toLowerCase())
     )
@@ -143,5 +146,7 @@ export const updateTable = async ({
     }
 
     await sdk.tables.update(table)
-    return describeTable(await sdk.tables.getTable(tableId))
+    const saved = await sdk.tables.getTable(tableId)
+    await events.table.updated(previous, saved)
+    return describeTable(saved)
   })
