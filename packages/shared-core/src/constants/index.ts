@@ -120,6 +120,20 @@ export const ValidSnippetNameRegex = /^[a-z_][a-z0-9_]*$/i
 
 export const REBOOT_CRON = "@reboot"
 
+export const ActiveContentExtensions = [
+  "html",
+  "htm",
+  "js",
+  "jse",
+  "mjs",
+  "svg",
+  "svgz",
+  "wasm",
+  "xhtml",
+  "mhtml",
+  "shtml",
+]
+
 export const InvalidFileExtensions = [
   "7z",
   "action",
