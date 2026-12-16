@@ -1,5 +1,6 @@
 import { events, withEnv } from "@budibase/backend-core"
 import { FieldType } from "@budibase/types"
+import sdk from "../../sdk"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
 import { createTable, getTable, updateTable } from "../tools/tables"
 import { createMcpClient } from "./client"
@@ -14,6 +15,39 @@ describe("MCP tables", () => {
   const columns = [
     { name: "Title", type: FieldType.STRING, required: true } as const,
   ]
+
+  const flag = {
+    name: "Active",
+    type: FieldType.BOOLEAN,
+    required: false,
+  } as const
+
+  it("rejects a boolean primary display", async () => {
+    await config.doInContext(undefined, async () => {
+      await expect(
+        createTable({
+          name: "Invalid",
+          columns: [flag],
+          primaryDisplay: flag.name,
+        })
+      ).rejects.toThrow("primary display")
+    })
+  })
+
+  it.each([
+    { name: "Mixed display", fields: [flag, ...columns], expected: "Title" },
+    { name: "Flags", fields: [flag], expected: undefined },
+  ])(
+    "selects the first eligible display field for $name",
+    async ({ name, fields, expected }) => {
+      await config.doInContext(undefined, async () => {
+        const table = await createTable({ name, columns: fields })
+        expect((await sdk.tables.getTable(table.tableId!)).primaryDisplay).toBe(
+          expected
+        )
+      })
+    }
+  )
 
   it("rejects a duplicate table name regardless of case", async () => {
     await config.doInContext(undefined, async () => {

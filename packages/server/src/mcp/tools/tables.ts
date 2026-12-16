@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { events } from "@budibase/backend-core"
+import { isAllowedDisplayField } from "@budibase/shared-core"
 import {
   FieldType,
   INTERNAL_TABLE_SOURCE_ID,
@@ -85,12 +86,15 @@ export const createTable = async ({
     ) {
       throw new McpToolError("Column names must be distinct.")
     }
+    const displayColumns = columns.filter(column =>
+      isAllowedDisplayField(column.name, column.type)
+    )
     if (
       primaryDisplay &&
-      !columns.some(column => column.name === primaryDisplay)
+      !displayColumns.some(column => column.name === primaryDisplay)
     ) {
       throw new McpToolError(
-        "The primary display column must be in the table schema."
+        "The primary display column must be an eligible column in the table schema."
       )
     }
     const table = await sdk.tables.create({
@@ -98,7 +102,7 @@ export const createTable = async ({
       type: "table",
       sourceId: INTERNAL_TABLE_SOURCE_ID,
       sourceType: TableSourceType.INTERNAL,
-      primaryDisplay: primaryDisplay ?? columns[0].name,
+      primaryDisplay: primaryDisplay ?? displayColumns[0]?.name,
       schema: Object.fromEntries(
         columns.map(column => [
           column.name,
