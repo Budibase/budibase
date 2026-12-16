@@ -78,11 +78,7 @@
   </div>
   <div class="usage-bar">
     {#if unlimited}
-      <ProgressBar
-        width={"100%"}
-        duration={1}
-        value={100}
-      />
+      <ProgressBar width={"100%"} duration={1} value={100} />
     {:else}
       <ProgressBar
         color={showWarning ? "red" : "green"}
