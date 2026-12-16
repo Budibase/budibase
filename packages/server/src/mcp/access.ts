@@ -1,7 +1,6 @@
-import { cache, Header, users } from "@budibase/backend-core"
-import { LoginMethod, UserStatus, type UserCtx } from "@budibase/types"
-import { WorkspaceStatus } from "../db/utils"
-import { processUser } from "../utilities/global"
+import { Header } from "@budibase/backend-core"
+import { LoginMethod, type UserCtx } from "@budibase/types"
+import sdk from "../sdk"
 import {
   findMcpWorkspaceBinding,
   getMcpWorkspaceBindings,
@@ -43,7 +42,6 @@ export const authorizeMcpWorkspace = async (ctx: UserCtx) => {
     ctx.internal ||
     ctx.loginMethod !== LoginMethod.API_KEY ||
     !user?._id ||
-    user.status === UserStatus.INACTIVE ||
     user.tenantId !== tenantId ||
     (ctx.appId && ctx.appId !== workspaceId)
   ) {
@@ -51,22 +49,6 @@ export const authorizeMcpWorkspace = async (ctx: UserCtx) => {
     return
   }
 
-  const metadata = await cache.workspace.getWorkspaceMetadata(workspaceId)
-  if (
-    !("appId" in metadata) ||
-    metadata.appId !== workspaceId ||
-    metadata.tenantId !== tenantId ||
-    metadata.status !== WorkspaceStatus.DEV
-  ) {
-    ctx.status = 404
-    return
-  }
-
-  const owner = await processUser(user, { appId: workspaceId })
-  if (!users.isAdminOrBuilder(owner, workspaceId)) {
-    ctx.status = 403
-    return
-  }
-
-  return workspaceId
+  const tables = await sdk.tables.forBuilder({ user, workspaceId })
+  return { workspaceId, tables }
 }

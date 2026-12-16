@@ -11,10 +11,7 @@ import {
   UserCtx,
 } from "@budibase/types"
 import sdk from "../../sdk"
-import {
-  projectAssignmentResult,
-  withoutProjectAssignmentResult,
-} from "../../utilities/projects"
+import { withoutProjectAssignmentResult } from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
 
 export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
@@ -52,24 +49,12 @@ async function saveUnlocked(
       ? (await sdk.screens.fetch()).find(({ _id }) => _id === storedScreen._id)
       : storedScreen
 
-  const savedScreen = isCreation
-    ? await sdk.screens.create(screen)
-    : await sdk.screens.update(screen)
-
-  // Screens don't carry their own projectIds - resources they reference
-  // (e.g. a button that triggers an automation) are attributed to the owning
-  // workspace app in the dependency graph, so propagate from there.
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: owningWorkspaceApp._id!,
-      currentProjectIds: owningWorkspaceApp.projectIds,
-      previousProjectIds: owningWorkspaceApp.projectIds,
-      previousResource:
-        previousScreen?.workspaceAppId === owningWorkspaceApp._id
-          ? previousScreen
-          : undefined,
-      savedResource: savedScreen,
-    })
+  const { savedScreen, projectAssignment } = await sdk.screens.saveWithProjects(
+    {
+      screen,
+      app: owningWorkspaceApp,
+      previousScreen,
+    }
   )
 
   const pluginAdded = await sdk.plugins.addUsedPluginsForScreen(
