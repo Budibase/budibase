@@ -15,6 +15,9 @@
 
   let { appId, appName, onDeleteSuccess = async () => {} }: Props = $props()
 
+  // Routify reads component context when subscribing, before deletion can unmount the modal.
+  const goto = get(gotoStore)
+
   let deleting = $state(false)
   let deletionModal: ConfirmDialog
   let deletionConfirmationAppName = $state<string | null>()
@@ -38,12 +41,6 @@
     return nextWorkspace?.devId
       ? `/builder/workspace/${nextWorkspace.devId}`
       : "/"
-  }
-
-  const redirectAfterDeletingCurrentWorkspace = async (
-    deletedAppId: string
-  ) => {
-    $gotoStore(getPostDeleteRedirectPath(deletedAppId))
   }
 
   const deleteApp = async () => {
@@ -74,7 +71,7 @@
       }
 
       if (deletedCurrentWorkspace) {
-        await redirectAfterDeletingCurrentWorkspace(appId)
+        goto(getPostDeleteRedirectPath(appId))
       }
     } catch (err) {
       if (!deletedSuccessfully) {
