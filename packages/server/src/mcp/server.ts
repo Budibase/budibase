@@ -55,11 +55,12 @@ export const createMcpServer = ({
         content: [{ type: "text" as const, text: JSON.stringify(result) }],
       }
     } catch (error) {
-      console.log("Budibase MCP tool failed", {
-        operation,
-        workspaceId,
-        userId,
-      })
+      const details = { operation, workspaceId, userId }
+      if (error instanceof McpToolError) {
+        console.log("Budibase MCP tool failed", details)
+      } else {
+        console.error("Budibase MCP tool failed", details, error)
+      }
       const message =
         error instanceof McpToolError
           ? error.message

@@ -1,7 +1,15 @@
 import { randomBytes } from "node:crypto"
 import { Header, setEnv, withEnv } from "@budibase/backend-core"
 import { createMcpClient, type McpTestClient } from "../../../mcp/tests/client"
+import { inspectWorkspace } from "../../../mcp/tools/workspace"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+
+jest.mock("../../../mcp/tools/workspace", () => {
+  const tools = jest.requireActual<
+    typeof import("../../../mcp/tools/workspace")
+  >("../../../mcp/tools/workspace")
+  return { ...tools, inspectWorkspace: jest.fn(tools.inspectWorkspace) }
+})
 
 describe("/mcp", () => {
   const config = new TestConfiguration()
@@ -37,6 +45,33 @@ describe("/mcp", () => {
     sibling.end()
     other.end()
     config.end()
+  })
+
+  it("logs unexpected errors without exposing them to the client", async () => {
+    const error = new Error("Internal database failure")
+    const log = jest.spyOn(console, "error").mockImplementation(() => {})
+    jest.mocked(inspectWorkspace).mockRejectedValueOnce(error)
+    try {
+      const { body } = await client
+        .toolRequest({ name: "inspect_workspace" })
+        .expect(200)
+      expect(body.result).toMatchObject({
+        isError: true,
+        content: [
+          { text: "Tool failed. Inspect the workspace before retrying." },
+        ],
+      })
+      expect(log).toHaveBeenCalledWith(
+        "Budibase MCP tool failed",
+        expect.objectContaining({
+          operation: "inspect_workspace",
+          workspaceId,
+        }),
+        error
+      )
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it("allows self-hosted access when the default tenant's MCP workspace flag is on", async () => {
