@@ -12,6 +12,7 @@ import { createAutomationBuilder } from "../utilities/AutomationTestBuilder"
 
 describe("test the extract file data action", () => {
   const config = new TestConfiguration()
+  let tableId: string
   let resetEnv: () => void | undefined
   let cleanupDefaultAIConfig: (() => Promise<void>) | undefined
 
@@ -36,7 +37,8 @@ describe("test the extract file data action", () => {
   })
 
   beforeEach(async () => {
-    await config.api.table.save(basicTableWithAttachmentField())
+    const table = await config.api.table.save(basicTableWithAttachmentField())
+    tableId = table._id!
     await config.api.automation.deleteAll()
     resetEnv = setCoreEnv({ SELF_HOSTED: false })
     cleanupDefaultAIConfig = await setupDefaultCompletionsAIConfig(config)
@@ -115,6 +117,37 @@ describe("test the extract file data action", () => {
     expect(result.steps[2].outputs.message).toContain(
       "Extracted name: John Doe"
     )
+  })
+
+  it("extracts data from a PDF uploaded by a create row step", async () => {
+    nock("https://example.com")
+      .get("/invoice.pdf")
+      .reply(200, "PDF content", { "content-type": "application/pdf" })
+    mockOpenAIFileUpload("file-invoice")
+    mockChatGPTResponse(JSON.stringify({ data: [{ invoice: "INV-42" }] }))
+
+    const result = await createAutomationBuilder(config)
+      .onAppAction()
+      .createRow({
+        row: {
+          tableId,
+          single_file_attachment: {
+            filename: "invoice.pdf",
+            url: "https://example.com/invoice.pdf",
+          },
+        },
+      })
+      .extractFileData({
+        file: "{{ steps.1.row.single_file_attachment }}",
+        source: DocumentSourceType.ATTACHMENT,
+        schema: { invoice: "string" },
+      })
+      .test({ fields: {} })
+
+    expect(result.steps[1].outputs).toMatchObject({
+      success: true,
+      data: [{ invoice: "INV-42" }],
+    })
   })
 
   it("should successfully extract data from a URL", async () => {
