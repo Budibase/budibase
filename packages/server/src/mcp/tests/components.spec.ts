@@ -61,7 +61,11 @@ describe("MCP component validation", () => {
       {
         type,
         example: {
-          settings: { fields: [{ name: "<columnName>", active: true }] },
+          type,
+          settings: {
+            actionType: "Create",
+            fields: [{ name: "<columnName>", active: true }],
+          },
         },
       },
     ])
