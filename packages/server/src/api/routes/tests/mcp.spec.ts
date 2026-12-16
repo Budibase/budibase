@@ -11,7 +11,7 @@ import {
 import { UserStatus, type DevInfo } from "@budibase/types"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 
-describe("/api/mcp", () => {
+describe("/mcp", () => {
   const config = new TestConfiguration()
   const other = new TestConfiguration()
   const request = config.getRequest()!
@@ -24,7 +24,7 @@ describe("/api/mcp", () => {
     params = {},
   } = {}) =>
     request
-      .post("/api/mcp")
+      .post("/mcp")
       .set("Host", host)
       .set("Authorization", `Bearer ${credential}`)
       .set("Accept", "application/json, text/event-stream")
@@ -111,7 +111,7 @@ describe("/api/mcp", () => {
           TENANT_FEATURE_FLAGS: flags,
         },
         async () => {
-          await request.post("/api/mcp").set("Host", "example.com").expect(404)
+          await request.post("/mcp").set("Host", "example.com").expect(404)
         }
       )
     }
@@ -212,7 +212,7 @@ describe("/api/mcp", () => {
   })
 
   it("rejects cookie-only authentication", async () => {
-    await request.post("/api/mcp").set(config.defaultHeaders()).expect(401)
+    await request.post("/mcp").set(config.defaultHeaders()).expect(401)
   })
 
   it("rejects internal service credentials", async () => {
@@ -552,15 +552,12 @@ describe("/api/mcp", () => {
 
   it("returns 404 for disabled MCP without credentials", async () => {
     await withEnv({ TENANT_FEATURE_FLAGS: "" }, async () => {
-      await request.post("/api/mcp").expect(404)
+      await request.post("/mcp").expect(404)
     })
   })
 
   it("requires a user API key", async () => {
-    await request
-      .post("/api/mcp")
-      .expect("WWW-Authenticate", "Bearer")
-      .expect(401)
+    await request.post("/mcp").expect("WWW-Authenticate", "Bearer").expect(401)
   })
 
   it("rejects an invalid API key", async () => {
@@ -570,7 +567,7 @@ describe("/api/mcp", () => {
   it.each(["get", "put", "patch", "delete", "head"] as const)(
     "rejects %s with Allow: POST",
     async method => {
-      await request[method]("/api/mcp")
+      await request[method]("/mcp")
         .set("Host", config.tenantHost())
         .set("Authorization", `Bearer ${apiKey}`)
         .expect("Allow", "POST")
