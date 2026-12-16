@@ -94,10 +94,7 @@
   disabled={deletionConfirmationAppName !== appName || deleting}
 >
   Are you sure you want to delete
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <span class="app-name" role="button" tabindex={-1} onclick={copyName}>
-    {appName}
-  </span>?
+  <button type="button" class="app-name" onclick={copyName}>{appName}</button>?
 
   <br />
   Please enter the workspace name below to confirm.
@@ -107,8 +104,17 @@
 
 <style>
   .app-name {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
     cursor: pointer;
     font-weight: bold;
-    display: inline-block;
+  }
+
+  .app-name:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
 </style>
