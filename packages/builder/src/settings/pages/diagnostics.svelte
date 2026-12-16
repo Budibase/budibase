@@ -1,4 +1,5 @@
-<script>
+<script lang="ts">
+  import { onMount } from "svelte"
   import {
     Layout,
     Body,
@@ -9,35 +10,34 @@
     TextArea,
   } from "@budibase/bbui"
   import { API } from "@/api"
-  import { onMount } from "svelte"
 
-  let diagnosticInfo = ""
-
-  async function fetchSystemDebugInfo() {
-    const diagnostics = await API.fetchSystemDebugInfo()
-    diagnosticInfo = {
-      browser: {
-        language: navigator.language || navigator.userLanguage,
-        userAgent: navigator.userAgent,
-        platform: navigator.platform,
-        vendor: navigator.vendor,
-      },
-      server: diagnostics,
-    }
-  }
-
-  const copyToClipboard = async () => {
-    await Helpers.copyToClipboard(JSON.stringify(diagnosticInfo, undefined, 2))
-    notifications.success("Copied")
-  }
+  let diagnosticInfo = $state("")
 
   onMount(async () => {
-    await fetchSystemDebugInfo()
+    const diagnostics = await API.fetchSystemDebugInfo()
+    diagnosticInfo = JSON.stringify(
+      {
+        browser: {
+          language:
+            navigator.language ||
+            ("userLanguage" in navigator ? navigator.userLanguage : undefined),
+          userAgent: navigator.userAgent,
+          platform: navigator.platform,
+          vendor: navigator.vendor,
+        },
+        server: diagnostics,
+      },
+      undefined,
+      2
+    )
   })
+
+  const copyToClipboard = async () => {
+    await Helpers.copyToClipboard(diagnosticInfo)
+    notifications.success("Copied")
+  }
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 {#if diagnosticInfo}
   <Layout noPadding>
     <Layout gap="XS" noPadding>
@@ -49,14 +49,15 @@
       <Divider />
       <Body size="S">
         <section>
-          <div on:click={copyToClipboard} class="copy-icon">
+          <button
+            type="button"
+            aria-label="Copy diagnostics"
+            onclick={copyToClipboard}
+            class="copy-icon"
+          >
             <Icon name="copy" size="M" />
-          </div>
-          <TextArea
-            height="45vh"
-            disabled
-            value={JSON.stringify(diagnosticInfo, undefined, 2)}
-          />
+          </button>
+          <TextArea height="45vh" disabled value={diagnosticInfo} />
         </section>
       </Body>
     </Layout>
@@ -68,6 +69,10 @@
     position: relative;
   }
   .copy-icon {
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: inherit;
     z-index: 1;
     position: absolute;
     top: 10px;

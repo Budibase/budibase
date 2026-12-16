@@ -11,7 +11,7 @@
   export let readonly: boolean = false
   export let disabled: boolean = false
   export let error: string | undefined = undefined
-  export let height: number | undefined = undefined
+  export let height: string | number | undefined = undefined
   export let minHeight: number | undefined = undefined
   export let helpText: string | undefined = undefined
   export let updateOnChange: boolean = false
