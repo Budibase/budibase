@@ -71,7 +71,7 @@
     }
   }
 
-  async function handlePWAZip(e: CustomEvent<File | null>) {
+  async function handlePWAZip(e: CustomEvent<File | undefined>) {
     if (!e.detail) {
       pwaConfig.icons = []
       notifications.success("PWA icons cleared")

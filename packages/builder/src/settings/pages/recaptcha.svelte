@@ -19,6 +19,8 @@
   import RouteActions from "@/settings/components/RouteActions.svelte"
   import { recaptchaStore } from "@/stores/builder"
 
+  $redirect
+
   let loading = $state(false)
 
   // Only admins allowed here
