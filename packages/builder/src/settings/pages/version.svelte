@@ -13,13 +13,17 @@
 
   interface Release {
     tag_name: string
-    published_at: string
+    published_at?: string | null
   }
 
   let version = $state<string>()
   let loaded = $state(false)
   let release = $state<Release>()
-  const published = $derived(release && new Date(release.published_at))
+  const published = $derived.by(() => {
+    if (!release?.published_at) return
+    const date = new Date(release.published_at)
+    return Number.isNaN(date.getTime()) ? undefined : date
+  })
 
   async function getVersion() {
     try {
