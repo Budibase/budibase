@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import { onMount } from "svelte"
   import {
     Layout,
@@ -11,18 +11,25 @@
   } from "@budibase/bbui"
   import { API } from "@/api"
 
-  let version
-  let loaded = false
-  let githubVersion
-  let githubPublishedDate
-  let githubPublishedTime
+  interface Release {
+    tag_name: string
+    published_at?: string | null
+  }
+
+  let version = $state<string>()
+  let loaded = $state(false)
+  let release = $state<Release>()
+  const published = $derived.by(() => {
+    if (!release?.published_at) return
+    const date = new Date(release.published_at)
+    return Number.isNaN(date.getTime()) ? undefined : date
+  })
 
   async function getVersion() {
     try {
       version = await API.getBudibaseVersion()
     } catch (error) {
       notifications.error("Error getting Budibase version")
-      version = null
     }
   }
 
@@ -32,17 +39,10 @@
       const githubCheck = await fetch(
         "https://api.github.com/repos/Budibase/budibase/releases/latest"
       )
-      const githubResponse = await githubCheck.json()
-
-      githubVersion = githubResponse.tag_name
-
-      //Get the release date and output it in the local time format
-      githubPublishedDate = new Date(githubResponse.published_at)
-      githubPublishedTime = githubPublishedDate.toLocaleTimeString()
-      githubPublishedDate = githubPublishedDate.toLocaleDateString()
+      if (!githubCheck.ok) throw new Error(githubCheck.statusText)
+      release = await githubCheck.json()
     } catch (error) {
       notifications.error("Error getting the latest Budibase version")
-      githubVersion = null
     }
   }
 
@@ -63,11 +63,13 @@
       <Divider noMargin />
       <Label size="L">Latest version</Label>
       <Heading size="XS">
-        {githubVersion}
+        {release?.tag_name || "-"}
       </Heading>
-      <Label size="L"
-        >This version was released on {githubPublishedDate} at {githubPublishedTime}</Label
-      >
+      {#if published}
+        <Label size="L"
+          >This version was released on {published.toLocaleDateString()} at {published.toLocaleTimeString()}</Label
+        >
+      {/if}
     </Layout>
     <Divider noMargin />
     <Layout noPadding gap="XS">

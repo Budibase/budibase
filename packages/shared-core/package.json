@@ -17,7 +17,7 @@
     "test:watch": "yarn test --watchAll"
   },
   "dependencies": {
-    "@budibase/types": "*",
+    "@budibase/types": "workspace:^",
     "cron-validate": "1.4.5",
     "sanitize-html": "2.18.1"
   },
