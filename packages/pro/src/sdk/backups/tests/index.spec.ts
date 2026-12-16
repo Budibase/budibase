@@ -19,6 +19,7 @@ import tk from "timekeeper"
 import { Readable } from "stream"
 import { default as backups } from "../"
 import { DBTestConfiguration, mocks } from "../../../../tests"
+import { init as initTestDb } from "../../../../tests/db"
 
 let mockOldestRetentionDate = new Date(0).toISOString()
 
@@ -293,9 +294,9 @@ describe("backups", () => {
   })
 
   describe("LiteLLM key preservation", () => {
-    // Replicate against the same test CouchDB used for workspace documents.
+    // In-memory replication cannot see the key written to CouchDB by getWorkspaceDB().
     beforeAll(() => db.init())
-    afterAll(() => db.init({ inMemory: true }))
+    afterAll(initTestDb)
 
     it.each(["missing", "stale"])(
       "keeps the live LiteLLM key across repeated restores with a %s backup key",
