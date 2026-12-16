@@ -17,10 +17,14 @@ const newClient = (opts?: { production?: boolean }): APIClient => {
         request?.method === "DELETE" &&
         /^\/api\/applications\/app_dev_/.test(request.url)
 
-      // Attach the workspace ID header from the store.
+      const isWorkspaceDuplicateRequest =
+        request?.method === "POST" &&
+        /^\/api\/applications\/app_dev_[^/]+\/duplicate$/.test(request.url)
+
+      // The workspace picker can target a different workspace via the URL.
       const workspaceId = get(workspaceStore).appId
       if (workspaceId) {
-        if (!isWorkspaceDeleteRequest) {
+        if (!isWorkspaceDeleteRequest && !isWorkspaceDuplicateRequest) {
           headers[Header.WORKSPACE_ID] = opts?.production
             ? sdk.workspaces.getProdWorkspaceID(workspaceId)
             : workspaceId
