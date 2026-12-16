@@ -11,7 +11,6 @@
   } from "@budibase/bbui"
   import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
   import CreateRestoreModal from "./CreateRestoreModal.svelte"
-  import { createEventDispatcher } from "svelte"
   import { isOnlyUser } from "@/stores/builder"
   import { BackupType } from "@budibase/types"
   import type { ModalAPI } from "@budibase/bbui"
@@ -19,17 +18,16 @@
 
   interface Props {
     row: BackupTableRow
+    schema: { onAction: (action: BackupTableAction) => void }
   }
 
-  let { row }: Props = $props()
+  let { row, schema }: Props = $props()
   let deleteDialog = $state<ConfirmDialog>()
   let restoreDialog = $state<ConfirmDialog>()
   let restoreBackupModal = $state<ModalAPI>()
 
-  const dispatch = createEventDispatcher<{ buttonclick: BackupTableAction }>()
-
   const onClickRestore = (restoreBackupName: string) => {
-    dispatch("buttonclick", {
+    schema.onAction({
       type: "backupRestore",
       backupId: row._id,
       restoreBackupName,
@@ -37,7 +35,7 @@
   }
 
   const onClickDelete = () => {
-    dispatch("buttonclick", {
+    schema.onAction({
       type: "backupDelete",
       backupId: row._id,
     })

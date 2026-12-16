@@ -1,8 +1,12 @@
-<script>
+<script lang="ts">
   import { IconAvatar } from "@budibase/bbui"
 
-  export let text = ""
-  export let iconSize = "S"
+  interface Props {
+    text?: string
+    iconSize?: "XS" | "S" | "M" | "L"
+  }
+
+  let { text = "", iconSize = "S" }: Props = $props()
 </script>
 
 <div class="scim-banner">
