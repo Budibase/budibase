@@ -9,7 +9,6 @@ import Router from "@koa/router"
 import zlib from "zlib"
 import { automationQueue } from "../automations"
 import { apiEnabled, automationsEnabled } from "../features"
-import { getMcpWorkspaceBindings } from "../mcp/configuration"
 import { cleanupMiddleware as cleanup } from "../middleware/cleanup"
 import { currentWorkspaceMiddleware as currentWorkspace } from "../middleware/currentWorkspace"
 import {
@@ -69,12 +68,6 @@ if (apiEnabled()) {
   // send assets before middleware
   router.use(assetRoutes.routes())
   router.use(assetRoutes.allowedMethods())
-
-  if (!getMcpWorkspaceBindings()) {
-    console.warn(
-      "Budibase MCP disabled. Check TENANT_FEATURE_FLAGS and the multi-tenant PLATFORM_URL."
-    )
-  }
 
   router
     // Select the deployment workspace before auth and reject disabled MCP requests early.
