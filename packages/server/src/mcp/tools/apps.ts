@@ -5,7 +5,7 @@ import sdk from "../../sdk"
 import { projectAssignmentResult } from "../../utilities/projects"
 import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
-import { screens, screenSummary } from "./workspace"
+import { screenSummary } from "./workspace"
 
 export const appInput = z.strictObject({ appId: resourceIdSchema })
 
@@ -22,7 +22,7 @@ export const getAppStructure = async ({ appId }: z.infer<typeof appInput>) => {
   return {
     appId: app._id,
     name: app.name,
-    screens: (await screens())
+    screens: (await sdk.screens.fetch())
       .filter(screen => screen.workspaceAppId === appId)
       .map(screenSummary),
   }

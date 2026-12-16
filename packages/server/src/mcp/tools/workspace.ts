@@ -3,9 +3,6 @@ import { InternalTable, type Screen, type Table } from "@budibase/types"
 import sdk from "../../sdk"
 import { McpToolError } from "../toolError"
 
-export const screens = () =>
-  sdk.screens.fetch(undefined, { repairMissingWorkspaceAppId: false })
-
 export const screenSummary = (screen: Screen) => ({
   screenId: screen._id,
   screenRevision: screen._rev,
@@ -45,7 +42,7 @@ export const findTable = ({
 export const inspectWorkspace = async () => {
   const [apps, workspaceScreens, tables] = await Promise.all([
     sdk.workspaceApps.fetch(),
-    screens(),
+    sdk.screens.fetch(),
     nativeTables(),
   ])
   return {

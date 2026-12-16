@@ -2,6 +2,7 @@ import { roles } from "@budibase/backend-core"
 import sdk from "../../sdk"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
 import { basicScreen } from "../../tests/utilities/structures"
+import { getAppStructure } from "../tools/apps"
 import { createScreen, getScreen, updateScreen } from "../tools/screens"
 
 describe("MCP screens", () => {
@@ -23,6 +24,24 @@ describe("MCP screens", () => {
     name: "Container",
     settings: {},
   }
+
+  it("links screens without an app ID to the default app", async () => {
+    await config.doInContext(undefined, async () => {
+      const appId = config.getDefaultWorkspaceAppId()
+      const screen = await sdk.screens.create({
+        ...basicScreen("/legacy"),
+        workspaceAppId: "",
+      })
+      const app = await getAppStructure({ appId })
+      expect(app.screens).toContainEqual(
+        expect.objectContaining({
+          appId,
+          screenId: screen._id,
+          builderPath: `/builder/workspace/${config.getDevWorkspaceId()}/design/${appId}/${screen._id}`,
+        })
+      )
+    })
+  })
 
   const form = {
     ...container,

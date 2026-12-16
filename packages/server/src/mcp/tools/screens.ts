@@ -13,7 +13,7 @@ import {
   newComponent,
   walkComponents,
 } from "./components"
-import { screens, screenSummary } from "./workspace"
+import { screenSummary } from "./workspace"
 
 export const screenInput = z.strictObject({ screenId: resourceIdSchema })
 
@@ -43,7 +43,9 @@ const describeScreen = (screen: Screen) => ({
 })
 
 const findScreen = async ({ screenId }: z.infer<typeof screenInput>) => {
-  const screen = (await screens()).find(screen => screen._id === screenId)
+  const screen = (await sdk.screens.fetch()).find(
+    screen => screen._id === screenId
+  )
   if (!screen) {
     throw new McpToolError("Screen not found in the configured workspace.")
   }
@@ -64,7 +66,7 @@ export const createScreen = async ({
     if (!app?._id) {
       throw new McpToolError("App not found in the configured workspace.")
     }
-    const appScreens = (await screens()).filter(
+    const appScreens = (await sdk.screens.fetch()).filter(
       screen => screen.workspaceAppId === appId
     )
     if (appScreens.some(screen => screen.routing.route === route)) {
