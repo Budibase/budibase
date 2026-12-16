@@ -3,6 +3,7 @@ import {
   BuiltinPermissionID,
   DocumentType,
   FieldType,
+  PermissionLevel,
   SourceName,
   type Workspace,
 } from "@budibase/types"
@@ -152,6 +153,54 @@ describe("workspace document IDs", () => {
     await expect(sdk.tables.getTables(["ta_users", id])).rejects.toThrow(
       "Invalid table ID"
     )
+  })
+
+  it("rejects wrong-type query and table reads by a BASIC app user", async () => {
+    await config.newTenant()
+    const password = "local-test-datasource-password"
+    const datasource = await config.api.datasource.create({
+      ...setup.structures.basicDatasourcePlus().datasource,
+      config: { password },
+    })
+    const query = await config.createQuery(
+      setup.structures.basicQuery(datasource._id!)
+    )
+    const table = await config.createTable()
+    await config.api.permission.add({
+      roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+      resourceId: table._id!,
+      level: PermissionLevel.READ,
+    })
+    await config.publish()
+    const basicHeaders = await config.basicRoleHeaders()
+
+    const wrongQueryResponse = await request
+      .get(`/api/queries/${datasource._id}`)
+      .set(basicHeaders)
+      .expect(404)
+    expect(wrongQueryResponse.body.message).toBe("Query not found")
+    expect(wrongQueryResponse.text).not.toContain(password)
+
+    const validQueryResponse = await request
+      .get(`/api/queries/${query._id}`)
+      .set(basicHeaders)
+      .expect(200)
+    expect(validQueryResponse.body._id).toBe(query._id)
+
+    for (const id of [query._id, datasource._id]) {
+      const response = await request
+        .get(`/api/tables/${id}`)
+        .set(basicHeaders)
+        .expect(400)
+      expect(response.body.message).toBe("Invalid table ID")
+      expect(response.text).not.toContain(password)
+    }
+
+    const validTableResponse = await request
+      .get(`/api/tables/${table._id}`)
+      .set(basicHeaders)
+      .expect(200)
+    expect(validTableResponse.body._id).toBe(table._id)
   })
 
   it.each([
