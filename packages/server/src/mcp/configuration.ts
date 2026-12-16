@@ -1,3 +1,4 @@
+import { groupBy } from "lodash"
 import { context, features } from "@budibase/backend-core"
 import { isDevWorkspaceID } from "../db/utils"
 
@@ -25,31 +26,28 @@ const getWorkspaceFlags = () => {
   )
 }
 
-export const getMcpWorkspaceBindings = ():
-  | McpWorkspaceBinding[]
-  | undefined => {
+export const getMcpWorkspaceBindings = (): McpWorkspaceBinding[] => {
   const flags = getWorkspaceFlags()
-  if (!flags.length) {
+  if (
+    !flags.length ||
+    (context.isMultiTenant() && !URL.parse(context.getPlatformURL()))
+  ) {
     return []
   }
-  if (context.isMultiTenant() && !URL.parse(context.getPlatformURL())) {
-    return
-  }
   const bindings: McpWorkspaceBinding[] = []
-  const tenants = new Set<string>()
-  for (const { tenantId, key } of flags) {
-    const workspaceId = key.slice("MCP=".length)
-    if (
-      !workspaceId ||
-      !/^[a-z0-9-]+$/.test(tenantId) ||
-      !isDevWorkspaceID(workspaceId) ||
-      !/^[a-z0-9_-]+$/.test(workspaceId) ||
-      context.getTenantIDFromWorkspaceID(workspaceId) !== tenantId ||
-      tenants.has(tenantId)
-    ) {
-      return
+  const byTenant = groupBy(flags, "tenantId")
+  for (const [tenantId, entries] of Object.entries(byTenant)) {
+    if (entries.length !== 1 || !/^[a-z0-9-]+$/.test(tenantId)) {
+      continue
     }
-    tenants.add(tenantId)
+    const workspaceId = entries[0].key.slice("MCP=".length)
+    if (
+      !/^[a-z0-9_-]+$/.test(workspaceId) ||
+      !isDevWorkspaceID(workspaceId) ||
+      context.getTenantIDFromWorkspaceID(workspaceId) !== tenantId
+    ) {
+      continue
+    }
     bindings.push({ tenantId, workspaceId })
   }
   return bindings

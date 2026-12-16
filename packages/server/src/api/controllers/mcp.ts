@@ -9,7 +9,7 @@ import { processUser } from "../../utilities/global"
 
 export const handleMcpRequest = async (ctx: UserCtx) => {
   const bindings = getMcpWorkspaceBindings()
-  if (!bindings?.length) {
+  if (!bindings.length) {
     ctx.status = 404
     return
   }

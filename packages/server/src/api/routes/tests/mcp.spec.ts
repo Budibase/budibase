@@ -525,19 +525,26 @@ describe("/api/mcp", () => {
       .expect(403)
   })
 
-  it("keeps the second tenant enabled when the first is disabled", async () => {
-    await withEnv(
-      {
-        TENANT_FEATURE_FLAGS: `${tenantId}:MCP=${workspaceId}:!MCP,${other.getTenantId()}:MCP=${other.getDevWorkspaceId()}`,
-      },
-      async () => {
-        await post().expect(404)
-        await post({ host: other.tenantHost(), credential: otherKey }).expect(
-          200
-        )
-      }
-    )
-  })
+  it.each<[string, () => string]>([
+    ["disabled", () => `MCP=${workspaceId}:!MCP`],
+    ["malformed", () => "MCP=invalid"],
+    ["duplicated", () => `MCP=${workspaceId}:MCP=${workspaceId}`],
+  ])(
+    "keeps the second tenant enabled when the first binding is %s",
+    async (_, flags) => {
+      await withEnv(
+        {
+          TENANT_FEATURE_FLAGS: `${tenantId}:${flags()},${other.getTenantId()}:MCP=${other.getDevWorkspaceId()}`,
+        },
+        async () => {
+          await post().expect(404)
+          await post({ host: other.tenantHost(), credential: otherKey }).expect(
+            200
+          )
+        }
+      )
+    }
+  )
 
   it("rejects browser requests", async () => {
     await post().set("Origin", "https://example.com").expect(403)
