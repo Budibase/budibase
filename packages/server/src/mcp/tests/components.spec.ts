@@ -4,7 +4,15 @@ import { getComponentCatalog, newComponent } from "../tools/components"
 describe("MCP component validation", () => {
   const library = "@budibase/standard-components"
   const validator = createComponentValidator()
+  const dataSource = { type: "table", tableId: "one", resourceId: "one" }
   it.each([
+    ["repeater", { dataProvider: 123 }, 'Invalid setting "dataProvider"'],
+    [
+      "bar",
+      { dataProvider: "provider", labelColumn: {}, valueColumns: ["Amount"] },
+      'Invalid setting "labelColumn"',
+    ],
+    ["dataprovider", { dataSource, filter: true }, 'Invalid setting "filter"'],
     ["missing", {}, "Unknown standard component"],
     ["textv2", { typo: "Hello" }, 'Invalid setting "typo"'],
     ["link", { openInNewTab: "yes" }, 'Invalid setting "openInNewTab"'],

@@ -18,6 +18,9 @@ const fields = z.array(
   z.looseObject({ name: z.string().min(1), active: z.boolean() })
 )
 
+const fieldNames = z.array(resourceIdSchema).min(1)
+const actions = z.array(z.looseObject({}))
+
 const validSetting = ({
   setting,
   value,
@@ -25,37 +28,50 @@ const validSetting = ({
   setting: ManifestSetting
   value: unknown
 }) => {
-  if (
-    setting.type !== "event" &&
-    setting.type !== "buttonConfiguration" &&
-    typeof value === "string" &&
-    value.includes("{{") &&
-    value.includes("}}")
-  ) {
-    return true
+  const binding =
+    typeof value === "string" && value.includes("{{") && value.includes("}}")
+  if (setting.type.startsWith("field/")) {
+    return typeof value === "string" && !!value.trim()
   }
   switch (setting.type) {
     case "boolean":
     case "number":
-      return typeof value === setting.type
+      return binding || typeof value === setting.type
+    case "dataProvider":
+    case "dataSource/filterable":
+    case "field":
+    case "role":
+      return typeof value === "string" && !!value.trim()
+    case "multifield":
+      return binding || fieldNames.safeParse(value).success
     case "text":
     case "text/multiline":
+    case "plainText":
+    case "color":
+    case "phosphorIcon":
     case "url":
       return typeof value === "string" || value === setting.defaultValue
     case "radio":
     case "select":
       return (
-        !setting.options?.length ||
-        setting.options.some(
-          option =>
-            (typeof option === "object" ? option.value : option) === value
-        )
+        binding ||
+        (setting.options?.length
+          ? setting.options.some(
+              option =>
+                (typeof option === "object" ? option.value : option) === value
+            )
+          : typeof value === "string")
       )
     case "event":
     case "buttonConfiguration":
-      return Array.isArray(value)
-    default:
+      return actions.safeParse(value).success
+    case "table":
+    case "dataSource":
+    case "fieldConfiguration":
+      // Validated against the bound table below.
       return true
+    default:
+      return false
   }
 }
 
