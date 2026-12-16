@@ -28,12 +28,18 @@ export const getAppStructure = async ({ appId }: z.infer<typeof appInput>) => {
   }
 }
 
+const normalizeAppUrl = (url: string) => url.replace(/\/$/, "")
+
 export const createApp = async ({
   name,
   url,
 }: z.infer<typeof createAppInput>) =>
   sdk.projects.doWithProjectAssignmentsLock(async () => {
-    if ((await sdk.workspaceApps.fetch()).some(app => app.url === url)) {
+    if (
+      (await sdk.workspaceApps.fetch()).some(
+        app => normalizeAppUrl(app.url) === normalizeAppUrl(url)
+      )
+    ) {
       throw new McpToolError(`App URL "${url}" is already in use.`)
     }
     const app = await sdk.workspaceApps.create({
