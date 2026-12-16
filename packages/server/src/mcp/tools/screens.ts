@@ -109,7 +109,7 @@ export const createScreen = async ({
       workspaceAppId: appId,
       routing: {
         route,
-        roleId: roles.BUILTIN_ROLE_IDS.ADMIN,
+        roleId: roles.BUILTIN_ROLE_IDS.BASIC,
         homeScreen: appScreens.length === 0,
       },
       props: root,

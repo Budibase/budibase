@@ -1,3 +1,5 @@
+import { roles } from "@budibase/backend-core"
+import sdk from "../../sdk"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
 import { basicScreen } from "../../tests/utilities/structures"
 import { createScreen, getScreen, updateScreen } from "../tools/screens"
@@ -30,6 +32,10 @@ describe("MCP screens", () => {
         route: "/nested",
         components: [container, { ...text, parentKey: container.key }],
       })
+      const saved = (await sdk.screens.fetch()).find(
+        item => item._id === screen.screenId
+      )
+      expect(saved?.routing.roleId).toBe(roles.BUILTIN_ROLE_IDS.BASIC)
       expect(screen.components._children).toMatchObject([
         { _component: container.type, _children: [{ text: "Hello" }] },
       ])
