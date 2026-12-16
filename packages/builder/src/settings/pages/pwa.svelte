@@ -9,13 +9,14 @@
     ColorPicker,
     Button,
     Label,
-    File,
+    File as FileInput,
     notifications,
     Select,
     Helpers,
   } from "@budibase/bbui"
   import { workspaceStore } from "@/stores/builder"
   import { licensing } from "@/stores/portal/licensing"
+  import { getErrorMessage } from "@/helpers/errors"
   import { API } from "@/api"
   import LockedFeature from "@/pages/builder/_components/LockedFeature.svelte"
   import InfoDisplay from "@/pages/builder/workspace/[workspaceId]/design/[workspaceAppId]/[screenId]/[componentId]/_components/Component/InfoDisplay.svelte"
@@ -26,24 +27,28 @@
     { label: "Minimal UI", value: "minimal-ui" },
   ]
 
-  let pwaEnabled = $licensing.pwaEnabled
-  let uploadingIcons = false
+  const pwaEnabled = $derived($licensing.pwaEnabled)
+  let uploadingIcons = $state(false)
 
-  let pwaConfig = $workspaceStore.pwa || {
-    name: "",
-    short_name: "",
-    description: "",
-    icons: [],
-    screenshots: [],
-    background_color: "#FFFFFF",
-    theme_color: "#FFFFFF",
-    display: "standalone",
-    start_url: "",
-    scope: "",
-  }
+  let pwaConfig = $state(
+    $workspaceStore.pwa || {
+      name: "",
+      short_name: "",
+      description: "",
+      icons: [],
+      screenshots: [],
+      background_color: "#FFFFFF",
+      theme_color: "#FFFFFF",
+      display: "standalone",
+      start_url: "",
+      scope: "",
+    }
+  )
 
-  $: iconCount = pwaConfig.icons?.length || 0
-  $: iconStatusText = iconCount ? `${iconCount} icons uploaded` : undefined
+  const iconCount = $derived(pwaConfig.icons?.length || 0)
+  const iconStatusText = $derived(
+    iconCount ? `${iconCount} icons uploaded` : undefined
+  )
 
   function getCssVariableValue(cssVar: string) {
     try {
@@ -66,25 +71,23 @@
     }
   }
 
-  async function handlePWAZip(e: CustomEvent) {
+  async function handlePWAZip(e: CustomEvent<File | undefined>) {
     if (!e.detail) {
       pwaConfig.icons = []
       notifications.success("PWA icons cleared")
       return
     }
 
-    const file: File = e.detail as File
-
     try {
       uploadingIcons = true
       const data = new FormData()
-      data.append("file", file as any)
+      data.append("file", e.detail)
       const result = await API.uploadPWAZip(data)
 
       pwaConfig.icons = result.icons
       notifications.success(`Processed ${pwaConfig.icons.length} icons`)
-    } catch (error: any) {
-      notifications.error("Failed to process zip: " + error.message)
+    } catch (error) {
+      notifications.error("Failed to process zip: " + getErrorMessage(error))
     } finally {
       uploadingIcons = false
     }
@@ -93,7 +96,7 @@
   const handleSubmit = async () => {
     try {
       const pwaConfigToSave = {
-        ...pwaConfig,
+        ...$state.snapshot(pwaConfig),
         background_color: getCssVariableValue(pwaConfig.background_color),
         theme_color: getCssVariableValue(pwaConfig.theme_color),
       }
@@ -211,7 +214,7 @@
             />
           </div>
           <div>
-            <File
+            <FileInput
               title="Upload zip"
               handleFileTooLarge={() =>
                 notifications.error("File too large. 20mb limit")}
