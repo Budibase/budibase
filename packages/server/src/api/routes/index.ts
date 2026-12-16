@@ -1,7 +1,6 @@
 import Router from "@koa/router"
 import { endpointGroupList } from "./endpointGroups"
 import appBackupRoutes from "./apps/backups"
-import mcpRoutes from "./mcp"
 import environmentVariableRoutes from "./environmentVariables"
 
 // just need to import routes, they'll include themselves in the
@@ -23,6 +22,7 @@ import "./dev"
 import "./features"
 import "./integration"
 import "./layout"
+import "./mcp"
 import "./metadata"
 import "./migrations"
 import "./navigation"
@@ -65,5 +65,4 @@ export const mainRoutes: Router[] = [
   appRoutes,
   appBackupRoutes,
   environmentVariableRoutes,
-  mcpRoutes,
 ]

@@ -1,8 +1,4 @@
-import Router from "@koa/router"
-import { handleMcpRequest } from "../controllers/mcp"
+import * as controller from "../controllers/mcp"
+import { publicRoutes } from "./endpointGroups"
 
-const router: Router = new Router()
-
-router.all("/api/mcp", handleMcpRequest)
-
-export default router
+publicRoutes.post("/api/mcp", controller.handleMcpRequest)

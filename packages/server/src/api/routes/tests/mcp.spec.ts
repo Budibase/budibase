@@ -567,14 +567,16 @@ describe("/api/mcp", () => {
     await post({ credential: randomBytes(32).toString("hex") }).expect(403)
   })
 
-  it("allows only POST", async () => {
-    await request
-      .get("/api/mcp")
-      .set("Host", config.tenantHost())
-      .set("Authorization", `Bearer ${apiKey}`)
-      .expect("Allow", "POST")
-      .expect(405)
-  })
+  it.each(["get", "put", "patch", "delete", "head"] as const)(
+    "rejects %s with Allow: POST",
+    async method => {
+      await request[method]("/api/mcp")
+        .set("Host", config.tenantHost())
+        .set("Authorization", `Bearer ${apiKey}`)
+        .expect("Allow", "POST")
+        .expect(405)
+    }
+  )
 
   it.each<[string, () => string]>([
     ["no flag", () => ""],

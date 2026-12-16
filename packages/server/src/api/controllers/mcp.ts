@@ -17,11 +17,6 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     ctx.status = 403
     return
   }
-  if (ctx.method !== "POST") {
-    ctx.set("Allow", "POST")
-    ctx.status = 405
-    return
-  }
 
   const apiKey = ctx.get(Header.API_KEY)
   const authorization = ctx.get(Header.AUTHORIZATION)
