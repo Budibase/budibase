@@ -1,6 +1,5 @@
 import { derived, get } from "svelte/store"
 import { cloneDeep } from "lodash/fp"
-import { findIllegalChild } from "@budibase/shared-core"
 import { Helpers } from "@budibase/bbui"
 import { RoleUtils, Utils } from "@budibase/frontend-core"
 import { findAllMatchingComponents } from "@/helpers/components"
@@ -17,6 +16,7 @@ import { API } from "@/api"
 import { BudiStore } from "../BudiStore"
 import {
   Component,
+  ComponentDefinition,
   DeleteScreenResponse,
   FetchAppPackageResponse,
   FetchScreenResponse,
@@ -174,10 +174,74 @@ export class ScreenStore extends BudiStore<ScreenState> {
    * the invalid screen state
    */
   validate(screen: Screen) {
-    const illegalChild = findIllegalChild({
-      root: screen.props,
-      definitionFor: type => componentStore.getDefinition(type),
-    })
+    // Recursive function to find any illegal children in component trees
+    const findIllegalChild = (
+      component: Component,
+      illegalChildren: string[] = [],
+      legalDirectChildren: string[] = []
+    ): string | undefined => {
+      const type: string = component._component
+
+      if (illegalChildren.includes(type)) {
+        return type
+      }
+      if (legalDirectChildren.length && !legalDirectChildren.includes(type)) {
+        return type
+      }
+      if (!component?._children?.length) {
+        return
+      }
+
+      // Sidepanels and modals can be nested anywhere in the component tree, but really they are always rendered at the top level.
+      // Because of this, it doesn't make sense to carry over any parent illegal children to them, so the array is reset here.
+      if (
+        [
+          "@budibase/standard-components/sidepanel",
+          "@budibase/standard-components/modal",
+        ].includes(type)
+      ) {
+        illegalChildren = []
+      }
+
+      const definition: ComponentDefinition | null =
+        componentStore.getDefinition(component._component)
+
+      if (definition == null) {
+        throw `Invalid defintion ${component._component}`
+      }
+
+      // Reset whitelist for direct children
+      legalDirectChildren = []
+      if (definition?.legalDirectChildren?.length) {
+        legalDirectChildren = definition.legalDirectChildren.map(x => {
+          return `@budibase/standard-components/${x}`
+        })
+      }
+
+      // Append blacklisted components and remove duplicates
+      if (definition?.illegalChildren?.length) {
+        const blacklist = definition.illegalChildren.map(x => {
+          return `@budibase/standard-components/${x}`
+        })
+        illegalChildren = [...new Set([...illegalChildren, ...blacklist])]
+      }
+
+      // Recurse on all children
+      for (let child of component._children) {
+        const illegalChild = findIllegalChild(
+          child,
+          illegalChildren,
+          legalDirectChildren
+        )
+        if (illegalChild) {
+          return illegalChild
+        }
+      }
+    }
+
+    // Validate the entire tree and throw an error if an illegal child is
+    // found anywhere
+    const illegalChild = findIllegalChild(screen.props)
     if (illegalChild) {
       const def = componentStore.getDefinition(illegalChild)
       throw `You can't place a ${def?.name} here`

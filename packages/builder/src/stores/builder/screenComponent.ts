@@ -7,6 +7,7 @@ import {
   Component,
   UIComponentError,
   ComponentDefinition,
+  DependsOnComponentSetting,
   Screen,
 } from "@budibase/types"
 import { queries } from "./queries"
@@ -15,13 +16,8 @@ import { findAllComponents } from "@/helpers/components"
 import { bindings } from "@/helpers"
 import { getBindableProperties } from "@/dataBinding"
 import { componentStore } from "./components"
-import {
-  getSettingsDefinition,
-  missingComponentAncestors,
-  missingRequiredSettings,
-  utils,
-  helpers,
-} from "@budibase/shared-core"
+import { getSettingsDefinition } from "@budibase/frontend-core"
+import { utils, helpers } from "@budibase/shared-core"
 
 const reduceBy = utils.toMap
 
@@ -173,21 +169,80 @@ function getInvalidDatasources(
   return result
 }
 
+function parseDependsOn(dependsOn: DependsOnComponentSetting | undefined): {
+  key?: string
+  value?: string
+} {
+  if (dependsOn === undefined) {
+    return {}
+  }
+
+  if (typeof dependsOn === "string") {
+    return { key: dependsOn }
+  }
+
+  return { key: dependsOn.setting, value: dependsOn.value }
+}
+
 function getMissingRequiredSettings(
   component: Component,
   definitions: Record<string, ComponentDefinition>
 ) {
-  const settings = getSettingsDefinition(definitions[component._component])
-  return missingRequiredSettings({ component, settings }).map<UIComponentError>(
-    s => ({
-      componentId: component._id!,
-      key: s.key,
-      label: s.label || s.key,
-      message: `Add the <mark>${helpers.escapeHtml(s.label)}</mark> setting to start using your component`,
-      errorType: "setting",
-      cause: "missing",
-    })
-  )
+  const result: UIComponentError[] = []
+
+  const definition = definitions[component._component]
+
+  const settings = getSettingsDefinition(definition)
+
+  const missingRequiredSettings = settings.filter(setting => {
+    let empty = component[setting.key] == null || component[setting.key] === ""
+    let missing = setting.required && empty
+
+    // Check if this setting depends on another, as it may not be required
+    if (setting.dependsOn) {
+      const { key: dependsOnKey, value: dependsOnValue } = parseDependsOn(
+        setting.dependsOn
+      )
+      const realDependentValue =
+        component[dependsOnKey as keyof typeof component]
+
+      const { key: sectionDependsOnKey, value: sectionDependsOnValue } =
+        parseDependsOn(setting.sectionDependsOn)
+      const sectionRealDependentValue =
+        component[sectionDependsOnKey as keyof typeof component]
+
+      if (dependsOnValue == null && realDependentValue == null) {
+        return false
+      }
+      if (dependsOnValue != null && dependsOnValue !== realDependentValue) {
+        return false
+      }
+
+      if (
+        sectionDependsOnValue != null &&
+        sectionDependsOnValue !== sectionRealDependentValue
+      ) {
+        return false
+      }
+    }
+
+    return missing
+  })
+
+  if (missingRequiredSettings?.length) {
+    result.push(
+      ...missingRequiredSettings.map<UIComponentError>(s => ({
+        componentId: component._id!,
+        key: s.key,
+        label: s.label || s.key,
+        message: `Add the <mark>${helpers.escapeHtml(s.label)}</mark> setting to start using your component`,
+        errorType: "setting",
+        cause: "missing",
+      }))
+    )
+  }
+
+  return result
 }
 
 const BudibasePrefix = "@budibase/standard-components/"
@@ -197,8 +252,18 @@ function getMissingAncestors(
   ancestors: string[]
 ): UIComponentError[] {
   const definition = definitions[component._component]
+  if (ancestors.some(a => !a.startsWith(BudibasePrefix))) {
+    // We don't have a way to know what components are used within a plugin component
+    return []
+  }
+  if (!definition?.requiredAncestors?.length) {
+    return []
+  }
+
   const result: UIComponentError[] = []
-  const missingAncestors = missingComponentAncestors({ definition, ancestors })
+  const missingAncestors = definition.requiredAncestors.filter(
+    ancestor => !ancestors.includes(`${BudibasePrefix}${ancestor}`)
+  )
 
   if (missingAncestors.length) {
     const pluralise = (name: string) => {

@@ -1,14 +1,7 @@
 import { context, docIds, events, HTTPError } from "@budibase/backend-core"
-import { DefaultNewAppFontFamily, helpers } from "@budibase/shared-core"
-import type {
-  InsertWorkspaceAppRequest,
-  RequiredKeys,
-  WithoutDocMetadata,
-  WorkspaceApp,
-} from "@budibase/types"
+import { RequiredKeys, WithoutDocMetadata, WorkspaceApp } from "@budibase/types"
 import sdk from "../.."
-import { defaultAppNavigator } from "../../../constants/definitions"
-import { projectAssignmentResult } from "../../../utilities/projects"
+import { helpers } from "@budibase/shared-core"
 import { getValidProjectIdsForDuplication } from "../projects/utils"
 
 async function guardName(name: string, id?: string) {
@@ -107,30 +100,6 @@ export async function get(id: string): Promise<WorkspaceApp | undefined> {
   const db = context.getWorkspaceDB()
   const workspaceApp = await db.tryGet<WorkspaceApp>(id)
   return workspaceApp
-}
-
-export const createWithDefaults = async (body: InsertWorkspaceAppRequest) => {
-  const projectIds = await sdk.projects.resolveProjectIds(body.projectIds)
-  const workspaceApp = await create({
-    name: body.name,
-    url: body.url,
-    disabled: body.disabled,
-    projectIds,
-    navigation: defaultAppNavigator(body.name),
-    customTheme: {
-      fontFamily: DefaultNewAppFontFamily,
-    },
-    isDefault: false,
-  })
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: workspaceApp._id!,
-      currentProjectIds: workspaceApp.projectIds,
-      previousProjectIds: [],
-      savedResource: workspaceApp,
-    })
-  )
-  return { workspaceApp, projectAssignment }
 }
 
 export async function create(

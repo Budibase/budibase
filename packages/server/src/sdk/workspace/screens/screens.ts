@@ -1,12 +1,6 @@
 import { context } from "@budibase/backend-core"
-import type {
-  Database,
-  Screen,
-  WithoutDocMetadata,
-  WorkspaceApp,
-} from "@budibase/types"
+import { Database, Screen, WithoutDocMetadata } from "@budibase/types"
 import sdk from "../.."
-import { projectAssignmentResult } from "../../../utilities/projects"
 import { generateScreenID, getScreenParams } from "../../../db/utils"
 
 export async function fetch(
@@ -61,32 +55,4 @@ export async function update(screen: Screen): Promise<Screen> {
     ...screen,
     _rev: response.rev,
   }
-}
-
-export const saveWithProjects = async ({
-  screen,
-  app,
-  previousScreen,
-}: {
-  screen: Screen
-  app: WorkspaceApp
-  previousScreen?: Screen
-}) => {
-  const savedScreen = !screen._id ? await create(screen) : await update(screen)
-
-  // Screens don't carry their own projectIds - resources they reference
-  // (e.g. a button that triggers an automation) are attributed to the owning
-  // workspace app in the dependency graph, so propagate from there.
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: app._id!,
-      currentProjectIds: app.projectIds,
-      previousProjectIds: app.projectIds,
-      previousResource:
-        previousScreen?.workspaceAppId === app._id ? previousScreen : undefined,
-      savedResource: savedScreen,
-    })
-  )
-
-  return { savedScreen, projectAssignment }
 }

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte"
-  import { writable } from "svelte/store"
   import { API } from "@/api"
   import {
     Body,
@@ -20,46 +19,32 @@
   import { admin } from "@/stores/portal/admin"
   import { themeStore } from "@/stores/portal/theme"
   import { userPreferences } from "@/stores/preferences"
-  import {
-    type UpdateSelfRequest,
-    type ScreenLayoutType,
-  } from "@budibase/types"
+  import type { ScreenLayoutType } from "@budibase/types"
   import { ThemeOptions, helpers } from "@budibase/shared-core"
   import ChangePasswordModal from "@budibase/frontend-core/src/components/ChangePasswordModal.svelte"
 
   const { accountPortalAccountUrl } = helpers
 
-  const values = writable<UpdateSelfRequest>({})
-  let updating = false
-  let apiKey: string | undefined = undefined
-  let updatePasswordModal: Modal
+  let updating = $state(false)
+  let apiKey = $state<string>()
+  let updatePasswordModal = $state<Modal>()
   const layoutOptions: { label: string; value: ScreenLayoutType }[] = [
     { label: "Grid", value: "grid" },
     { label: "Flex", value: "flex" },
   ]
 
-  $: isOwner = $auth.accountPortalAccess && $admin.cloud
-  $: user = $auth.user
-  $: first = user?.firstName
-  $: last = user?.lastName
-
-  $: if (first || last) {
-    values.set({
-      firstName: first,
-      lastName: last,
-    })
-  }
-
-  $: altered = isAltered($values)
-
-  const isAltered = (vals: UpdateSelfRequest) => {
-    return vals && (vals.firstName !== first || vals.lastName !== last)
-  }
+  const isOwner = $derived($auth.accountPortalAccess && $admin.cloud)
+  const user = $derived($auth.user)
+  let firstName = $derived(user?.firstName)
+  let lastName = $derived(user?.lastName)
+  const altered = $derived(
+    firstName !== user?.firstName || lastName !== user?.lastName
+  )
 
   const updateInfo = async () => {
     updating = true
     try {
-      await API.updateSelf($values)
+      await API.updateSelf({ firstName, lastName })
       notifications.success("Information updated successfully")
       // Refresh cached user
       await auth.getSelf()
@@ -112,11 +97,11 @@
         </div>
         <div class="form-row">
           <Label>First name</Label>
-          <Input bind:value={$values.firstName} />
+          <Input bind:value={firstName} />
         </div>
         <div class="form-row">
           <Label>Last name</Label>
-          <Input bind:value={$values.lastName} />
+          <Input bind:value={lastName} />
         </div>
         <div>
           <ButtonGroup>
@@ -132,7 +117,7 @@
                       $admin.accountPortalUrl
                     )
                   } else {
-                    updatePasswordModal.show()
+                    updatePasswordModal?.show()
                   }
                 }}
               >
