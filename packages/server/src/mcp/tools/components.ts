@@ -1,7 +1,28 @@
+import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { getBundledComponentLibraryManifest } from "../utilities/fileSystem"
-import { McpToolError } from "./toolError"
-import type { createScreenInput } from "./workspaceAssets"
+import type { Component } from "@budibase/types"
+import { getBundledComponentLibraryManifest } from "../../utilities/fileSystem"
+import { McpToolError } from "../toolError"
+import { assetName, findTable, id, screens } from "./workspace"
+
+export const componentSettings = z.record(
+  z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_]*$/)
+    .refine(
+      key => !Object.hasOwn(Object.prototype, key),
+      "Reserved component setting"
+    ),
+  z.json()
+)
+
+export const componentInput = z.strictObject({
+  key: id,
+  parentKey: id.optional(),
+  type: z.string().regex(/^@budibase\/standard-components\/[\w-]+$/),
+  name: assetName,
+  settings: componentSettings,
+})
 
 const library = "@budibase/standard-components"
 const componentDefinition = z.looseObject({
@@ -19,7 +40,7 @@ const tableBinding = {
   resourceId: "<tableId>",
 }
 
-type ScreenComponent = z.infer<typeof createScreenInput>["components"][number]
+type ScreenComponent = z.infer<typeof componentInput>
 
 const examples: Partial<Record<string, ScreenComponent>> = {
   [`${library}/formblock`]: {
@@ -110,5 +131,83 @@ export const getComponentCatalog = async ({
         example: examples[type],
       }
     }),
+  }
+}
+
+export function* walkComponents(component: Component): Generator<Component> {
+  yield component
+  for (const child of component._children ?? []) {
+    yield* walkComponents(child)
+  }
+}
+
+const formComponent = "@budibase/standard-components/formblock"
+const formFields = z.array(
+  z.union([z.string(), z.looseObject({ name: z.string() })])
+)
+const nativeTableBinding = z.object({
+  type: z.literal("table"),
+  tableId: id,
+  resourceId: id,
+})
+const bindingName = (field: z.infer<typeof formFields>[number]) =>
+  typeof field === "string" ? field : field.name
+
+export const newComponent = ({
+  type,
+  name,
+  settings,
+}: {
+  type: string
+  name: string
+  settings: z.infer<typeof componentSettings>
+}): Component => ({
+  ...settings,
+  _id: randomUUID(),
+  _component: type,
+  _instanceName: name,
+  _styles: { normal: {}, hover: {}, active: {}, selected: {} },
+  _children: [],
+})
+
+export const checkColumnBindings = async ({
+  tableId,
+  names,
+}: {
+  tableId: string
+  names: string[]
+}) => {
+  for (const screen of await screens()) {
+    for (const component of walkComponents(screen.props)) {
+      if (component._component !== formComponent) continue
+      const binding = nativeTableBinding.safeParse(component.dataSource)
+      if (!binding.success || binding.data.tableId !== tableId) continue
+      const fields = formFields.optional().parse(component.fields)
+      const bound = fields?.map(bindingName).find(name => names.includes(name))
+      if (bound) {
+        throw new McpToolError(
+          `Remove the field binding for "${bound}" from screen "${screen._id}" before dropping its column.`
+        )
+      }
+    }
+  }
+}
+
+export const validateComponentSettings = async (component: Component) => {
+  if (component._component !== formComponent) return
+  const fields = formFields.optional().parse(component.fields)
+  const binding = nativeTableBinding.safeParse(component.dataSource)
+  if (!binding.success) return
+  if (binding.data.tableId !== binding.data.resourceId) {
+    throw new McpToolError("The component's table binding is inconsistent.")
+  }
+  const table = await findTable(binding.data.tableId)
+  for (const field of fields ?? []) {
+    const name = bindingName(field)
+    if (!Object.hasOwn(table.schema, name)) {
+      throw new McpToolError(
+        `Column "${name}" does not exist on the component's table.`
+      )
+    }
   }
 }

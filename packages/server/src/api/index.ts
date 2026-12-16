@@ -9,13 +9,18 @@ import Router from "@koa/router"
 import zlib from "zlib"
 import { automationQueue } from "../automations"
 import { apiEnabled, automationsEnabled } from "../features"
-import { getMcpBindings, mcpAccess, mcpEndpoint } from "../mcp/access"
+import { getMcpBindings } from "../mcp/configuration"
 import { cleanupMiddleware as cleanup } from "../middleware/cleanup"
 import { currentWorkspaceMiddleware as currentWorkspace } from "../middleware/currentWorkspace"
 import { workspaceMigrations as migrations } from "../middleware/workspaceMigrations"
 import { getState } from "../startup"
-import { assetRoutes, mainRoutes, publicRoutes, staticRoutes } from "./routes"
-import { handleMcpRequest } from "./routes/mcp"
+import {
+  assetRoutes,
+  mainRoutes,
+  mcpRoutes,
+  publicRoutes,
+  staticRoutes,
+} from "./routes"
 
 export { shutdown } from "./routes/public"
 const compress = require("koa-compress")
@@ -66,17 +71,8 @@ if (apiEnabled()) {
       "Budibase MCP disabled. Check TENANT_FEATURE_FLAGS and the multi-tenant PLATFORM_URL."
     )
   }
-  router.all(
-    "/api/mcp",
-    mcpEndpoint,
-    auth.buildAuthMiddleware([]),
-    mcpAccess,
-    middleware.activeTenant(),
-    pro.licensing(),
-    migrations,
-    cleanup,
-    handleMcpRequest
-  )
+  // MCP resolves its workspace from the tenant flag before the default workspace middleware.
+  router.use(mcpRoutes.routes())
 
   router
     .use(

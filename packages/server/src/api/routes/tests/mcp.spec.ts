@@ -30,6 +30,20 @@ describe("/api/mcp", () => {
       .set("Accept", "application/json, text/event-stream")
       .send({ jsonrpc: "2.0", id: 1, method, params })
 
+  const callTool = async ({
+    name,
+    args,
+  }: {
+    name: string
+    args: Record<string, unknown>
+  }) => {
+    const { body } = await post({
+      method: "tools/call",
+      params: { name, arguments: args },
+    }).expect(200)
+    return JSON.parse(body.result.content[0].text)
+  }
+
   let restoreCore: () => void
   let workspaceId: string
   let tenantId: string
@@ -278,6 +292,83 @@ describe("/api/mcp", () => {
     }).expect(200)
     expect(here.body.result.content[0].text).toContain("Inventory")
     expect(there.body.result.content[0].text).not.toContain("Inventory")
+  })
+
+  it("returns component settings and examples from the bundled catalog", async () => {
+    const type = "@budibase/standard-components/formblock"
+    const catalog = await callTool({
+      name: "get_component_catalog",
+      args: { types: [type] },
+    })
+    expect(catalog.components).toMatchObject([
+      { type, example: { type, settings: { actionType: "Create" } } },
+    ])
+  })
+
+  it("preserves table bindings when editing a screen and table across requests", async () => {
+    const table = await callTool({
+      name: "create_table",
+      args: {
+        name: "Assets",
+        columns: [{ name: "Name", type: "string", required: true }],
+      },
+    })
+    const { tableId, tableRevision } = table
+    const dataSource = { type: "table", tableId, resourceId: tableId }
+    const screen = await callTool({
+      name: "create_screen",
+      args: {
+        appId: config.getDefaultWorkspaceAppId(),
+        name: "Add asset",
+        route: "/add-asset",
+        components: [
+          {
+            key: "form",
+            type: "@budibase/standard-components/formblock",
+            name: "Asset form",
+            settings: { actionType: "Create", dataSource, fields: ["Name"] },
+          },
+        ],
+      },
+    })
+
+    await callTool({
+      name: "update_table",
+      args: {
+        tableId,
+        expectedRevision: tableRevision,
+        patches: [
+          { op: "add_column", name: "Notes", type: "string", required: false },
+        ],
+      },
+    })
+    await callTool({
+      name: "update_screen",
+      args: {
+        screenId: screen.screenId,
+        expectedRevision: screen.screenRevision,
+        patches: [
+          {
+            op: "update_component",
+            componentId: screen.components._children[0]._id,
+            settings: { fields: ["Name", "Notes"] },
+          },
+        ],
+      },
+    })
+
+    const savedTable = await callTool({ name: "get_table", args: { tableId } })
+    const savedScreen = await callTool({
+      name: "get_screen",
+      args: { screenId: screen.screenId },
+    })
+    expect(savedTable.schema).toMatchObject({
+      Name: { type: "string" },
+      Notes: { type: "string" },
+    })
+    expect(savedScreen.components._children).toMatchObject([
+      { actionType: "Create", dataSource, fields: ["Name", "Notes"] },
+    ])
   })
 
   it("rejects a user key on another tenant's host", async () => {
