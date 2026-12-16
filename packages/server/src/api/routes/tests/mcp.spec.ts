@@ -227,6 +227,19 @@ describe("/mcp", () => {
     await post().set(Header.API_KEY, otherKey).expect(401)
   })
 
+  it("rejects a valid key sent with a non-Bearer scheme", async () => {
+    await post()
+      .set("Authorization", `Basic ${apiKey}`)
+      .expect("WWW-Authenticate", "Bearer")
+      .expect(401)
+  })
+
+  it("matches the tenant hostname regardless of case and port", async () => {
+    await post({ host: `${config.tenantHost().toUpperCase()}:10000` }).expect(
+      200
+    )
+  })
+
   it("initializes a stateless MCP client", async () => {
     const { body } = await post({
       method: "initialize",

@@ -52,3 +52,20 @@ export const getMcpWorkspaceBindings = (): McpWorkspaceBinding[] => {
   }
   return bindings
 }
+
+export const findMcpWorkspaceBinding = ({
+  bindings,
+  host,
+}: {
+  bindings: McpWorkspaceBinding[]
+  host: string
+}) => {
+  if (!context.isMultiTenant()) {
+    return bindings[0]
+  }
+  const hostname = host.split(":")[0].toLowerCase()
+  const platform = URL.parse(context.getPlatformURL())
+  return bindings.find(
+    ({ tenantId }) => hostname === `${tenantId}.${platform?.hostname}`
+  )
+}
