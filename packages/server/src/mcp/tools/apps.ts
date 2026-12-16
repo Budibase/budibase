@@ -3,13 +3,14 @@ import { DefaultNewAppFontFamily } from "@budibase/shared-core"
 import { defaultAppNavigator } from "../../constants/definitions"
 import sdk from "../../sdk"
 import { projectAssignmentResult } from "../../utilities/projects"
+import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
-import { assetName, id, screens, screenSummary } from "./workspace"
+import { screens, screenSummary } from "./workspace"
 
-export const appInput = z.strictObject({ appId: id })
+export const appInput = z.strictObject({ appId: resourceIdSchema })
 
 export const createAppInput = z.strictObject({
-  name: assetName,
+  name: resourceNameSchema,
   url: z.string().regex(/^\/[\w-]+$/),
 })
 

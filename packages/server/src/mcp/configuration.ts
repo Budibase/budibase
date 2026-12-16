@@ -1,7 +1,7 @@
 import { context, features } from "@budibase/backend-core"
 import { isDevWorkspaceID } from "../db/utils"
 
-interface McpBinding {
+interface McpWorkspaceBinding {
   tenantId: string
   workspaceId: string
 }
@@ -25,7 +25,9 @@ const getWorkspaceFlags = () => {
   )
 }
 
-export const getMcpBindings = (): McpBinding[] | undefined => {
+export const getMcpWorkspaceBindings = ():
+  | McpWorkspaceBinding[]
+  | undefined => {
   const flags = getWorkspaceFlags()
   if (!flags.length) {
     return []
@@ -33,7 +35,7 @@ export const getMcpBindings = (): McpBinding[] | undefined => {
   if (context.isMultiTenant() && !URL.parse(context.getPlatformURL())) {
     return
   }
-  const bindings: McpBinding[] = []
+  const bindings: McpWorkspaceBinding[] = []
   const tenants = new Set<string>()
   for (const { tenantId, key } of flags) {
     const workspaceId = key.slice("MCP=".length)

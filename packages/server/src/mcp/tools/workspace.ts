@@ -1,11 +1,7 @@
-import { z } from "zod"
 import { context } from "@budibase/backend-core"
 import { InternalTable, type Screen, type Table } from "@budibase/types"
 import sdk from "../../sdk"
 import { McpToolError } from "../toolError"
-
-export const id = z.string().min(1)
-export const assetName = z.string().trim().min(1)
 
 export const screens = () =>
   sdk.screens.fetch(undefined, { repairMissingWorkspaceAppId: false })
@@ -25,13 +21,19 @@ export const tableSummary = (table: Table) => ({
   name: table.name,
 })
 
-const nativeTables = async () =>
+export const nativeTables = async () =>
   (await sdk.tables.getAllInternalTables()).filter(
     table => table._id !== InternalTable.USER_METADATA
   )
 
-export const findTable = async (tableId: string) => {
-  const table = (await nativeTables()).find(table => table._id === tableId)
+export const findTable = ({
+  tableId,
+  tables,
+}: {
+  tableId: string
+  tables: Table[]
+}) => {
+  const table = tables.find(table => table._id === tableId)
   if (!table) {
     throw new McpToolError(
       "Native table not found in the configured workspace."

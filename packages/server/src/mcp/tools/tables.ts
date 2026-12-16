@@ -6,10 +6,11 @@ import {
   type Table,
 } from "@budibase/types"
 import sdk from "../../sdk"
+import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
-import { assetName, findTable, id, tableSummary } from "./workspace"
+import { findTable, nativeTables, tableSummary } from "./workspace"
 
-export const tableInput = z.strictObject({ tableId: id })
+export const tableInput = z.strictObject({ tableId: resourceIdSchema })
 
 const columnName = z
   .string()
@@ -25,7 +26,7 @@ const columnType = z.enum([
   FieldType.BOOLEAN,
 ])
 export const updateTableInput = tableInput.extend({
-  expectedRevision: id,
+  expectedRevision: resourceIdSchema,
   patches: z
     .array(
       z.strictObject({
@@ -40,7 +41,7 @@ export const updateTableInput = tableInput.extend({
 })
 
 export const createTableInput = z.strictObject({
-  name: assetName,
+  name: resourceNameSchema,
   columns: z
     .array(
       z.strictObject({
@@ -60,7 +61,9 @@ const describeTable = (table: Table) => ({
 })
 
 export const getTable = async (input: z.infer<typeof tableInput>) =>
-  describeTable(await findTable(input.tableId))
+  describeTable(
+    findTable({ tableId: input.tableId, tables: await nativeTables() })
+  )
 
 export const createTable = async ({
   name,
@@ -116,7 +119,7 @@ export const updateTable = async ({
   patches,
 }: z.infer<typeof updateTableInput>) =>
   sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const table = await findTable(tableId)
+    const table = findTable({ tableId, tables: await nativeTables() })
     if (table._rev !== expectedRevision) {
       throw new McpToolError(
         "The table changed. Inspect it again before editing."

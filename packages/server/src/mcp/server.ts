@@ -37,7 +37,7 @@ export const createMcpServer = ({
     version: "0.1.0",
   })
 
-  const run = async ({
+  const executeTool = async ({
     operation,
     action,
   }: {
@@ -77,7 +77,8 @@ export const createMcpServer = ({
       description:
         "List apps, screens, and native tables in the configured development workspace.",
     },
-    () => run({ operation: "inspect_workspace", action: inspectWorkspace })
+    () =>
+      executeTool({ operation: "inspect_workspace", action: inspectWorkspace })
   )
   server.registerTool(
     "get_app_structure",
@@ -86,7 +87,7 @@ export const createMcpServer = ({
       inputSchema: appInput,
     },
     input =>
-      run({
+      executeTool({
         operation: "get_app_structure",
         action: () => getAppStructure(input),
       })
@@ -97,7 +98,8 @@ export const createMcpServer = ({
       description: "Read a screen's component tree, settings, and revision.",
       inputSchema: screenInput,
     },
-    input => run({ operation: "get_screen", action: () => getScreen(input) })
+    input =>
+      executeTool({ operation: "get_screen", action: () => getScreen(input) })
   )
   server.registerTool(
     "get_table",
@@ -105,7 +107,8 @@ export const createMcpServer = ({
       description: "Read a native table's schema and revision.",
       inputSchema: tableInput,
     },
-    input => run({ operation: "get_table", action: () => getTable(input) })
+    input =>
+      executeTool({ operation: "get_table", action: () => getTable(input) })
   )
   server.registerTool(
     "update_table",
@@ -115,7 +118,10 @@ export const createMcpServer = ({
       inputSchema: updateTableInput,
     },
     input =>
-      run({ operation: "update_table", action: () => updateTable(input) })
+      executeTool({
+        operation: "update_table",
+        action: () => updateTable(input),
+      })
   )
   server.registerTool(
     "update_screen",
@@ -125,17 +131,21 @@ export const createMcpServer = ({
       inputSchema: updateScreenInput,
     },
     input =>
-      run({ operation: "update_screen", action: () => updateScreen(input) })
+      executeTool({
+        operation: "update_screen",
+        action: () => updateScreen(input),
+      })
   )
 
   server.registerTool(
     "create_app",
     {
       description:
-        "Create an app in the configured development workspace. Supply a name and a URL path starting with '/', such as /request-tracker.",
+        "Create an app in the configured development workspace. Supply a name and a URL path starting with '/'.",
       inputSchema: createAppInput,
     },
-    input => run({ operation: "create_app", action: () => createApp(input) })
+    input =>
+      executeTool({ operation: "create_app", action: () => createApp(input) })
   )
   server.registerTool(
     "create_table",
@@ -145,7 +155,10 @@ export const createMcpServer = ({
       inputSchema: createTableInput,
     },
     input =>
-      run({ operation: "create_table", action: () => createTable(input) })
+      executeTool({
+        operation: "create_table",
+        action: () => createTable(input),
+      })
   )
   server.registerTool(
     "get_component_catalog",
@@ -155,7 +168,7 @@ export const createMcpServer = ({
       inputSchema: componentCatalogInput,
     },
     input =>
-      run({
+      executeTool({
         operation: "get_component_catalog",
         action: () => getComponentCatalog(input),
       })
@@ -164,11 +177,14 @@ export const createMcpServer = ({
     "create_screen",
     {
       description:
-        "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. Use get_component_catalog to discover component IDs, settings, and examples. For a table-backed Form Block use @budibase/standard-components/formblock with settings dataSource {type: table, tableId, resourceId}, actionType Create, and fields [{name, active}].",
+        "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. Use get_component_catalog to discover component IDs, settings, and examples.",
       inputSchema: createScreenInput,
     },
     input =>
-      run({ operation: "create_screen", action: () => createScreen(input) })
+      executeTool({
+        operation: "create_screen",
+        action: () => createScreen(input),
+      })
   )
 
   return server

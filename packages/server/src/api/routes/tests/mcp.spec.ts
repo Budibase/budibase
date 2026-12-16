@@ -365,7 +365,7 @@ describe("/api/mcp", () => {
     }
   )
 
-  it("preserves table bindings when editing a screen and table across requests", async () => {
+  it("recovers from a rejected screen edit without repeating the table change", async () => {
     const table = await callTool({
       name: "create_table",
       args: {
@@ -386,7 +386,11 @@ describe("/api/mcp", () => {
             key: "form",
             type: "@budibase/standard-components/formblock",
             name: "Asset form",
-            settings: { actionType: "Create", dataSource, fields: ["Name"] },
+            settings: {
+              actionType: "Create",
+              dataSource,
+              fields: [{ name: "Name", active: true }],
+            },
           },
         ],
       },
@@ -402,6 +406,27 @@ describe("/api/mcp", () => {
         ],
       },
     })
+    const rejected = await post({
+      method: "tools/call",
+      params: {
+        name: "update_screen",
+        arguments: {
+          screenId: screen.screenId,
+          expectedRevision: screen.screenRevision,
+          patches: [
+            {
+              op: "update_component",
+              componentId: screen.components._children[0]._id,
+              settings: { fields: [{ name: "Missing", active: true }] },
+            },
+          ],
+        },
+      },
+    }).expect(200)
+    expect(rejected.body.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("Missing") }],
+    })
     await callTool({
       name: "update_screen",
       args: {
@@ -411,7 +436,12 @@ describe("/api/mcp", () => {
           {
             op: "update_component",
             componentId: screen.components._children[0]._id,
-            settings: { fields: ["Name", "Notes"] },
+            settings: {
+              fields: [
+                { name: "Name", active: true },
+                { name: "Notes", active: true },
+              ],
+            },
           },
         ],
       },
@@ -427,7 +457,14 @@ describe("/api/mcp", () => {
       Notes: { type: "string" },
     })
     expect(savedScreen.components._children).toMatchObject([
-      { actionType: "Create", dataSource, fields: ["Name", "Notes"] },
+      {
+        actionType: "Create",
+        dataSource,
+        fields: [
+          { name: "Name", active: true },
+          { name: "Notes", active: true },
+        ],
+      },
     ])
   })
 

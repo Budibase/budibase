@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import type { Component } from "@budibase/types"
+import type { Component, ComponentDefinition } from "@budibase/types"
 import { getBundledComponentLibraryManifest } from "../../utilities/fileSystem"
+import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
-import { assetName, findTable, id } from "./workspace"
 
 export const componentSettings = z.record(
   z
@@ -17,18 +17,39 @@ export const componentSettings = z.record(
 )
 
 export const componentInput = z.strictObject({
-  key: id,
-  parentKey: id.optional(),
+  key: resourceIdSchema,
+  parentKey: resourceIdSchema.optional(),
   type: z.string().regex(/^@budibase\/standard-components\/[\w-]+$/),
-  name: assetName,
+  name: resourceNameSchema,
   settings: componentSettings,
 })
 
 const library = "@budibase/standard-components"
-const componentDefinition = z.looseObject({
-  name: z.string(),
-  description: z.string().optional(),
-})
+
+interface CatalogDefinition extends ComponentDefinition {
+  description?: string
+}
+
+export const getComponentDefinitions = () => {
+  const manifest: Record<string, CatalogDefinition> =
+    getBundledComponentLibraryManifest()
+  const definitions = new Map<string, CatalogDefinition>()
+  for (const [key, definition] of Object.entries(manifest)) {
+    if (typeof definition?.name === "string") {
+      definitions.set(`${library}/${key}`, definition)
+    }
+  }
+  const definitionFor = (type: string) => {
+    const definition = definitions.get(type)
+    if (!definition) {
+      throw new McpToolError(
+        `Unknown standard component "${type}". Call get_component_catalog without types to list component IDs.`
+      )
+    }
+    return definition
+  }
+  return { definitions, definitionFor }
+}
 
 export const componentCatalogInput = z.strictObject({
   types: z.array(z.string().min(1)).min(1).max(12).optional(),
@@ -44,30 +65,19 @@ type ScreenComponent = z.infer<typeof componentInput>
 
 const examples: Partial<Record<string, ScreenComponent>> = {
   [`${library}/formblock`]: {
-    key: "request-form",
+    key: "form",
     type: `${library}/formblock`,
-    name: "Request form",
+    name: "Create record",
     settings: {
       dataSource: tableBinding,
       actionType: "Create",
-      title: "Submit a request",
-      description: "Tell us what you need and where we can follow up.",
-      fields: [
-        { name: "Title", active: true },
-        { name: "Description", active: true },
-        { name: "Requester email", active: true },
-        { name: "Reviewed", active: false },
-      ],
-      buttonPosition: "bottom",
-      showSaveButton: true,
-      saveButtonLabel: "Submit request",
-      showDeleteButton: false,
+      fields: [{ name: "<columnName>", active: true }],
     },
   },
   [`${library}/gridblock`]: {
-    key: "requests-grid",
+    key: "grid",
     type: `${library}/gridblock`,
-    name: "Requests grid",
+    name: "Records",
     settings: {
       table: tableBinding,
       allowAddRows: false,
@@ -77,32 +87,23 @@ const examples: Partial<Record<string, ScreenComponent>> = {
     },
   },
   [`${library}/textv2`]: {
-    key: "review-heading",
+    key: "heading",
     type: `${library}/textv2`,
-    name: "Review queue heading",
-    settings: {
-      text: "## Review queue\nOpen a request and update **Reviewed** when you’ve finished reviewing it.",
-    },
+    name: "Heading",
+    settings: { text: "## <heading>" },
   },
   [`${library}/link`]: {
-    key: "review-link",
+    key: "link",
     type: `${library}/link`,
-    name: "Review queue link",
-    settings: { text: "Open review queue", url: "/review" },
+    name: "Link",
+    settings: { text: "Open screen", url: "<route>" },
   },
 }
 
 export const getComponentCatalog = async ({
   types,
 }: z.infer<typeof componentCatalogInput>) => {
-  const manifest: Record<string, object> = getBundledComponentLibraryManifest()
-  const definitions = new Map<string, z.infer<typeof componentDefinition>>()
-  for (const [key, value] of Object.entries(manifest)) {
-    const definition = componentDefinition.safeParse(value)
-    if (definition.success) {
-      definitions.set(`${library}/${key}`, definition.data)
-    }
-  }
+  const { definitions, definitionFor } = getComponentDefinitions()
 
   if (!types) {
     return {
@@ -117,16 +118,10 @@ export const getComponentCatalog = async ({
 
   return {
     exampleInstructions:
-      "Examples are entries for create_screen.components. Replace both <tableId> placeholders with the tableId returned by create_table, use exact column names in fields, and set link URLs to a screen route in the same app.",
+      "Examples are entries for create_screen.components. Replace placeholders with your content, screen route, or native table ID and exact column names from get_table. For table bindings use the same ID for tableId and resourceId.",
     components: types.map(type => {
-      const definition = definitions.get(type)
-      if (!definition) {
-        throw new McpToolError(
-          `Unknown standard component "${type}". Call get_component_catalog without types to list component IDs.`
-        )
-      }
       return {
-        ...definition,
+        ...definitionFor(type),
         type,
         example: examples[type],
       }
@@ -140,18 +135,6 @@ export function* walkComponents(component: Component): Generator<Component> {
     yield* walkComponents(child)
   }
 }
-
-const formComponent = "@budibase/standard-components/formblock"
-const formFields = z.array(
-  z.union([z.string(), z.looseObject({ name: z.string() })])
-)
-const nativeTableBinding = z.object({
-  type: z.literal("table"),
-  tableId: id,
-  resourceId: id,
-})
-const bindingName = (field: z.infer<typeof formFields>[number]) =>
-  typeof field === "string" ? field : field.name
 
 export const newComponent = ({
   type,
@@ -169,22 +152,3 @@ export const newComponent = ({
   _styles: { normal: {}, hover: {}, active: {}, selected: {} },
   _children: [],
 })
-
-export const validateComponentSettings = async (component: Component) => {
-  if (component._component !== formComponent) return
-  const fields = formFields.optional().parse(component.fields)
-  const binding = nativeTableBinding.safeParse(component.dataSource)
-  if (!binding.success) return
-  if (binding.data.tableId !== binding.data.resourceId) {
-    throw new McpToolError("The component's table binding is inconsistent.")
-  }
-  const table = await findTable(binding.data.tableId)
-  for (const field of fields ?? []) {
-    const name = bindingName(field)
-    if (!Object.hasOwn(table.schema, name)) {
-      throw new McpToolError(
-        `Column "${name}" does not exist on the component's table.`
-      )
-    }
-  }
-}

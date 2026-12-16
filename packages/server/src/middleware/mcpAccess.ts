@@ -7,10 +7,10 @@ import {
   type Ctx,
 } from "@budibase/types"
 import { WorkspaceStatus } from "../db/utils"
-import { getMcpBindings } from "../mcp/configuration"
+import { getMcpWorkspaceBindings } from "../mcp/configuration"
 
-export const mcpEndpoint = async (ctx: Ctx, next: Next) => {
-  const bindings = getMcpBindings()
+export const validateMcpRequest = async (ctx: Ctx, next: Next) => {
+  const bindings = getMcpWorkspaceBindings()
   if (!bindings?.length) {
     ctx.status = 404
     return
@@ -49,7 +49,7 @@ export const mcpEndpoint = async (ctx: Ctx, next: Next) => {
   return next()
 }
 
-export const mcpAccess = async (ctx: BBContext, next: Next) => {
+export const authorizeMcpWorkspace = async (ctx: BBContext, next: Next) => {
   const workspaceId = ctx.appId
   const tenantId = context.getTenantIDFromWorkspaceID(workspaceId)
   const { user } = ctx

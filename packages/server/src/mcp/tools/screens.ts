@@ -3,32 +3,33 @@ import { events, roles } from "@budibase/backend-core"
 import type { Component, Screen } from "@budibase/types"
 import sdk from "../../sdk"
 import { projectAssignmentResult } from "../../utilities/projects"
+import { createComponentValidator } from "../componentValidation"
+import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
 import { appInput } from "./apps"
 import {
   componentInput,
   componentSettings,
   newComponent,
-  validateComponentSettings,
   walkComponents,
 } from "./components"
-import { assetName, id, screens, screenSummary } from "./workspace"
+import { screens, screenSummary } from "./workspace"
 
-export const screenInput = z.strictObject({ screenId: id })
+export const screenInput = z.strictObject({ screenId: resourceIdSchema })
 
 export const createScreenInput = appInput.extend({
-  name: assetName,
+  name: resourceNameSchema,
   route: z.string().regex(/^\/(?:[\w:-]+(?:\/[\w:-]+)*)?$/),
   components: z.array(componentInput).max(100),
 })
 
 export const updateScreenInput = screenInput.extend({
-  expectedRevision: id,
+  expectedRevision: resourceIdSchema,
   patches: z
     .array(
       z.strictObject({
         op: z.literal("update_component"),
-        componentId: id,
+        componentId: resourceIdSchema,
         settings: componentSettings,
       })
     )
@@ -77,6 +78,7 @@ export const createScreen = async ({
       name,
       settings: { layout: "flex", direction: "column", size: "grow", gap: "M" },
     })
+    const validator = createComponentValidator()
     const byKey = new Map<string, Component>()
     for (const { key, parentKey, ...definition } of definitions) {
       if (byKey.has(key)) {
@@ -89,7 +91,15 @@ export const createScreen = async ({
         )
       }
       const component = newComponent(definition)
-      await validateComponentSettings(component)
+      validator.validateChild({
+        parent: parent._component,
+        child: component._component,
+      })
+      await validator.validateSettings({
+        component,
+        settings: definition.settings,
+        creating: true,
+      })
       byKey.set(key, component)
       parent._children?.push(component)
     }
@@ -144,7 +154,8 @@ export const updateScreen = async ({
         component,
       ])
     )
-    const changed = new Set<Component>()
+    const validator = createComponentValidator()
+    const changed = new Map<Component, Record<string, unknown>>()
     for (const patch of patches) {
       const component = byId.get(patch.componentId)
       if (!component) {
@@ -152,13 +163,11 @@ export const updateScreen = async ({
           `Component "${patch.componentId}" not found on the screen.`
         )
       }
-      Object.assign(component, patch.settings)
-      if ("dataSource" in patch.settings || "fields" in patch.settings) {
-        changed.add(component)
-      }
+      changed.set(component, { ...changed.get(component), ...patch.settings })
     }
-    for (const component of changed) {
-      await validateComponentSettings(component)
+    for (const [component, settings] of changed) {
+      Object.assign(component, settings)
+      await validator.validateSettings({ component, settings })
     }
 
     const savedResource = await sdk.screens.update(screen)

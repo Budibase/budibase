@@ -1,0 +1,160 @@
+import { z } from "zod"
+import type { Component, ComponentSetting, Table } from "@budibase/types"
+import { resourceIdSchema } from "./schemas"
+import { McpToolError } from "./toolError"
+import { getComponentDefinitions } from "./tools/components"
+import { findTable, nativeTables } from "./tools/workspace"
+
+interface ManifestSetting extends ComponentSetting {
+  options?: (string | { value: string | number | boolean })[]
+}
+
+const tableBinding = z.object({
+  type: z.literal("table"),
+  tableId: resourceIdSchema,
+  resourceId: resourceIdSchema,
+})
+const fields = z.array(
+  z.looseObject({ name: z.string().min(1), active: z.boolean() })
+)
+
+const validSetting = ({
+  setting,
+  value,
+}: {
+  setting: ManifestSetting
+  value: unknown
+}) => {
+  if (
+    setting.type !== "event" &&
+    setting.type !== "buttonConfiguration" &&
+    typeof value === "string" &&
+    value.includes("{{") &&
+    value.includes("}}")
+  ) {
+    return true
+  }
+  switch (setting.type) {
+    case "boolean":
+    case "number":
+      return typeof value === setting.type
+    case "text":
+    case "text/multiline":
+    case "url":
+      return typeof value === "string" || value === setting.defaultValue
+    case "radio":
+    case "select":
+      return (
+        !setting.options?.length ||
+        setting.options.some(
+          option =>
+            (typeof option === "object" ? option.value : option) === value
+        )
+      )
+    case "event":
+    case "buttonConfiguration":
+      return Array.isArray(value)
+    default:
+      return true
+  }
+}
+
+export const createComponentValidator = () => {
+  const { definitionFor } = getComponentDefinitions()
+  let tables: Table[] | undefined
+
+  const validateChild = ({
+    parent,
+    child,
+  }: {
+    parent: string
+    child: string
+  }) => {
+    const definition = definitionFor(parent)
+    const childName = child.slice(child.lastIndexOf("/") + 1)
+    if (
+      !definition.hasChildren ||
+      definition.illegalChildren?.includes(childName)
+    ) {
+      throw new McpToolError(`"${parent}" cannot contain "${child}".`)
+    }
+  }
+
+  const validateSettings = async ({
+    component,
+    settings,
+    creating = false,
+  }: {
+    component: Component
+    creating?: boolean
+    settings: Record<string, unknown>
+  }) => {
+    const definition = definitionFor(component._component)
+    if (creating) {
+      for (const setting of definition.settings ?? []) {
+        if (
+          setting.required &&
+          !setting.dependsOn &&
+          setting.defaultValue === undefined &&
+          settings[setting.key] == null
+        ) {
+          throw new McpToolError(
+            `Missing required setting "${setting.key}" for "${component._component}".`
+          )
+        }
+      }
+    }
+    const declared =
+      definition.settings?.flatMap(setting =>
+        setting.section ? (setting.settings ?? []) : [setting]
+      ) ?? []
+    const source = declared.find(
+      setting => setting.type === "table" || setting.type === "dataSource"
+    )
+    const fieldSetting = declared.find(
+      setting => setting.type === "fieldConfiguration"
+    )
+    for (const [key, value] of Object.entries(settings)) {
+      const matches = declared.filter(setting => setting.key === key)
+      if (!matches.some(setting => validSetting({ setting, value }))) {
+        throw new McpToolError(
+          `Invalid setting "${key}" for "${component._component}". Check get_component_catalog for valid settings and values.`
+        )
+      }
+    }
+
+    const changingFields =
+      fieldSetting && Object.hasOwn(settings, fieldSetting.key)
+    if (
+      changingFields &&
+      !fields.safeParse(settings[fieldSetting.key]).success
+    ) {
+      throw new McpToolError(
+        `"${fieldSetting.key}" must be an array of { name, active } objects.`
+      )
+    }
+    if (!source || (!Object.hasOwn(settings, source.key) && !changingFields)) {
+      return
+    }
+
+    const binding = tableBinding.safeParse(component[source.key])
+    if (!binding.success || binding.data.tableId !== binding.data.resourceId) {
+      throw new McpToolError(
+        `"${source.key}" requires a native table binding with matching tableId and resourceId.`
+      )
+    }
+    tables ??= await nativeTables()
+    const table = findTable({ tableId: binding.data.tableId, tables })
+    if (!fieldSetting) return
+    // Existing Builder screens can still store field names as strings.
+    for (const field of component[fieldSetting.key] ?? []) {
+      const name = typeof field === "string" ? field : field.name
+      if (!Object.hasOwn(table.schema, name)) {
+        throw new McpToolError(
+          `Column "${name}" does not exist on the component's table.`
+        )
+      }
+    }
+  }
+  return { validateChild, validateSettings }
+}
