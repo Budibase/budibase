@@ -13,6 +13,12 @@ describe("MCP component validation", () => {
       'Invalid setting "labelColumn"',
     ],
     ["dataprovider", { dataSource, filter: true }, 'Invalid setting "filter"'],
+    ["tableblock", {}, 'Missing required setting "dataSource"'],
+    [
+      "chartblock",
+      { dataSource, chartType: "bar", labelColumn: "Name" },
+      'Missing required setting "valueColumns"',
+    ],
     ["missing", {}, "Unknown standard component"],
     ["textv2", { typo: "Hello" }, 'Invalid setting "typo"'],
     ["link", { openInNewTab: "yes" }, 'Invalid setting "openInNewTab"'],

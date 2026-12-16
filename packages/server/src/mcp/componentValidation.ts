@@ -1,5 +1,11 @@
 import { z } from "zod"
-import type { Component, ComponentSetting, Table } from "@budibase/types"
+import { getSettingsDefinition } from "@budibase/shared-core"
+import type {
+  Component,
+  ComponentSetting,
+  DependsOnComponentSetting,
+  Table,
+} from "@budibase/types"
 import { resourceIdSchema } from "./schemas"
 import { McpToolError } from "./toolError"
 import { getComponentDefinitions } from "./tools/components"
@@ -106,13 +112,21 @@ export const createComponentValidator = () => {
     settings: Record<string, unknown>
   }) => {
     const definition = definitionFor(component._component)
+    const declared = getSettingsDefinition(definition)
     if (creating) {
-      for (const setting of definition.settings ?? []) {
+      const active = (condition?: DependsOnComponentSetting) => {
+        if (!condition) return true
+        return typeof condition === "string"
+          ? !!component[condition]
+          : component[condition.setting] === condition.value
+      }
+      for (const setting of declared) {
         if (
           setting.required &&
-          !setting.dependsOn &&
+          active(setting.sectionDependsOn) &&
+          active(setting.dependsOn) &&
           setting.defaultValue === undefined &&
-          settings[setting.key] == null
+          (settings[setting.key] == null || settings[setting.key] === "")
         ) {
           throw new McpToolError(
             `Missing required setting "${setting.key}" for "${component._component}".`
@@ -120,10 +134,6 @@ export const createComponentValidator = () => {
         }
       }
     }
-    const declared =
-      definition.settings?.flatMap(setting =>
-        setting.section ? (setting.settings ?? []) : [setting]
-      ) ?? []
     const source = declared.find(
       setting => setting.type === "table" || setting.type === "dataSource"
     )
