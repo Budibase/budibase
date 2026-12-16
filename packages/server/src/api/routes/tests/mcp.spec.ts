@@ -68,7 +68,7 @@ describe("/api/mcp", () => {
     other.end()
   })
 
-  it("supports the default tenant on a single-tenant installation", async () => {
+  it("allows self-hosted access when the default tenant's MCP workspace flag is on", async () => {
     await withEnv({ SELF_HOSTED: true, MULTI_TENANCY: undefined }, async () => {
       const local = new TestConfiguration()
       try {
@@ -97,6 +97,25 @@ describe("/api/mcp", () => {
       }
     })
   })
+
+  it.each([
+    { state: "missing", flags: "" },
+    { state: "disabled", flags: "default:MCP=app_dev_123:!MCP" },
+  ])(
+    "returns 404 on self-hosted when the MCP workspace flag is $state",
+    async ({ flags }) => {
+      await withEnv(
+        {
+          SELF_HOSTED: true,
+          MULTI_TENANCY: undefined,
+          TENANT_FEATURE_FLAGS: flags,
+        },
+        async () => {
+          await request.post("/api/mcp").set("Host", "example.com").expect(404)
+        }
+      )
+    }
+  )
 
   it("accepts the Budibase API key header for a workspace builder", async () => {
     const builder = await config.globalUser({
