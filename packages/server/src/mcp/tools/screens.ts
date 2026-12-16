@@ -79,20 +79,20 @@ export const createScreen = async ({
       settings: { layout: "flex", direction: "column", size: "grow", gap: "M" },
     })
     const validator = createComponentValidator()
-    const byKey = new Map<string, Component>()
+    const paths = new Map<string, Component[]>()
     for (const { key, parentKey, ...definition } of definitions) {
-      if (byKey.has(key)) {
+      if (paths.has(key)) {
         throw new McpToolError(`Component key "${key}" is duplicated.`)
       }
-      const parent = parentKey === undefined ? root : byKey.get(parentKey)
-      if (!parent) {
+      const ancestors = parentKey === undefined ? [root] : paths.get(parentKey)
+      if (!ancestors) {
         throw new McpToolError(
           `Parent component "${parentKey}" must appear before its children.`
         )
       }
       const component = newComponent(definition)
       validator.validateChild({
-        parent: parent._component,
+        ancestors,
         child: component._component,
       })
       await validator.validateSettings({
@@ -100,8 +100,8 @@ export const createScreen = async ({
         settings: definition.settings,
         creating: true,
       })
-      byKey.set(key, component)
-      parent._children?.push(component)
+      paths.set(key, [...ancestors, component])
+      ancestors.at(-1)!._children?.push(component)
     }
 
     const savedResource = await sdk.screens.create({

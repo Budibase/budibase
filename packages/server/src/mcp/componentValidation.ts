@@ -81,24 +81,41 @@ const validSetting = ({
   }
 }
 
+const componentName = (type: string) => type.slice(type.lastIndexOf("/") + 1)
+
 export const createComponentValidator = () => {
   const { definitionFor } = getComponentDefinitions()
   let tables: Table[] | undefined
 
   const validateChild = ({
-    parent,
+    ancestors,
     child,
   }: {
-    parent: string
+    ancestors: Component[]
     child: string
   }) => {
+    const parent = ancestors.at(-1)!._component
     const definition = definitionFor(parent)
-    const childName = child.slice(child.lastIndexOf("/") + 1)
+    const childName = componentName(child)
     if (
       !definition.hasChildren ||
-      definition.illegalChildren?.includes(childName)
+      (definition.legalDirectChildren?.length &&
+        !definition.legalDirectChildren.includes(childName))
     ) {
       throw new McpToolError(`"${parent}" cannot contain "${child}".`)
+    }
+    const names = ancestors.map(a => componentName(a._component))
+    for (const required of definitionFor(child).requiredAncestors ?? []) {
+      if (!names.includes(required)) {
+        throw new McpToolError(`"${child}" requires a "${required}" ancestor.`)
+      }
+    }
+    for (const { _component } of ancestors.toReversed()) {
+      if (definitionFor(_component).illegalChildren?.includes(childName)) {
+        throw new McpToolError(`"${_component}" cannot contain "${child}".`)
+      }
+      // Builder renders overlays at the top level.
+      if (["sidepanel", "modal"].includes(componentName(_component))) break
     }
   }
 

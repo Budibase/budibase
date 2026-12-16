@@ -24,20 +24,65 @@ describe("MCP screens", () => {
     settings: {},
   }
 
-  it("nests components under an earlier parent", async () => {
+  const form = {
+    ...container,
+    key: "form",
+    type: "@budibase/standard-components/form",
+  }
+  const group = {
+    ...container,
+    key: "group",
+    type: "@budibase/standard-components/fieldgroup",
+  }
+  it.each([
+    { components: [group], message: 'requires a "form" ancestor' },
+    {
+      components: [
+        form,
+        { ...container, parentKey: form.key },
+        { ...form, key: "nested", parentKey: container.key },
+      ],
+      message: "cannot contain",
+    },
+  ])("rejects invalid nesting ($message)", async ({ components, message }) => {
+    await config.doInContext(undefined, async () => {
+      await expect(
+        createScreen({
+          appId: config.getDefaultWorkspaceAppId(),
+          name: "Invalid",
+          route: "/invalid",
+          components,
+        })
+      ).rejects.toThrow(message)
+    })
+  })
+
+  it("creates a BASIC screen with a field group nested inside a form", async () => {
     await config.doInContext(undefined, async () => {
       const screen = await createScreen({
         appId: config.getDefaultWorkspaceAppId(),
         name: "Nested",
         route: "/nested",
-        components: [container, { ...text, parentKey: container.key }],
+        components: [
+          form,
+          { ...container, parentKey: form.key },
+          { ...group, parentKey: container.key },
+        ],
       })
       const saved = (await sdk.screens.fetch()).find(
         item => item._id === screen.screenId
       )
       expect(saved?.routing.roleId).toBe(roles.BUILTIN_ROLE_IDS.BASIC)
       expect(screen.components._children).toMatchObject([
-        { _component: container.type, _children: [{ text: "Hello" }] },
+        {
+          _component: form.type,
+          _children: [
+            {
+              _component: container.type,
+              _children: [{ _component: group.type }],
+            },
+          ],
+        },
       ])
     })
   })
