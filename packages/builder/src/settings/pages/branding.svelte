@@ -1,10 +1,15 @@
-<script>
+<script lang="ts">
+  import { onMount } from "svelte"
+  import type {
+    SettingsBrandingConfig,
+    SettingsInnerConfig,
+  } from "@budibase/types"
   import {
     Layout,
     Heading,
     Body,
     Divider,
-    File,
+    File as FileInput,
     notifications,
     Button,
     Toggle,
@@ -19,7 +24,6 @@
   import RouteActions from "@/settings/components/RouteActions.svelte"
 
   import { API } from "@/api"
-  import { onMount } from "svelte"
   import { sdk } from "@budibase/shared-core"
 
   const imageExtensions = [
@@ -36,152 +40,97 @@
 
   const faviconExtensions = [".png", ".ico", ".gif"]
 
-  let mounted = false
-  let saving = false
+  interface BrandingConfig
+    extends SettingsBrandingConfig,
+      Pick<SettingsInnerConfig, "logoUrl"> {}
 
-  let logoFile = null
-  let logoPreview = null
-  let faviconFile = null
-  let faviconPreview = null
+  let mounted = $state(false)
+  let saving = $state(false)
+  let updated = $state(false)
+  let config = $state<BrandingConfig>({})
+  let logoFile = $state<File>()
+  let faviconFile = $state<File>()
+  const brandingEnabled = $derived($licensing.brandingEnabled)
 
-  let config = {}
-  let updated = false
+  const logo = $derived(config.logoUrl ? new File([], "Logo") : undefined)
+  const favicon = $derived(
+    config.faviconUrl ? new File([], "Favicon") : undefined
+  )
 
-  $: onConfigUpdate(config)
-  $: initialised = Object.keys(config).length > 0
-
-  $: brandingEnabled = $licensing.brandingEnabled
-
-  const onConfigUpdate = () => {
-    if (!mounted || updated || !initialised) {
-      return
-    }
-    updated = true
-  }
-
-  $: logo = config.logoUrl
-    ? { url: config.logoUrl, type: "image", name: "Logo" }
-    : null
-
-  $: favicon = config.faviconUrl
-    ? { url: config.faviconUrl, type: "image", name: "Favicon" }
-    : null
-
-  const previewUrl = async localFile => {
-    if (!localFile) {
-      return Promise.resolve(null)
-    }
-
-    return new Promise(resolve => {
-      let reader = new FileReader()
-      try {
-        reader.onload = e => {
-          resolve({
-            result: e.target.result,
-          })
-        }
-        reader.readAsDataURL(localFile)
-      } catch (error) {
-        console.error(error)
-        resolve(null)
+  const preview = (getFile: () => File | undefined) => {
+    let url = $state<string>()
+    $effect(() => {
+      const file = getFile()
+      const current = file && URL.createObjectURL(file)
+      url = current
+      return () => {
+        if (current) URL.revokeObjectURL(current)
       }
     })
+    return () => url
   }
 
-  $: previewUrl(logoFile).then(response => {
-    if (response) {
-      logoPreview = response.result
-    }
-  })
+  const logoPreview = preview(() => logoFile)
+  const faviconPreview = preview(() => faviconFile)
 
-  $: previewUrl(faviconFile).then(response => {
-    if (response) {
-      faviconPreview = response.result
-    }
-  })
-
-  async function uploadLogo(file) {
-    let response = {}
-    try {
-      let data = new FormData()
-      data.append("file", file)
-      response = await API.uploadLogo(data)
-    } catch (error) {
-      notifications.error("Error uploading logo")
-    }
-    return response
-  }
-
-  async function uploadFavicon(file) {
-    let response = {}
-    try {
-      let data = new FormData()
-      data.append("file", file)
-      response = await API.uploadFavicon(data)
-    } catch (error) {
-      notifications.error("Error uploading favicon")
-    }
-    return response
+  const update = (changes: BrandingConfig) => {
+    Object.assign(config, changes)
+    updated = true
   }
 
   async function saveFiles() {
     if (logoFile) {
-      const logoResp = await uploadLogo(logoFile)
-      if (logoResp.url) {
-        logoFile = null
-        logoPreview = null
-      }
+      const data = new FormData()
+      data.append("file", logoFile)
+      await API.uploadLogo(data)
+      logoFile = undefined
       config.logoUrl = undefined
     }
-
     if (faviconFile) {
-      const faviconResp = await uploadFavicon(faviconFile)
-      if (faviconResp.url) {
-        faviconFile = null
-        faviconPreview = null
-      }
+      const data = new FormData()
+      data.append("file", faviconFile)
+      await API.uploadFavicon(data)
+      faviconFile = undefined
       config.faviconUrl = undefined
-    }
-  }
-
-  function trimFields() {
-    const userStrings = [
-      "metaTitle",
-      "platformTitle",
-      "loginButton",
-      "loginHeading",
-      "metaDescription",
-      "metaImageUrl",
-    ]
-
-    const trimmed = userStrings.reduce((acc, fieldName) => {
-      acc[fieldName] = config[fieldName] ? config[fieldName].trim() : undefined
-      return acc
-    }, {})
-
-    config = {
-      ...config,
-      ...trimmed,
     }
   }
 
   async function saveConfig() {
     saving = true
 
-    await saveFiles()
-    trimFields()
+    try {
+      await saveFiles()
+    } catch (error) {
+      notifications.error(
+        logoFile ? "Error uploading logo" : "Error uploading favicon"
+      )
+      saving = false
+      return
+    }
 
     try {
-      // Update settings
-      await organisation.save(config)
+      const changes = $state.snapshot(config)
+      const fields = [
+        "metaTitle",
+        "platformTitle",
+        "loginButton",
+        "loginHeading",
+        "metaDescription",
+        "metaImageUrl",
+      ] as const
+      for (const field of fields) {
+        changes[field] = changes[field] ? changes[field].trim() : undefined
+      }
+      await organisation.save(changes)
       await init()
+      updated = false
       notifications.success("Branding settings updated")
     } catch (e) {
       console.error("Branding updated failed", e)
       notifications.error("Branding updated failed")
+    } finally {
+      saving = false
     }
-    updated = false
-    saving = false
   }
 
   async function init() {
@@ -222,23 +171,17 @@
       <div class="branding fields">
         <div class="field">
           <Label size="L">Logo</Label>
-          <File
+          <FileInput
             title="Upload image"
             handleFileTooLarge={() => {
-              notifications.warn("File too large. 20mb limit")
+              notifications.warning("File too large. 20mb limit")
             }}
             extensions={imageExtensions}
-            previewUrl={logoPreview || logo?.url}
+            previewUrl={logoPreview() || config.logoUrl}
             on:change={e => {
-              let clone = { ...config }
-              if (e.detail) {
-                logoFile = e.detail
-                logoPreview = null
-              } else {
-                logoFile = null
-                clone.logoUrl = ""
-              }
-              config = clone
+              logoFile = e.detail || undefined
+              if (!logoFile) config.logoUrl = ""
+              updated = true
             }}
             value={logoFile || logo}
             disabled={!brandingEnabled || saving}
@@ -248,23 +191,17 @@
 
         <div class="field">
           <Label size="L">Favicon</Label>
-          <File
+          <FileInput
             title="Upload image"
             handleFileTooLarge={() => {
-              notifications.warn("File too large. 20mb limit")
+              notifications.warning("File too large. 20mb limit")
             }}
             extensions={faviconExtensions}
-            previewUrl={faviconPreview || favicon?.url}
+            previewUrl={faviconPreview() || config.faviconUrl}
             on:change={e => {
-              let clone = { ...config }
-              if (e.detail) {
-                faviconFile = e.detail
-                faviconPreview = null
-              } else {
-                faviconFile = null
-                clone.faviconUrl = ""
-              }
-              config = clone
+              faviconFile = e.detail || undefined
+              if (!faviconFile) config.faviconUrl = ""
+              updated = true
             }}
             value={faviconFile || favicon}
             disabled={!brandingEnabled || saving}
@@ -274,11 +211,7 @@
         <div class="field">
           <Label size="L">Title</Label>
           <Input
-            on:change={e => {
-              let clone = { ...config }
-              clone.platformTitle = e.detail ? e.detail : ""
-              config = clone
-            }}
+            on:change={e => update({ platformTitle: e.detail || "" })}
             value={config.platformTitle || ""}
             disabled={!brandingEnabled || saving}
           />
@@ -286,11 +219,7 @@
         <div>
           <Toggle
             text={"Remove Budibase brand from emails"}
-            on:change={e => {
-              let clone = { ...config }
-              clone.emailBrandingEnabled = !e.detail
-              config = clone
-            }}
+            on:change={e => update({ emailBrandingEnabled: !e.detail })}
             value={!config.emailBrandingEnabled}
             disabled={!brandingEnabled || saving}
           />
@@ -307,11 +236,7 @@
           <div class="field">
             <Label size="L">Header</Label>
             <Input
-              on:change={e => {
-                let clone = { ...config }
-                clone.loginHeading = e.detail ? e.detail : ""
-                config = clone
-              }}
+              on:change={e => update({ loginHeading: e.detail || "" })}
               value={config.loginHeading || ""}
               disabled={!brandingEnabled || saving}
             />
@@ -320,11 +245,7 @@
           <div class="field">
             <Label size="L">Button</Label>
             <Input
-              on:change={e => {
-                let clone = { ...config }
-                clone.loginButton = e.detail ? e.detail : ""
-                config = clone
-              }}
+              on:change={e => update({ loginButton: e.detail || "" })}
               value={config.loginButton || ""}
               disabled={!brandingEnabled || saving}
             />
@@ -341,11 +262,7 @@
           <div class="field">
             <Label size="L">Image URL</Label>
             <Input
-              on:change={e => {
-                let clone = { ...config }
-                clone.metaImageUrl = e.detail ? e.detail : ""
-                config = clone
-              }}
+              on:change={e => update({ metaImageUrl: e.detail || "" })}
               value={config.metaImageUrl}
               disabled={!brandingEnabled || saving}
             />
@@ -353,11 +270,7 @@
           <div class="field">
             <Label size="L">Title</Label>
             <Input
-              on:change={e => {
-                let clone = { ...config }
-                clone.metaTitle = e.detail ? e.detail : ""
-                config = clone
-              }}
+              on:change={e => update({ metaTitle: e.detail || "" })}
               value={config.metaTitle}
               disabled={!brandingEnabled || saving}
             />
@@ -365,11 +278,7 @@
           <div class="field">
             <Label size="L">Description</Label>
             <TextArea
-              on:change={e => {
-                let clone = { ...config }
-                clone.metaDescription = e.detail ? e.detail : ""
-                config = clone
-              }}
+              on:change={e => update({ metaDescription: e.detail || "" })}
               value={config.metaDescription}
               disabled={!brandingEnabled || saving}
             />
