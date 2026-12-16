@@ -111,7 +111,7 @@ export const createMcpServer = ({
     "update_table",
     {
       description:
-        "Apply add_column or remove_column patches to a native table. Supports optional text, number, and boolean columns. Removing a column deletes its stored values.",
+        "Add optional text, number, or boolean columns to a native table using add_column patches.",
       inputSchema: updateTableInput,
     },
     input =>

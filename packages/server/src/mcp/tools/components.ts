@@ -3,7 +3,7 @@ import { z } from "zod"
 import type { Component } from "@budibase/types"
 import { getBundledComponentLibraryManifest } from "../../utilities/fileSystem"
 import { McpToolError } from "../toolError"
-import { assetName, findTable, id, screens } from "./workspace"
+import { assetName, findTable, id } from "./workspace"
 
 export const componentSettings = z.record(
   z
@@ -169,29 +169,6 @@ export const newComponent = ({
   _styles: { normal: {}, hover: {}, active: {}, selected: {} },
   _children: [],
 })
-
-export const checkColumnBindings = async ({
-  tableId,
-  names,
-}: {
-  tableId: string
-  names: string[]
-}) => {
-  for (const screen of await screens()) {
-    for (const component of walkComponents(screen.props)) {
-      if (component._component !== formComponent) continue
-      const binding = nativeTableBinding.safeParse(component.dataSource)
-      if (!binding.success || binding.data.tableId !== tableId) continue
-      const fields = formFields.optional().parse(component.fields)
-      const bound = fields?.map(bindingName).find(name => names.includes(name))
-      if (bound) {
-        throw new McpToolError(
-          `Remove the field binding for "${bound}" from screen "${screen._id}" before dropping its column.`
-        )
-      }
-    }
-  }
-}
 
 export const validateComponentSettings = async (component: Component) => {
   if (component._component !== formComponent) return

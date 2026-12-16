@@ -305,6 +305,66 @@ describe("/api/mcp", () => {
     ])
   })
 
+  it("only advertises additive table patches", async () => {
+    const { body } = await post().expect(200)
+    const tool = body.result.tools.find(
+      ({ name }: { name: string }) => name === "update_table"
+    )
+    expect(
+      tool.inputSchema.properties.patches.items.properties.op
+    ).toMatchObject({
+      const: "add_column",
+    })
+  })
+
+  it.each([
+    { name: "Standalone", prefix: [] },
+    {
+      name: "Mixed",
+      prefix: [
+        { op: "add_column", name: "Extra", type: "string", required: false },
+      ],
+    },
+  ])(
+    "rejects $name column removal without changing the table or its rows",
+    async ({ name, prefix }) => {
+      const table = await callTool({
+        name: "create_table",
+        args: {
+          name,
+          columns: [
+            { name: "Title", type: "string", required: true },
+            { name: "Notes", type: "string", required: false },
+          ],
+        },
+      })
+      const { tableId, tableRevision } = table
+      const row = await config.api.row.save(tableId, {
+        Title: "Test",
+        Notes: "Keep me",
+      })
+      const { body } = await post({
+        method: "tools/call",
+        params: {
+          name: "update_table",
+          arguments: {
+            tableId,
+            expectedRevision: tableRevision,
+            patches: [...prefix, { op: "remove_column", name: "Notes" }],
+          },
+        },
+      }).expect(200)
+
+      expect(body.result.isError).toBe(true)
+      expect(await callTool({ name: "get_table", args: { tableId } })).toEqual(
+        table
+      )
+      expect(await config.api.row.get(tableId, row._id!)).toMatchObject({
+        Notes: "Keep me",
+      })
+    }
+  )
+
   it("preserves table bindings when editing a screen and table across requests", async () => {
     const table = await callTool({
       name: "create_table",

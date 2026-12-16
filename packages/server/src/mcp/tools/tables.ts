@@ -7,7 +7,6 @@ import {
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { McpToolError } from "../toolError"
-import { checkColumnBindings } from "./components"
 import { assetName, findTable, id, tableSummary } from "./workspace"
 
 export const tableInput = z.strictObject({ tableId: id })
@@ -29,15 +28,12 @@ export const updateTableInput = tableInput.extend({
   expectedRevision: id,
   patches: z
     .array(
-      z.discriminatedUnion("op", [
-        z.strictObject({
-          op: z.literal("add_column"),
-          name: columnName,
-          type: columnType,
-          required: z.literal(false),
-        }),
-        z.strictObject({ op: z.literal("remove_column"), name: columnName }),
-      ])
+      z.strictObject({
+        op: z.literal("add_column"),
+        name: columnName,
+        type: columnType,
+        required: z.literal(false),
+      })
     )
     .min(1)
     .max(12),
@@ -127,49 +123,20 @@ export const updateTable = async ({
       )
     }
 
-    const names = new Set<string>()
-    const removedColumns: string[] = []
+    const names = new Set(
+      Object.keys(table.schema).map(name => name.toLowerCase())
+    )
     for (const patch of patches) {
       const key = patch.name.toLowerCase()
       if (names.has(key)) {
-        throw new McpToolError(
-          `Column "${patch.name}" has more than one patch.`
-        )
+        throw new McpToolError(`Column "${patch.name}" already exists.`)
       }
       names.add(key)
-      if (patch.op === "add_column") {
-        if (
-          Object.keys(table.schema).some(name => name.toLowerCase() === key)
-        ) {
-          throw new McpToolError(`Column "${patch.name}" already exists.`)
-        }
-        table.schema[patch.name] = {
-          name: patch.name,
-          type: patch.type,
-          constraints: { type: patch.type, presence: false },
-        }
-        continue
+      table.schema[patch.name] = {
+        name: patch.name,
+        type: patch.type,
+        constraints: { type: patch.type, presence: false },
       }
-
-      const existing = table.schema[patch.name]
-      if (
-        !Object.hasOwn(table.schema, patch.name) ||
-        !columnType.safeParse(existing.type).success ||
-        existing.autocolumn ||
-        existing.constraints?.presence ||
-        table.primaryDisplay === patch.name ||
-        table.primary?.includes(patch.name)
-      ) {
-        throw new McpToolError(
-          `Column "${patch.name}" is not a removable optional text, number, or boolean column.`
-        )
-      }
-      removedColumns.push(patch.name)
-      delete table.schema[patch.name]
-    }
-
-    if (removedColumns.length) {
-      await checkColumnBindings({ tableId, names: removedColumns })
     }
 
     await sdk.tables.update(table)
