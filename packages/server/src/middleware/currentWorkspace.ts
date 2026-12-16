@@ -16,8 +16,9 @@ import { getCachedSelf } from "../utilities/global"
 import { isApiKey, isBrowser, isPublicWebhookEndpoint } from "./utils"
 
 export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
-  // try to get the workspaceID from the request
-  let requestWorkspaceId = await utils.getWorkspaceIdFromCtx(ctx)
+  // A workspace selected by server middleware takes precedence over client input.
+  const requestWorkspaceId =
+    ctx.state.resolvedWorkspaceId ?? (await utils.getWorkspaceIdFromCtx(ctx))
   if (
     ctx.state.embedSSOWorkspaceId &&
     requestWorkspaceId !== ctx.state.embedSSOWorkspaceId

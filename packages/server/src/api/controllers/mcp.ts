@@ -6,7 +6,7 @@ import { createMcpServer } from "../../mcp/server"
 export const handleMcpRequest = async (ctx: UserCtx) => {
   const server = createMcpServer({
     workspaceId: context.getOrThrowWorkspaceId(),
-    userId: ctx.user._id,
+    userId: ctx.user.globalId,
   })
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

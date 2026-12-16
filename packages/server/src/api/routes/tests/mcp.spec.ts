@@ -262,6 +262,24 @@ describe("/api/mcp", () => {
     ])
   })
 
+  it("uses the authenticated tenant and ignores a conflicting workspace query parameter", async () => {
+    const { body } = await post({
+      method: "tools/call",
+      params: { name: "inspect_workspace", arguments: {} },
+    })
+      .set(Header.TENANT_ID, other.getTenantId())
+      .query({ appId: other.getDevWorkspaceId() })
+      .expect(Header.TENANT_ID, tenantId)
+      .expect(200)
+    expect(JSON.parse(body.result.content[0].text).apps).toEqual([
+      expect.objectContaining({ appId: config.getDefaultWorkspaceAppId() }),
+    ])
+  })
+
+  it("rejects a workspace ID injected into the JSON-RPC envelope", async () => {
+    await post().send({ appId: other.getDevWorkspaceId() }).expect(400)
+  })
+
   it("cannot fetch an app from a different workspace of the same tenant", async () => {
     const sibling = new TestConfiguration()
     try {
@@ -513,6 +531,12 @@ describe("/api/mcp", () => {
 
   it("rejects browser requests", async () => {
     await post().set("Origin", "https://example.com").expect(403)
+  })
+
+  it("hides disabled MCP before authenticating the request", async () => {
+    await withEnv({ TENANT_FEATURE_FLAGS: "" }, async () => {
+      await request.post("/api/mcp").expect(404)
+    })
   })
 
   it("requires a user API key", async () => {

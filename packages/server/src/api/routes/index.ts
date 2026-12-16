@@ -1,6 +1,7 @@
 import Router from "@koa/router"
 import { endpointGroupList } from "./endpointGroups"
 import appBackupRoutes from "./apps/backups"
+import mcpRoutes from "./mcp"
 import environmentVariableRoutes from "./environmentVariables"
 
 // just need to import routes, they'll include themselves in the
@@ -51,7 +52,7 @@ import "./workspaceHome"
 import "./workspaceFavourites"
 
 export { default as assetRoutes } from "./assets"
-export { default as mcpRoutes } from "./mcp"
+export { mcpPath } from "./mcp"
 export { default as publicRoutes } from "./public"
 export { default as staticRoutes } from "./static"
 const endpoints = endpointGroupList.listAllEndpoints()
@@ -65,4 +66,5 @@ export const mainRoutes: Router[] = [
   appRoutes,
   appBackupRoutes,
   environmentVariableRoutes,
+  mcpRoutes,
 ]

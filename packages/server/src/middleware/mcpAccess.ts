@@ -1,5 +1,5 @@
 import type { Next } from "koa"
-import { cache, context, Header, users } from "@budibase/backend-core"
+import { cache, context, Header } from "@budibase/backend-core"
 import {
   LoginMethod,
   UserStatus,
@@ -45,12 +45,16 @@ export const validateMcpRequest = async (ctx: Ctx, next: Next) => {
     ctx.status = 404
     return
   }
-  ctx.appId = binding.workspaceId
+  ctx.state.resolvedWorkspaceId = binding.workspaceId
   return next()
 }
 
 export const authorizeMcpWorkspace = async (ctx: BBContext, next: Next) => {
-  const workspaceId = ctx.appId
+  const workspaceId = ctx.state.resolvedWorkspaceId
+  if (!workspaceId) {
+    ctx.status = 404
+    return
+  }
   const tenantId = context.getTenantIDFromWorkspaceID(workspaceId)
   const { user } = ctx
   if (
@@ -59,24 +63,21 @@ export const authorizeMcpWorkspace = async (ctx: BBContext, next: Next) => {
     ctx.loginMethod !== LoginMethod.API_KEY ||
     !user?._id ||
     user.status === UserStatus.INACTIVE ||
-    user.tenantId !== tenantId ||
-    !users.isAdminOrBuilder(user, workspaceId)
+    user.tenantId !== tenantId
   ) {
     ctx.status = 403
     return
   }
 
-  return context.doInWorkspaceContext(workspaceId, async () => {
-    const metadata = await cache.workspace.getWorkspaceMetadata(workspaceId)
-    if (
-      !("appId" in metadata) ||
-      metadata.appId !== workspaceId ||
-      metadata.tenantId !== tenantId ||
-      metadata.status !== WorkspaceStatus.DEV
-    ) {
-      ctx.status = 404
-      return
-    }
-    return next()
-  })
+  const metadata = await cache.workspace.getWorkspaceMetadata(workspaceId)
+  if (
+    !("appId" in metadata) ||
+    metadata.appId !== workspaceId ||
+    metadata.tenantId !== tenantId ||
+    metadata.status !== WorkspaceStatus.DEV
+  ) {
+    ctx.status = 404
+    return
+  }
+  return next()
 }

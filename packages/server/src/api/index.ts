@@ -12,12 +12,16 @@ import { apiEnabled, automationsEnabled } from "../features"
 import { getMcpWorkspaceBindings } from "../mcp/configuration"
 import { cleanupMiddleware as cleanup } from "../middleware/cleanup"
 import { currentWorkspaceMiddleware as currentWorkspace } from "../middleware/currentWorkspace"
+import {
+  authorizeMcpWorkspace,
+  validateMcpRequest,
+} from "../middleware/mcpAccess"
 import { workspaceMigrations as migrations } from "../middleware/workspaceMigrations"
 import { getState } from "../startup"
 import {
   assetRoutes,
   mainRoutes,
-  mcpRoutes,
+  mcpPath,
   publicRoutes,
   staticRoutes,
 } from "./routes"
@@ -71,15 +75,16 @@ if (apiEnabled()) {
       "Budibase MCP disabled. Check TENANT_FEATURE_FLAGS and the multi-tenant PLATFORM_URL."
     )
   }
-  // MCP resolves its workspace from the tenant flag before the default workspace middleware.
-  router.use(mcpRoutes.routes())
 
   router
+    // Select the deployment workspace before auth and reject disabled MCP requests early.
+    .all(mcpPath, validateMcpRequest)
     .use(
       auth.buildAuthMiddleware([], {
         publicAllowed: true,
       })
     )
+    .post(mcpPath, authorizeMcpWorkspace)
     // nothing in the server should allow query string tenants
     // the server can be public anywhere, so nowhere should throw errors
     // if the tenancy has not been set, it'll have to be discovered at application layer
