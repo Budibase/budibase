@@ -3,6 +3,7 @@ import {
   BuiltinPermissionID,
   DocumentType,
   FieldType,
+  PermissionLevel,
   SourceName,
   type Workspace,
 } from "@budibase/types"
@@ -165,6 +166,11 @@ describe("workspace document IDs", () => {
       setup.structures.basicQuery(datasource._id!)
     )
     const table = await config.createTable()
+    await config.api.permission.add({
+      roleId: roles.BUILTIN_ROLE_IDS.BASIC,
+      resourceId: table._id!,
+      level: PermissionLevel.READ,
+    })
     await config.publish()
     const basicHeaders = await config.basicRoleHeaders()
 
