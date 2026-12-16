@@ -1,20 +1,17 @@
 <script lang="ts">
   import { ActionButton, AbsTooltip, Input, Icon } from "@budibase/bbui"
   import type { TranslationDetail } from "@budibase/types"
-  import { createEventDispatcher } from "svelte"
 
   interface Props {
     row: {
       key: string
       defaultValue: string
     }
+    schema: { onChange: (detail: TranslationDetail) => void }
     value?: string | null
   }
 
-  let { row, value }: Props = $props()
-  const dispatch = createEventDispatcher<{
-    buttonclick: TranslationDetail
-  }>()
+  let { row, value, schema }: Props = $props()
 
   const defaultTooltip = $derived(
     row.defaultValue ? "Default: " + row.defaultValue : "Budibase default"
@@ -29,7 +26,7 @@
         placeholder={row.defaultValue}
         quiet
         on:change={event => {
-          dispatch("buttonclick", {
+          schema.onChange({
             key: row.key,
             value: event.detail ?? "",
           })
