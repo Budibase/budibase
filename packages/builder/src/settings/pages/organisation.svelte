@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     Layout,
     Button,
@@ -10,26 +10,25 @@
   } from "@budibase/bbui"
   import { organisation } from "@/stores/portal/organisation"
   import { admin } from "@/stores/portal/admin"
-  import { writable } from "svelte/store"
 
-  const values = writable({
+  let values = $state({
     isSSOEnforced: $organisation.isSSOEnforced,
     company: $organisation.company,
     platformUrl: $organisation.platformUrl,
     analyticsEnabled: $organisation.analyticsEnabled,
   })
 
-  let loading = false
+  let loading = $state(false)
 
   async function saveConfig() {
     loading = true
 
     try {
       const config = {
-        isSSOEnforced: $values.isSSOEnforced,
-        company: $values.company ?? "",
-        platformUrl: $values.platformUrl ?? "",
-        analyticsEnabled: $values.analyticsEnabled,
+        isSSOEnforced: values.isSSOEnforced,
+        company: values.company ?? "",
+        platformUrl: values.platformUrl ?? "",
+        analyticsEnabled: values.analyticsEnabled,
       }
 
       // Update settings
@@ -45,7 +44,7 @@
   <div class="fields">
     <div class="field">
       <Label size="L">Org. name</Label>
-      <Input thin bind:value={$values.company} />
+      <Input bind:value={values.company} />
     </div>
 
     {#if !$admin.cloud}
@@ -56,13 +55,13 @@
         >
           Platform URL
         </Label>
-        <Input thin bind:value={$values.platformUrl} />
+        <Input bind:value={values.platformUrl} />
       </div>
     {/if}
     {#if !$admin.cloud}
       <div class="field">
         <Label size="L">Analytics</Label>
-        <Toggle text="" bind:value={$values.analyticsEnabled} />
+        <Toggle text="" bind:value={values.analyticsEnabled} />
       </div>
     {/if}
   </div>
