@@ -2,8 +2,8 @@ import { roles } from "@budibase/backend-core"
 import sdk from "../../sdk"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
 import { basicScreen } from "../../tests/utilities/structures"
-import { getAppStructure } from "../tools/apps"
 import { createScreen, getScreen, updateScreen } from "../tools/screens"
+import { inspectWorkspace } from "../tools/workspace"
 
 describe("MCP screens", () => {
   const config = new TestConfiguration()
@@ -32,8 +32,8 @@ describe("MCP screens", () => {
         ...basicScreen("/legacy"),
         workspaceAppId: "",
       })
-      const app = await getAppStructure({ appId })
-      expect(app.screens).toContainEqual(
+      const { screens } = await inspectWorkspace()
+      expect(screens).toContainEqual(
         expect.objectContaining({
           appId,
           screenId: screen._id,

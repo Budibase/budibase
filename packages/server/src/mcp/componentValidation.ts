@@ -1,11 +1,11 @@
 import { z } from "zod"
-import { getSettingsDefinition } from "@budibase/shared-core"
-import type {
-  Component,
-  ComponentSetting,
-  DependsOnComponentSetting,
-  Table,
-} from "@budibase/types"
+import {
+  findIllegalChild,
+  getSettingsDefinition,
+  missingComponentAncestors,
+  missingRequiredSettings,
+} from "@budibase/shared-core"
+import type { Component, ComponentSetting, Table } from "@budibase/types"
 import { resourceIdSchema } from "./schemas"
 import { McpToolError } from "./toolError"
 import { getComponentDefinitions } from "./tools/components"
@@ -81,75 +81,54 @@ const validSetting = ({
   }
 }
 
-const componentName = (type: string) => type.slice(type.lastIndexOf("/") + 1)
-
 export const createComponentValidator = () => {
   const { definitionFor } = getComponentDefinitions()
   let tables: Table[] | undefined
 
-  const validateChild = ({
-    ancestors,
-    child,
-  }: {
-    ancestors: Component[]
-    child: string
-  }) => {
-    const parent = ancestors.at(-1)!._component
-    const definition = definitionFor(parent)
-    const childName = componentName(child)
-    if (
-      !definition.hasChildren ||
-      (definition.legalDirectChildren?.length &&
-        !definition.legalDirectChildren.includes(childName))
-    ) {
-      throw new McpToolError(`"${parent}" cannot contain "${child}".`)
-    }
-    const names = ancestors.map(a => componentName(a._component))
-    for (const required of definitionFor(child).requiredAncestors ?? []) {
-      if (!names.includes(required)) {
-        throw new McpToolError(`"${child}" requires a "${required}" ancestor.`)
-      }
-    }
-    for (const { _component } of ancestors.toReversed()) {
-      if (definitionFor(_component).illegalChildren?.includes(childName)) {
-        throw new McpToolError(`"${_component}" cannot contain "${child}".`)
-      }
-      // Builder renders overlays at the top level.
-      if (["sidepanel", "modal"].includes(componentName(_component))) break
-    }
+  const validateTree = (root: Component) => {
+    const invalid = findIllegalChild({ root, definitionFor })
+    if (invalid)
+      throw new McpToolError(
+        `This screen cannot contain "${invalid}" at that position.`
+      )
   }
 
   const validateSettings = async ({
     component,
     settings,
     creating = false,
+    ancestors = [],
   }: {
     component: Component
     creating?: boolean
+    ancestors?: Component[]
     settings: Record<string, unknown>
   }) => {
     const definition = definitionFor(component._component)
     const declared = getSettingsDefinition(definition)
     if (creating) {
-      const active = (condition?: DependsOnComponentSetting) => {
-        if (!condition) return true
-        return typeof condition === "string"
-          ? !!component[condition]
-          : component[condition.setting] === condition.value
+      const parent = ancestors.at(-1)
+      if (parent && !definitionFor(parent._component).hasChildren) {
+        throw new McpToolError(
+          `"${parent._component}" cannot contain "${component._component}".`
+        )
       }
-      for (const setting of declared) {
-        if (
-          setting.required &&
-          active(setting.sectionDependsOn) &&
-          active(setting.dependsOn) &&
-          setting.defaultValue === undefined &&
-          (settings[setting.key] == null || settings[setting.key] === "")
-        ) {
-          throw new McpToolError(
-            `Missing required setting "${setting.key}" for "${component._component}".`
-          )
-        }
-      }
+      const [required] = missingComponentAncestors({
+        definition,
+        ancestors: ancestors.map(a => a._component),
+      })
+      if (required)
+        throw new McpToolError(
+          `"${component._component}" requires a "${required}" ancestor.`
+        )
+      const missing = missingRequiredSettings({
+        component,
+        settings: declared,
+      }).find(setting => setting.defaultValue === undefined)
+      if (missing)
+        throw new McpToolError(
+          `Missing required setting "${missing.key}" for "${component._component}".`
+        )
     }
     const source = declared.find(
       setting => setting.type === "table" || setting.type === "dataSource"
@@ -199,5 +178,5 @@ export const createComponentValidator = () => {
       }
     }
   }
-  return { validateChild, validateSettings }
+  return { validateTree, validateSettings }
 }

@@ -137,12 +137,19 @@ describe("/mcp", () => {
 
   it("lists available MCP tools", async () => {
     const { body } = await client.post().expect(200)
-    expect(body.result.tools).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ name: "inspect_workspace" }),
-        expect.objectContaining({ name: "update_table" }),
-      ])
-    )
+    expect(
+      body.result.tools.map((tool: { name: string }) => tool.name).sort()
+    ).toEqual([
+      "create_app",
+      "create_screen",
+      "create_table",
+      "get_component_catalog",
+      "get_screen",
+      "get_table",
+      "inspect_workspace",
+      "update_screen",
+      "update_table",
+    ])
   })
 
   it("uses the authenticated tenant despite a conflicting tenant header", async () => {
@@ -182,11 +189,16 @@ describe("/mcp", () => {
       .expect(403)
   })
 
-  it("cannot fetch an app from a sibling workspace", async () => {
+  it("cannot create a screen in a sibling workspace", async () => {
     const { body } = await client
       .toolRequest({
-        name: "get_app_structure",
-        args: { appId: sibling.getDefaultWorkspaceAppId() },
+        name: "create_screen",
+        args: {
+          appId: sibling.getDefaultWorkspaceAppId(),
+          name: "Other",
+          route: "/other",
+          components: [],
+        },
       })
       .expect(200)
     expect(body.result).toMatchObject({

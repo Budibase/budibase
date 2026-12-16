@@ -3,30 +3,13 @@ import { DefaultNewAppFontFamily } from "@budibase/shared-core"
 import { defaultAppNavigator } from "../../constants/definitions"
 import sdk from "../../sdk"
 import { projectAssignmentResult } from "../../utilities/projects"
-import { resourceIdSchema, resourceNameSchema } from "../schemas"
+import { resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
-import { screenSummary } from "./workspace"
-
-export const appInput = z.strictObject({ appId: resourceIdSchema })
 
 export const createAppInput = z.strictObject({
   name: resourceNameSchema,
   url: z.string().regex(/^\/[\w-]+$/),
 })
-
-export const getAppStructure = async ({ appId }: z.infer<typeof appInput>) => {
-  const app = (await sdk.workspaceApps.fetch()).find(app => app._id === appId)
-  if (!app) {
-    throw new McpToolError("App not found in the configured workspace.")
-  }
-  return {
-    appId: app._id,
-    name: app.name,
-    screens: (await sdk.screens.fetch())
-      .filter(screen => screen.workspaceAppId === appId)
-      .map(screenSummary),
-  }
-}
 
 const normalizeAppUrl = (url: string) => url.replace(/\/$/, "")
 

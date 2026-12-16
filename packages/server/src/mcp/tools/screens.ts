@@ -6,7 +6,6 @@ import { projectAssignmentResult } from "../../utilities/projects"
 import { createComponentValidator } from "../componentValidation"
 import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
-import { appInput } from "./apps"
 import {
   componentInput,
   componentSettings,
@@ -17,7 +16,8 @@ import { screenSummary } from "./workspace"
 
 export const screenInput = z.strictObject({ screenId: resourceIdSchema })
 
-export const createScreenInput = appInput.extend({
+export const createScreenInput = z.strictObject({
+  appId: resourceIdSchema,
   name: resourceNameSchema,
   route: z.string().regex(/^\/(?:[\w:-]+(?:\/[\w:-]+)*)?$/),
   components: z.array(componentInput).max(100),
@@ -93,11 +93,8 @@ export const createScreen = async ({
         )
       }
       const component = newComponent(definition)
-      validator.validateChild({
-        ancestors,
-        child: component._component,
-      })
       await validator.validateSettings({
+        ancestors,
         component,
         settings: definition.settings,
         creating: true,
@@ -106,6 +103,7 @@ export const createScreen = async ({
       ancestors.at(-1)!._children?.push(component)
     }
 
+    validator.validateTree(root)
     const savedResource = await sdk.screens.create({
       name,
       workspaceAppId: appId,
