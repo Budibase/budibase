@@ -11,19 +11,9 @@ import { automationQueue } from "../automations"
 import { apiEnabled, automationsEnabled } from "../features"
 import { cleanupMiddleware as cleanup } from "../middleware/cleanup"
 import { currentWorkspaceMiddleware as currentWorkspace } from "../middleware/currentWorkspace"
-import {
-  authorizeMcpWorkspace,
-  validateMcpRequest,
-} from "../middleware/mcpAccess"
 import { workspaceMigrations as migrations } from "../middleware/workspaceMigrations"
 import { getState } from "../startup"
-import {
-  assetRoutes,
-  mainRoutes,
-  mcpPath,
-  publicRoutes,
-  staticRoutes,
-} from "./routes"
+import { assetRoutes, mainRoutes, publicRoutes, staticRoutes } from "./routes"
 
 export { shutdown } from "./routes/public"
 const compress = require("koa-compress")
@@ -70,14 +60,11 @@ if (apiEnabled()) {
   router.use(assetRoutes.allowedMethods())
 
   router
-    // Select the deployment workspace before auth and reject disabled MCP requests early.
-    .all(mcpPath, validateMcpRequest)
     .use(
       auth.buildAuthMiddleware([], {
         publicAllowed: true,
       })
     )
-    .post(mcpPath, authorizeMcpWorkspace)
     // nothing in the server should allow query string tenants
     // the server can be public anywhere, so nowhere should throw errors
     // if the tenancy has not been set, it'll have to be discovered at application layer

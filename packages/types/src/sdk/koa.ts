@@ -62,11 +62,7 @@ export interface Ctx<
   request: BBRequest<RequestBody>
   body: ResponseBody
   userAgent: UserAgentContext["userAgent"]
-  state: {
-    nonce?: string
-    embedSSOWorkspaceId?: string
-    resolvedWorkspaceId?: string
-  }
+  state: { nonce?: string; embedSSOWorkspaceId?: string }
 }
 
 /**
@@ -78,6 +74,7 @@ export interface UserCtx<
   Params extends Record<string, any> = any,
 > extends Ctx<RequestBody, ResponseBody, Params> {
   user: ContextUser
+  state: { nonce?: string; embedSSOWorkspaceId?: string }
   roleId?: string
   eventEmitter?: ContextEmitter
   loginMethod?: LoginMethod

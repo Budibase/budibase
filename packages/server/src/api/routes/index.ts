@@ -52,7 +52,6 @@ import "./workspaceHome"
 import "./workspaceFavourites"
 
 export { default as assetRoutes } from "./assets"
-export { mcpPath } from "./mcp"
 export { default as publicRoutes } from "./public"
 export { default as staticRoutes } from "./static"
 const endpoints = endpointGroupList.listAllEndpoints()

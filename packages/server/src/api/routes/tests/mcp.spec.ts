@@ -249,35 +249,49 @@ describe("/api/mcp", () => {
     )
   })
 
-  it("keeps discovery scoped to the flagged workspace despite conflicting headers", async () => {
-    const { body } = await post({
-      method: "tools/call",
-      params: { name: "inspect_workspace", arguments: {} },
-    })
+  it("uses the authenticated tenant despite a conflicting tenant header", async () => {
+    await post()
       .set(Header.TENANT_ID, other.getTenantId())
-      .set(Header.WORKSPACE_ID, other.getDevWorkspaceId())
-      .expect(200)
-    expect(JSON.parse(body.result.content[0].text).apps).toEqual([
-      expect.objectContaining({ appId: config.getDefaultWorkspaceAppId() }),
-    ])
-  })
-
-  it("uses the authenticated tenant and ignores a conflicting workspace query parameter", async () => {
-    const { body } = await post({
-      method: "tools/call",
-      params: { name: "inspect_workspace", arguments: {} },
-    })
-      .set(Header.TENANT_ID, other.getTenantId())
-      .query({ appId: other.getDevWorkspaceId() })
       .expect(Header.TENANT_ID, tenantId)
       .expect(200)
-    expect(JSON.parse(body.result.content[0].text).apps).toEqual([
-      expect.objectContaining({ appId: config.getDefaultWorkspaceAppId() }),
-    ])
   })
 
-  it("rejects a workspace ID injected into the JSON-RPC envelope", async () => {
-    await post().send({ appId: other.getDevWorkspaceId() }).expect(400)
+  it("rejects a conflicting workspace header", async () => {
+    await post().set(Header.WORKSPACE_ID, other.getDevWorkspaceId()).expect(403)
+  })
+
+  it("accepts a header matching the configured workspace", async () => {
+    await post().set(Header.WORKSPACE_ID, workspaceId).expect(200)
+  })
+
+  it("rejects writes to another workspace even for a tenant admin", async () => {
+    const sibling = new TestConfiguration()
+    try {
+      sibling.tenantId = tenantId
+      sibling.csrfToken = randomBytes(16).toString("hex")
+      sibling.user = await sibling.globalUser({ admin: { global: true } })
+      await sibling.createWorkspace()
+      await post({
+        credential: await sibling.generateApiKey(sibling.user._id),
+        method: "tools/call",
+        params: {
+          name: "create_app",
+          arguments: { name: "Unapproved", url: "/unapproved" },
+        },
+      })
+        .set(Header.WORKSPACE_ID, sibling.getDevWorkspaceId())
+        .expect(403)
+    } finally {
+      sibling.end()
+    }
+  })
+
+  it("rejects a conflicting workspace query parameter", async () => {
+    await post().query({ appId: other.getDevWorkspaceId() }).expect(403)
+  })
+
+  it("rejects a conflicting workspace in the JSON-RPC envelope", async () => {
+    await post().send({ appId: other.getDevWorkspaceId() }).expect(403)
   })
 
   it("cannot fetch an app from a different workspace of the same tenant", async () => {
@@ -293,9 +307,7 @@ describe("/api/mcp", () => {
           name: "get_app_structure",
           arguments: { appId: sibling.getDefaultWorkspaceAppId() },
         },
-      })
-        .set(Header.WORKSPACE_ID, sibling.getDevWorkspaceId())
-        .expect(200)
+      }).expect(200)
       expect(body.result).toMatchObject({
         isError: true,
         content: [
@@ -314,9 +326,7 @@ describe("/api/mcp", () => {
         name: "create_app",
         arguments: { name: "Inventory", url: "/inventory" },
       },
-    })
-      .set(Header.WORKSPACE_ID, other.getDevWorkspaceId())
-      .expect(200)
+    }).expect(200)
     const inspect = {
       method: "tools/call",
       params: { name: "inspect_workspace", arguments: {} },
@@ -533,7 +543,7 @@ describe("/api/mcp", () => {
     await post().set("Origin", "https://example.com").expect(403)
   })
 
-  it("hides disabled MCP before authenticating the request", async () => {
+  it("returns 404 for disabled MCP without credentials", async () => {
     await withEnv({ TENANT_FEATURE_FLAGS: "" }, async () => {
       await request.post("/api/mcp").expect(404)
     })
