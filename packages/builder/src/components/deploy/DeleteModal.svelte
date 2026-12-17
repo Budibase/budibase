@@ -1,19 +1,26 @@
-<script>
-  import { Input, notifications } from "@budibase/bbui"
+<script lang="ts">
   import { goto as gotoStore } from "@roxi/routify"
+  import { get } from "svelte/store"
+  import { Input, notifications } from "@budibase/bbui"
   import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
   import { workspaceStore } from "@/stores/builder"
   import { workspacesStore, enrichedApps } from "@/stores/portal"
   import { API } from "@/api"
-  import { get } from "svelte/store"
 
-  $: goto = $gotoStore
+  interface Props {
+    appId: string
+    appName: string
+    onDeleteSuccess?: () => void | Promise<void>
+  }
 
-  export let appId
-  export let appName
-  export let onDeleteSuccess = async () => {}
+  let { appId, appName, onDeleteSuccess = async () => {} }: Props = $props()
 
-  let deleting = false
+  // Routify reads component context when subscribing, before deletion can unmount the modal.
+  const goto = get(gotoStore)
+
+  let deleting = $state(false)
+  let deletionModal: ConfirmDialog
+  let deletionConfirmationAppName = $state<string | null>()
 
   export const show = () => {
     deletionModal.show()
@@ -23,24 +30,17 @@
     deletionModal.hide()
   }
 
-  let deletionModal
-  let deletionConfirmationAppName
-
   const copyName = () => {
     deletionConfirmationAppName = appName
   }
 
-  const getPostDeleteRedirectPath = deletedAppId => {
+  const getPostDeleteRedirectPath = (deletedAppId: string) => {
     const nextWorkspace = get(enrichedApps).find(
       workspace => workspace.editable && workspace.devId !== deletedAppId
     )
     return nextWorkspace?.devId
       ? `/builder/workspace/${nextWorkspace.devId}`
       : "/"
-  }
-
-  const redirectAfterDeletingCurrentWorkspace = async deletedAppId => {
-    goto(getPostDeleteRedirectPath(deletedAppId))
   }
 
   const deleteApp = async () => {
@@ -71,7 +71,7 @@
       }
 
       if (deletedCurrentWorkspace) {
-        await redirectAfterDeletingCurrentWorkspace(appId)
+        goto(getPostDeleteRedirectPath(appId))
       }
     } catch (err) {
       if (!deletedSuccessfully) {
@@ -85,7 +85,6 @@
   }
 </script>
 
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 <ConfirmDialog
   bind:this={deletionModal}
   title={`Delete workspace`}
@@ -95,9 +94,7 @@
   disabled={deletionConfirmationAppName !== appName || deleting}
 >
   Are you sure you want to delete
-  <span class="app-name" role="button" tabindex={-1} on:click={copyName}>
-    {appName}
-  </span>?
+  <button type="button" class="app-name" onclick={copyName}>{appName}</button>?
 
   <br />
   Please enter the workspace name below to confirm.
@@ -107,8 +104,17 @@
 
 <style>
   .app-name {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
     cursor: pointer;
     font-weight: bold;
-    display: inline-block;
+  }
+
+  .app-name:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
 </style>

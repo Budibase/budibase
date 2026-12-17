@@ -12,31 +12,36 @@
   import * as workspaceValidation from "@budibase/frontend-core/src/utils/validation/yup/workspace"
   import { sdk } from "@budibase/shared-core"
   import type { CreateWorkspaceRequest } from "@budibase/types"
-  import { onMount } from "svelte"
-  import { get, writable } from "svelte/store"
+  import { onMount, untrack } from "svelte"
+  import { get } from "svelte/store"
 
-  export let appId: string
-  export let appName: string
-  export let onDuplicateSuccess = () => {}
+  interface Props {
+    appId: string
+    appName: string
+    onDuplicateSuccess?: () => void
+  }
+
+  let { appId, appName, onDuplicateSuccess }: Props = $props()
 
   const validation = createValidationStore()
-  const values = writable<{ name: string; url: string | null }>({
-    name: appName + " copy",
+  const defaultAppName = untrack(() => appName + " copy")
+  const values = $state<{ name: string; url: string | null }>({
+    name: defaultAppName,
     url: null,
   })
   const appPrefix = "/app"
 
-  let defaultAppName = appName + " copy"
-  let duplicating = false
+  let duplicating = $state(false)
 
-  $: {
-    const { url } = $values
-
+  const validate = () =>
     validation.check({
-      ...$values,
-      url: url?.[0] === "/" ? url.substring(1, url.length) : url,
+      ...values,
+      url: values.url?.replace(/^\//, "") ?? null,
     })
-  }
+
+  $effect(() => {
+    validate()
+  })
 
   const resolveAppName = (name: string) => {
     return name ? name.trim() : null
@@ -59,18 +64,18 @@
     if (url && !url.startsWith("/")) {
       url = `/${url}`
     }
-    $values.url = url === "" ? null : url
+    values.url = url === "" ? null : url
   }
 
   const duplicateApp = async () => {
     duplicating = true
 
     const data: CreateWorkspaceRequest = {
-      name: $values.name.trim(),
+      name: values.name.trim(),
     }
 
-    if ($values.url) {
-      data.url = $values.url.trim()
+    if (values.url) {
+      data.url = values.url.trim()
     }
 
     try {
@@ -80,7 +85,7 @@
         // Refresh for access to created applications
         await auth.getSelf()
       }
-      onDuplicateSuccess()
+      onDuplicateSuccess?.()
       notifications.success("Workspace duplicated successfully")
     } catch (err) {
       notifications.error("Error duplicating workspace")
@@ -88,36 +93,22 @@
     }
   }
 
-  const setupValidation = async () => {
+  onMount(() => {
+    nameToUrl(values.name)
     const applications = get(workspacesStore).apps
     workspaceValidation.name(validation, { workspaces: applications })
     workspaceValidation.url(validation, { workspaces: applications })
-
-    const { url } = $values
-    validation.check({
-      ...$values,
-      url: url?.[0] === "/" ? url.substring(1, url.length) : url,
-    })
-  }
-
-  $: appUrl = `${window.location.origin}${
-    $values.url
-      ? `${appPrefix}${$values.url}`
-      : `${appPrefix}${resolveAppUrl($values.name)}`
-  }`
-
-  onMount(async () => {
-    nameToUrl($values.name)
-    await setupValidation()
   })
+
+  const appUrl = $derived(
+    `${window.location.origin}${appPrefix}${values.url || resolveAppUrl(values.name)}`
+  )
 </script>
 
 <ModalContent
   title={"Duplicate Workspace"}
   onConfirm={async () => {
-    validation.check({
-      ...$values,
-    })
+    await validate()
     if ($validation.valid) {
       await duplicateApp()
     } else {
@@ -128,27 +119,25 @@
   <Layout gap="S" noPadding>
     <Input
       autofocus={true}
-      bind:value={$values.name}
+      bind:value={values.name}
       disabled={duplicating}
       error={$validation.touched.name && $validation.errors.name}
       on:blur={() => ($validation.touched.name = true)}
-      on:change={() => nameToUrl($values.name)}
+      on:change={() => nameToUrl(values.name)}
       label="Name"
       placeholder={defaultAppName}
     />
     <span>
       <Input
-        bind:value={$values.url}
+        bind:value={values.url}
         disabled={duplicating}
         error={$validation.touched.url && $validation.errors.url}
         on:blur={() => ($validation.touched.url = true)}
-        on:change={() => tidyUrl($values.url)}
+        on:change={() => tidyUrl(values.url)}
         label="URL"
-        placeholder={$values.url
-          ? $values.url
-          : `/${resolveAppUrl($values.name)}`}
+        placeholder={values.url || `/${resolveAppUrl(values.name)}`}
       />
-      {#if $values.url && $values.url !== "" && !$validation.errors.url}
+      {#if values.url && !$validation.errors.url}
         <div class="app-server" title={appUrl}>
           {appUrl}
         </div>

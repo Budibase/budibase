@@ -45,6 +45,7 @@ import {
   isSQL,
 } from "../../../integrations/utils"
 import sdk from "../../../sdk"
+import { assertTableId } from "../../../utilities/documentId"
 import { processTable } from "../../../sdk/workspace/tables/getters"
 import { runPublishWorkspaceJob, withPublishLock } from "../deploy"
 import {
@@ -163,6 +164,9 @@ export async function find(ctx: UserCtx<void, FindTableResponse>) {
 
 async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   const table = ctx.request.body
+  if (table._id) {
+    assertTableId(table._id)
+  }
   const renaming = ctx.request.body._rename
 
   const isCreate = !table._id
@@ -305,6 +309,7 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
 export async function destroy(ctx: UserCtx<void, DeleteTableResponse>) {
   const appId = ctx.appId
   const tableId = ctx.params.tableId
+  assertTableId(tableId)
   await sdk.rowActions.deleteAll(tableId)
   const deletedTable = await pickApi({ tableId }).destroy(ctx)
   await events.table.deleted(deletedTable, appId)

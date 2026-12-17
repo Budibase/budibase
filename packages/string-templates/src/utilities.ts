@@ -3,7 +3,7 @@ import { isTest, isTestingBackendJS } from "./environment"
 const ALPHA_NUMERIC_REGEX = /^[A-Za-z0-9]+$/g
 
 export const FIND_HBS_REGEX = /{{([^{].*?)}}/g
-export const FIND_ANY_HBS_REGEX = /{?{{([^{].*?)}}}?/g
+export const FIND_ANY_HBS_REGEX = /{?{{([^{][\s\S]*?)}}}?/g
 export const FIND_TRIPLE_HBS_REGEX = /{{{([^{].*?)}}}/g
 
 export const isBackendService = () => {
