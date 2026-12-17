@@ -2,13 +2,14 @@
   import { ActionButton, Button, Drawer } from "@budibase/bbui"
   import { createEventDispatcher } from "svelte"
   import OptionsDrawer from "./OptionsDrawer.svelte"
+  import { ensureOptionIds } from "./options"
 
   const dispatch = createEventDispatcher()
 
   export let value
 
   let drawer
-  let tempValue = value || []
+  let tempValue = ensureOptionIds(value)
 
   const saveOptions = async () => {
     // Filter out incomplete options, default if needed
