@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { get } from "svelte/store"
   import ExampleApp from "./_components/ExampleApp.svelte"
   import { Body, Button, Heading, Layout, Modal } from "@budibase/bbui"
   import { SplitPage } from "@budibase/frontend-core"
@@ -10,20 +11,20 @@
   import type { CreateWorkspaceResponse } from "@budibase/types"
   import { sdk } from "@budibase/shared-core"
 
-  $: goto = $gotoStore
+  const goto = get(gotoStore)
 
   let createWorkspaceModal: Modal
-  let loading = false
+  let loading = $state(false)
 
-  const initialise = async (event: CustomEvent<CreateWorkspaceResponse>) => {
+  const initialise = async (workspace: CreateWorkspaceResponse) => {
     // Refresh auth if user is not yet a builder for the created app
-    if (!sdk.users.isBuilder($auth.user, event.detail?.appId)) {
+    if (!sdk.users.isBuilder($auth.user, workspace?.appId)) {
       await auth.getSelf()
     }
     // Refresh the apps list to include the newly created app
     await workspacesStore.load()
     // Redirect to the newly created workspace
-    goto(`/builder/workspace/${event.detail.instance._id}/home`)
+    goto(`/builder/workspace/${workspace.instance._id}/home`)
   }
 </script>
 
@@ -32,7 +33,7 @@
   on:show={() => (loading = true)}
   on:hide={() => (loading = false)}
 >
-  <CreateWorkspaceModal redirectOnCreate={false} on:created={initialise} />
+  <CreateWorkspaceModal redirectOnCreate={false} onCreated={initialise} />
 </Modal>
 
 <div class="full-width">
