@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getErrorMessage } from "@/helpers/errors"
   import { API } from "@/api"
   import { initialise } from "@/stores/builder"
   import {
@@ -11,19 +12,25 @@
     Toggle,
   } from "@budibase/bbui"
   import { sdk } from "@budibase/shared-core"
-  import type { ImportToUpdateWorkspaceRequest } from "@budibase/types"
+  import type { ImportToUpdateWorkspaceRequest, UIFile } from "@budibase/types"
 
-  export let app: {
-    appId: string
-    name: string
+  interface Props {
+    app: {
+      appId: string
+      name: string
+    }
   }
 
-  let encrypted: boolean = false
-  let password: string
-  let file: File
-  $: disabled = (encrypted && !password) || !file
+  let { app }: Props = $props()
+  let encrypted = $state(false)
+  let password = $state("")
+  let file = $state<File>()
+  const disabled = $derived((encrypted && !password) || !file)
 
-  async function updateWorkspace() {
+  const updateWorkspace = async () => {
+    if (!file) {
+      return
+    }
     try {
       const body: ImportToUpdateWorkspaceRequest = {}
       if (encrypted) {
@@ -42,14 +49,16 @@
       } else {
         notifications.success("Workspace updated successfully")
       }
-    } catch (err: any) {
-      notifications.error(`Failed to update workspace - ${err.message || err}`)
+    } catch (err) {
+      const message = getErrorMessage(err)
+      notifications.error(`Failed to update workspace - ${message}`)
     }
   }
 
-  async function onFileChange(e: CustomEvent) {
-    file = e.detail?.[0]
-    encrypted = file?.name?.endsWith(".enc.tar.gz")
+  const onFileChange = (e: CustomEvent<(File | UIFile)[]>) => {
+    const [selected] = e.detail
+    file = selected instanceof File ? selected : undefined
+    encrypted = file?.name.endsWith(".enc.tar.gz") ?? false
   }
 </script>
 
@@ -57,7 +66,7 @@
   title={`Update ${app.name}`}
   confirmText="Update"
   onConfirm={updateWorkspace}
-  bind:disabled
+  {disabled}
 >
   <Body size="S">
     Updating a workspace using an export bundle will replace all tables,
