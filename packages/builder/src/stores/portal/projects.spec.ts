@@ -3,6 +3,7 @@ import {
   ResourceType,
   type FetchProjectsResponse,
   type ImportProjectResponse,
+  type ImportProjectTemplateResponse,
   type ProjectResponse,
   type UpdateProjectResponse,
 } from "@budibase/types"
@@ -20,6 +21,8 @@ vi.mock("@/api", () => {
         delete: vi.fn(),
         exportBundle: vi.fn(),
         importBundle: vi.fn(),
+        fetchTemplates: vi.fn(),
+        importTemplate: vi.fn(),
       },
     },
   }
@@ -36,14 +39,7 @@ const createProject = vi.mocked(API.projects.create)
 const updateProject = vi.mocked(API.projects.update)
 const deleteProject = vi.mocked(API.projects.delete)
 const importBundle = vi.mocked(API.projects.importBundle)
-
-const defer = <T>() => {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>(res => {
-    resolve = res
-  })
-  return { promise, resolve }
-}
+const importTemplate = vi.mocked(API.projects.importTemplate)
 
 const project = (
   id: string,
@@ -61,13 +57,13 @@ const getProjects = (store: ProjectsStore) => get(store.store)
 
 describe("ProjectsStore", () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
   })
 
   it("does not let an older fetch complete over a newer in-flight fetch", async () => {
     const store = new ProjectsStore()
-    const older = defer<FetchProjectsResponse>()
-    const newer = defer<FetchProjectsResponse>()
+    const older = Promise.withResolvers<FetchProjectsResponse>()
+    const newer = Promise.withResolvers<FetchProjectsResponse>()
 
     fetchProjects
       .mockReturnValueOnce(older.promise)
@@ -92,8 +88,8 @@ describe("ProjectsStore", () => {
 
   it("does not expose projects from the previous workspace", async () => {
     const store = new ProjectsStore()
-    const firstWorkspace = defer<FetchProjectsResponse>()
-    const secondWorkspace = defer<FetchProjectsResponse>()
+    const firstWorkspace = Promise.withResolvers<FetchProjectsResponse>()
+    const secondWorkspace = Promise.withResolvers<FetchProjectsResponse>()
 
     fetchProjects
       .mockReturnValueOnce(firstWorkspace.promise)
@@ -104,10 +100,13 @@ describe("ProjectsStore", () => {
 
     firstWorkspace.resolve({ projects: [project("first_project")] })
     await firstFetch
+    expect(store.hasFetched("app_workspace_2")).toBe(false)
     expect(getProjects(store)).toEqual([])
 
     secondWorkspace.resolve({ projects: [project("second_project")] })
     await secondFetch
+    expect(store.hasFetched("app_workspace_1")).toBe(false)
+    expect(store.hasFetched("app_workspace_2")).toBe(true)
     expect(getProjects(store)).toEqual([project("second_project")])
   })
 
@@ -145,8 +144,8 @@ describe("ProjectsStore", () => {
     fetchProjects.mockResolvedValueOnce({ projects: [existing] })
     await store.fetch()
 
-    const pendingFetch = defer<FetchProjectsResponse>()
-    const pendingImport = defer<ImportProjectResponse>()
+    const pendingFetch = Promise.withResolvers<FetchProjectsResponse>()
+    const pendingImport = Promise.withResolvers<ImportProjectResponse>()
     const importResponse: ImportProjectResponse = {
       project: project("project_1", { _rev: "2-rev" }),
       resources: {},
@@ -208,9 +207,124 @@ describe("ProjectsStore", () => {
     expect(getProjects(store)).toEqual([importResponse.project, existing])
   })
 
+  const templateResponse = (): ImportProjectTemplateResponse => ({
+    project: project("project_imported"),
+    resources: { [ResourceType.PROJECT]: ["project_imported"] },
+    unsupportedContent: [],
+    requirements: [],
+    template: {
+      key: "project/operations",
+      version: "1.0.0",
+      packageVersion: 2,
+      catalogueVersion: "2026-10-07.1",
+    },
+  })
+
+  it.each(["create", "import", "template"])(
+    "keeps the initial project list when a project is added by %s",
+    async action => {
+      const store = new ProjectsStore()
+      const initialFetch = Promise.withResolvers<FetchProjectsResponse>()
+      const existing = project("project_existing")
+      const added = project("project_imported", { _rev: "2-rev" })
+      const response = { ...templateResponse(), project: added }
+      fetchProjects.mockReturnValueOnce(initialFetch.promise)
+      createProject.mockResolvedValue({ project: added })
+      importBundle.mockResolvedValue(response)
+      importTemplate.mockResolvedValue(response)
+      const fetching = store.fetch("app_dev_current")
+
+      if (action === "create") {
+        await store.create({ name: added.name })
+      } else if (action === "import") {
+        await store.importProject(new File(["project"], "project.tar.gz"))
+      } else {
+        await store.importTemplate({
+          templateKey: "project/operations",
+          workspaceId: "app_dev_current",
+        })
+      }
+      initialFetch.resolve({
+        projects: [existing, { ...added, _rev: "1-rev" }],
+      })
+      await fetching
+
+      expect(getProjects(store)).toEqual([existing, added])
+      expect(store.hasFetched()).toBe(true)
+    }
+  )
+
+  it("imports into the selected destination without changing current projects", async () => {
+    const store = new ProjectsStore()
+    const current = project("project_current")
+    const response = templateResponse()
+    importTemplate.mockResolvedValue(response)
+    fetchProjects.mockResolvedValue({ projects: [current] })
+    await store.fetch("app_dev_current")
+
+    await expect(
+      store.importTemplate({
+        templateKey: "project/operations",
+        workspaceId: "app_dev_destination",
+      })
+    ).resolves.toEqual(response)
+
+    expect(importTemplate).toHaveBeenCalledWith({
+      templateKey: "project/operations",
+      workspaceId: "app_dev_destination",
+    })
+    expect(getProjects(store)).toEqual([current])
+  })
+
+  it("keeps a template import when an older fetch finishes afterwards", async () => {
+    const store = new ProjectsStore()
+    const current = project("project_current")
+    const response = templateResponse()
+    const staleFetch = Promise.withResolvers<FetchProjectsResponse>()
+    fetchProjects
+      .mockResolvedValueOnce({ projects: [current] })
+      .mockReturnValueOnce(staleFetch.promise)
+    importTemplate.mockResolvedValue(response)
+    await store.fetch("app_dev_current")
+    const fetching = store.fetch("app_dev_current")
+
+    await store.importTemplate({
+      templateKey: "project/operations",
+      workspaceId: "app_dev_current",
+    })
+    staleFetch.resolve({ projects: [current] })
+    await fetching
+
+    expect(getProjects(store)).toEqual([current, response.project])
+  })
+
+  it("does not let a late template import discard the next workspace's fetch", async () => {
+    const store = new ProjectsStore()
+    const importing = Promise.withResolvers<ImportProjectTemplateResponse>()
+    const nextFetch = Promise.withResolvers<FetchProjectsResponse>()
+    const nextProject = project("next_workspace_project")
+    fetchProjects
+      .mockResolvedValueOnce({ projects: [] })
+      .mockReturnValueOnce(nextFetch.promise)
+    importTemplate.mockReturnValueOnce(importing.promise)
+    await store.fetch("app_dev_current")
+    const importPromise = store.importTemplate({
+      templateKey: "project/operations",
+      workspaceId: "app_dev_current",
+    })
+    const fetching = store.fetch("app_dev_next")
+
+    importing.resolve(templateResponse())
+    await importPromise
+    nextFetch.resolve({ projects: [nextProject] })
+    await fetching
+
+    expect(getProjects(store)).toEqual([nextProject])
+  })
+
   it("does not let an in-flight fetch overwrite a created project", async () => {
     const store = new ProjectsStore()
-    const fetch = defer<FetchProjectsResponse>()
+    const fetch = Promise.withResolvers<FetchProjectsResponse>()
     const alpha = project("project_alpha", { name: "Alpha" })
     const zulu = project("project_zulu", { name: "Zulu" })
     const created = project("project_bravo", { name: "Bravo" })
@@ -229,7 +343,7 @@ describe("ProjectsStore", () => {
 
   it("does not let an in-flight fetch overwrite an updated project", async () => {
     const store = new ProjectsStore()
-    const fetch = defer<FetchProjectsResponse>()
+    const fetch = Promise.withResolvers<FetchProjectsResponse>()
     const alpha = project("project_alpha", { name: "Alpha" })
     const original = project("project_charlie", { name: "Charlie" })
     const updated: ProjectResponse = {
@@ -258,7 +372,7 @@ describe("ProjectsStore", () => {
 
   it("does not let an in-flight fetch re-add a deleted project", async () => {
     const store = new ProjectsStore()
-    const fetch = defer<FetchProjectsResponse>()
+    const fetch = Promise.withResolvers<FetchProjectsResponse>()
     const deleted = project("project_1")
     const retained = project("project_2")
 
@@ -277,7 +391,7 @@ describe("ProjectsStore", () => {
 
   const createStoreWithPendingWorkspaceFetch = async () => {
     const store = new ProjectsStore()
-    const pendingFetch = defer<FetchProjectsResponse>()
+    const pendingFetch = Promise.withResolvers<FetchProjectsResponse>()
     const original = project("project_1")
     const secondWorkspaceProject = project("workspace_2_project")
     fetchProjects
@@ -290,7 +404,7 @@ describe("ProjectsStore", () => {
   it("does not let a late update discard the next workspace's fetch", async () => {
     const { store, pendingFetch, original, secondWorkspaceProject } =
       await createStoreWithPendingWorkspaceFetch()
-    const pendingUpdate = defer<UpdateProjectResponse>()
+    const pendingUpdate = Promise.withResolvers<UpdateProjectResponse>()
     updateProject.mockReturnValueOnce(pendingUpdate.promise)
 
     const updatePromise = store.updateProject(original)
@@ -306,7 +420,7 @@ describe("ProjectsStore", () => {
   it("does not let a late delete discard the next workspace's fetch", async () => {
     const { store, pendingFetch, original, secondWorkspaceProject } =
       await createStoreWithPendingWorkspaceFetch()
-    const pendingDelete = defer<void>()
+    const pendingDelete = Promise.withResolvers<void>()
     deleteProject.mockReturnValueOnce(pendingDelete.promise)
 
     const deletePromise = store.deleteProject(original._id, original._rev)

@@ -19,6 +19,7 @@
   import HomeTable from "./_components/HomeTable.svelte"
   import ImportProjectModal from "./_components/ImportProjectModal.svelte"
   import ImportProjectResultModal from "./_components/ImportProjectResultModal.svelte"
+  import ProjectTemplateFlow from "./_components/ProjectTemplateFlow.svelte"
   import ProjectReadme from "./_components/ProjectReadme.svelte"
   import {
     workspaceStore,
@@ -33,6 +34,7 @@
     agentsStore,
     workspacesStore,
     auth,
+    featureFlags,
     licensing,
     projectsStore,
   } from "@/stores/portal"
@@ -49,6 +51,7 @@
     notifications,
   } from "@budibase/bbui"
   import {
+    FeatureFlag,
     type UpdateProjectAssignmentRequest,
     type UIAutomation,
     type UIWorkspaceApp,
@@ -72,7 +75,7 @@
   import { sdk } from "@budibase/shared-core"
   import CreateTableModal from "@/components/backend/TableNavigator/modals/CreateTableModal.svelte"
   import { goto as gotoStore, url as urlStore } from "@roxi/routify"
-  import { onMount, tick } from "svelte"
+  import { onDestroy, onMount, tick } from "svelte"
   import {
     buildHomeRows,
     filterHomeRows,
@@ -129,6 +132,8 @@
   let projectRemoval: { row: HomeRow; project: ProjectResponse } | undefined
   let exportProjectModal: ModalAPI
   let importProjectModal: ModalAPI
+  let projectTemplateFlow: ProjectTemplateFlow
+  let homeProjectTabs: HomeProjectTabs
   let importProjectResultModal: ModalAPI
   let importResult: ImportProjectResponse | undefined
   let isSetupReview = false
@@ -153,10 +158,12 @@
   let highlightedRowId: string | null = null
 
   let hasMounted = false
+  let isDestroyed = false
 
   const favourites = workspaceFavouriteStore.lookup
   $: currentUserId = $auth.user?._id || ""
   $: canEditProjectNotes = sdk.users.hasBuilderPermissions($auth.user)
+  $: templatesEnabled = $featureFlags[FeatureFlag.TEMPLATES]
   $: canAssignProject = $projectsStore.length > 0
   $: initialProjectIds = selectedProjectId ? [selectedProjectId] : []
   $: selectedProjectResource = projectAssignmentRow
@@ -637,6 +644,7 @@
         ? await projectsStore.fetch(workspaceId)
         : await projectsStore.ensureFetched(workspaceId)
       if (
+        isDestroyed ||
         selectedProjectId !== projectId ||
         $workspaceStore.appId !== workspaceId
       ) {
@@ -657,6 +665,48 @@
     }
   }
 
+  const completeProjectImport = async ({
+    response,
+    workspaceId,
+  }: {
+    response: ImportProjectResponse
+    workspaceId: string
+  }) => {
+    if (isDestroyed || workspaceId !== $workspaceStore.appId) {
+      return
+    }
+    const projectId = response.project._id
+    const showImportResult =
+      response.requirements.length > 0 ||
+      response.unsupportedContent.length > 0 ||
+      !!response.dataImport
+    if (!showImportResult) {
+      notifications.success(`Imported project '${response.project.name}'`)
+    }
+    selectedProjectId = projectId
+    typeFilter = "all"
+    searchTerm = ""
+    importResult = response
+    isSetupReview = false
+    try {
+      await workspaceStore.refresh()
+    } catch (error) {
+      if (isDestroyed || workspaceId !== $workspaceStore.appId) {
+        return
+      }
+      console.error(error)
+      notifications.warning(
+        "Project imported, but some resources could not be refreshed. Reload the workspace to see all imported resources."
+      )
+    }
+    if (isDestroyed || workspaceId !== $workspaceStore.appId) {
+      return
+    }
+    if (showImportResult) {
+      importProjectResultModal?.show()
+    }
+  }
+
   const handleImportProject = async ({
     file,
     encryptPassword,
@@ -664,34 +714,16 @@
     file: File
     encryptPassword?: string
   }) => {
+    const workspaceId = $workspaceStore.appId
     try {
       const response = await projectsStore.importProject(file, {
         encryptPassword,
       })
+      if (isDestroyed || workspaceId !== $workspaceStore.appId) {
+        return
+      }
       importProjectModal?.hide()
-      const showImportResult =
-        response.requirements.length > 0 ||
-        response.unsupportedContent.length > 0 ||
-        !!response.dataImport
-      if (!showImportResult) {
-        notifications.success(`Imported project '${response.project.name}'`)
-      }
-      selectedProjectId = response.project._id
-      typeFilter = "all"
-      searchTerm = ""
-      importResult = response
-      isSetupReview = false
-      try {
-        await workspaceStore.refresh()
-      } catch (error) {
-        console.error(error)
-        notifications.warning(
-          "Project imported, but some resources could not be refreshed. Reload the workspace to see all imported resources."
-        )
-      }
-      if (showImportResult) {
-        importProjectResultModal?.show()
-      }
+      await completeProjectImport({ response, workspaceId })
     } catch (error) {
       console.error(error)
       notifications.error(getErrorMessage(error) || "Unable to import project")
@@ -980,7 +1012,7 @@
     : undefined
   $: if (
     selectedProjectId &&
-    projectsStore.hasFetched() &&
+    projectsStore.hasFetched($workspaceStore.appId) &&
     !projectLookup[selectedProjectId]
   ) {
     selectedProjectId = ""
@@ -1064,6 +1096,10 @@
     return `${name} - Automation stopped`
   }
 
+  onDestroy(() => {
+    isDestroyed = true
+  })
+
   onMount(async () => {
     const workspaceId = $workspaceStore.appId
     if (!workspaceId) {
@@ -1102,7 +1138,7 @@
     })
 
     await agentsStore.fetchAgents()
-    if (setupRequest && projectsStore.hasFetched()) {
+    if (setupRequest && projectsStore.hasFetched(workspaceId)) {
       await openProjectSetup({ refresh: false })
     }
   })
@@ -1172,8 +1208,10 @@
 
     <div class="project-resources">
       <HomeProjectTabs
+        bind:this={homeProjectTabs}
         projects={$projectsStore}
         {selectedProjectId}
+        {templatesEnabled}
         onSelect={projectId => (selectedProjectId = projectId)}
         onCreateProject={createProject}
         onEditProject={editProject}
@@ -1186,6 +1224,7 @@
           (!!selectedProject.readme?.trim() || canEditProjectNotes)}
         onReadProjectNotes={readProjectNotes}
         exportProjectDisabled={selectedProjectExportDisabled}
+        onUseTemplate={() => projectTemplateFlow?.showGallery()}
       />
 
       {#if !readingProjectNotes}
@@ -1319,6 +1358,14 @@
     <ImportProjectModal onConfirm={handleImportProject} />
   {/key}
 </Modal>
+
+<ProjectTemplateFlow
+  bind:this={projectTemplateFlow}
+  currentWorkspaceId={$workspaceStore.appId}
+  currentWorkspaceName={$workspaceStore.name}
+  onImported={completeProjectImport}
+  onGalleryClose={() => homeProjectTabs?.focusCreateAction()}
+/>
 
 <Modal bind:this={importProjectResultModal}>
   {#if importResult}
