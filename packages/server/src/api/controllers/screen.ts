@@ -2,6 +2,7 @@ import { context, events, roles } from "@budibase/backend-core"
 import { sdk as sharedSdk } from "@budibase/shared-core"
 import {
   DeleteScreenResponse,
+  DocumentType,
   FetchScreenResponse,
   SaveScreenRequest,
   SaveScreenResponse,
@@ -11,6 +12,7 @@ import {
   UserCtx,
 } from "@budibase/types"
 import sdk from "../../sdk"
+import { assertDocumentIdType } from "../../utilities/documentId"
 import {
   projectAssignmentResult,
   withoutProjectAssignmentResult,
@@ -37,6 +39,10 @@ async function saveUnlocked(
   const { navigationLinkLabel, ...screen } = withoutProjectAssignmentResult(
     ctx.request.body
   )
+
+  if (screen._id) {
+    assertDocumentIdType(screen._id, DocumentType.SCREEN)
+  }
 
   const owningWorkspaceApp = await sdk.workspaceApps.get(screen.workspaceAppId)
   if (!owningWorkspaceApp) {
@@ -117,6 +123,7 @@ export async function save(
 export async function destroy(ctx: UserCtx<void, DeleteScreenResponse>) {
   const db = context.getWorkspaceDB()
   const id = ctx.params.screenId
+  assertDocumentIdType(id, DocumentType.SCREEN)
   const screen = await db.get<Screen>(id)
 
   await db.remove(id, ctx.params.screenRev)

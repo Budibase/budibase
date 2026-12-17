@@ -14,6 +14,7 @@ import { mocks, structures } from "@budibase/backend-core/tests"
 import { quotas } from "@budibase/pro"
 import { encodeJSBinding } from "@budibase/string-templates"
 import {
+  type PWAManifest,
   type Workspace,
   AppFontFamily,
   BuiltinPermissionID,
@@ -1602,6 +1603,19 @@ describe("/applications", () => {
       expect(events.app.updated).toHaveBeenCalledTimes(1)
     })
 
+    const pwaManifest = (sources: string[]): PWAManifest => ({
+      name: "Test App",
+      short_name: "TestApp",
+      description: "Test app description",
+      background_color: "#FFFFFF",
+      theme_color: "#4285F4",
+      display: "standalone",
+      start_url: "/",
+      scope: "/",
+      screenshots: [],
+      icons: sources.map(src => ({ src, sizes: "192x192", type: "image/png" })),
+    })
+
     it("should delete removed pwa icons from object storage", async () => {
       const appId = config.getProdWorkspaceId()
       const iconOne = `${appId}/pwa/icon-one.png`
@@ -1609,76 +1623,77 @@ describe("/applications", () => {
       const foreignIcon = `app_prod_foreign/pwa/icon-foreign.png`
 
       await objectStore.upload({
-        bucket: "apps",
+        bucket: ObjectStoreBuckets.APPS,
         filename: iconOne,
         body: Buffer.from("icon-one"),
         type: "image/png",
       })
 
       await objectStore.upload({
-        bucket: "apps",
+        bucket: ObjectStoreBuckets.APPS,
         filename: iconTwo,
         body: Buffer.from("icon-two"),
         type: "image/png",
       })
 
       await objectStore.upload({
-        bucket: "apps",
+        bucket: ObjectStoreBuckets.APPS,
         filename: foreignIcon,
         body: Buffer.from("icon-foreign"),
         type: "image/png",
       })
 
       await config.api.workspace.update(workspace.appId, {
-        pwa: {
-          name: "Test App",
-          short_name: "TestApp",
-          description: "Test app description",
-          background_color: "#FFFFFF",
-          theme_color: "#4285F4",
-          display: "standalone",
-          start_url: "/",
-          scope: "/",
-          screenshots: [],
-          icons: [
-            {
-              src: iconOne,
-              sizes: "192x192",
-              type: "image/png",
-            },
-            {
-              src: iconTwo,
-              sizes: "512x512",
-              type: "image/png",
-            },
-            {
-              src: foreignIcon,
-              sizes: "256x256",
-              type: "image/png",
-            },
-          ],
-        },
+        pwa: pwaManifest([iconOne, iconTwo]),
       })
 
       await config.api.workspace.update(workspace.appId, {
-        pwa: {
-          name: "Test App",
-          short_name: "TestApp",
-          description: "Test app description",
-          background_color: "#FFFFFF",
-          theme_color: "#4285F4",
-          display: "standalone",
-          start_url: "/",
-          scope: "/",
-          screenshots: [],
-          icons: [],
-        },
+        pwa: pwaManifest([]),
       })
 
       const fileEtags = await getAppObjectStorageEtags(appId)
       expect(fileEtags[`pwa/icon-one.png`]).toBeUndefined()
       expect(fileEtags[`pwa/icon-two.png`]).toBeUndefined()
-      expect(await objectStore.objectExists("apps", foreignIcon)).toBe(true)
+      expect(
+        await objectStore.objectExists(ObjectStoreBuckets.APPS, foreignIcon)
+      ).toBe(true)
+    })
+
+    it("rejects a PWA icon from another workspace", async () => {
+      await config.api.workspace.update(
+        workspace.appId,
+        { pwa: pwaManifest(["app_prod_foreign/pwa/private.png"]) },
+        { status: 400 }
+      )
+    })
+
+    it("rejects a PWA icon outside the current workspace's PWA folder", async () => {
+      const src = `${config.getProdWorkspaceId()}/attachments/private.png`
+      await config.api.workspace.update(
+        workspace.appId,
+        { pwa: pwaManifest([src]) },
+        { status: 400 }
+      )
+    })
+
+    it("saves signed PWA icons after filtering invalid legacy sources", async () => {
+      const icon = `${config.getProdWorkspaceId()}/pwa/icon.png`
+      await config.doInContext(workspace.appId, async () => {
+        const metadata = await sdk.workspaces.metadata.get()
+        await context.getWorkspaceDB().put({
+          ...metadata,
+          pwa: pwaManifest(["app_prod_foreign/pwa/private.png", icon]),
+        })
+      })
+
+      const { application } = await config.api.workspace.getAppPackage(
+        workspace.appId
+      )
+      const saved = await config.api.workspace.update(workspace.appId, {
+        pwa: application.pwa,
+      })
+
+      expect(saved.pwa?.icons).toEqual(pwaManifest([icon]).icons)
     })
 
     it("trims workspace name before saving when updating", async () => {

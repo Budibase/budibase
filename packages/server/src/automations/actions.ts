@@ -7,7 +7,6 @@ import * as executeScript from "./steps/executeScript"
 import * as executeScriptV2 from "./steps/executeScriptV2"
 import * as executeQuery from "./steps/executeQuery"
 import * as apiRequest from "./steps/apiRequest"
-import * as outgoingWebhook from "./steps/outgoingWebhook"
 import * as serverLog from "./steps/serverLog"
 import * as discord from "./steps/discord"
 import * as slack from "./steps/slack"
@@ -56,7 +55,6 @@ const ACTION_IMPLS: ActionImplType = {
   UPDATE_ROW: updateRow.run,
   DELETE_ROW: deleteRow.run,
   QUERY_ROWS: queryRow.run,
-  OUTGOING_WEBHOOK: outgoingWebhook.run,
   EXECUTE_SCRIPT: executeScript.run,
   EXECUTE_SCRIPT_V2: executeScriptV2.run,
   EXECUTE_QUERY: executeQuery.run,
@@ -93,7 +91,6 @@ export const BUILTIN_ACTION_DEFINITIONS: Record<
   UPDATE_ROW: automations.steps.updateRow.definition,
   DELETE_ROW: automations.steps.deleteRow.definition,
   QUERY_ROWS: automations.steps.queryRows.definition,
-  OUTGOING_WEBHOOK: automations.steps.outgoingWebhook.definition,
   EXECUTE_SCRIPT: automations.steps.executeScript.definition,
   EXECUTE_SCRIPT_V2: automations.steps.executeScriptV2.definition,
   EXECUTE_QUERY: automations.steps.executeQuery.definition,

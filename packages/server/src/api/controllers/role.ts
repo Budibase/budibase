@@ -111,7 +111,7 @@ export async function save(ctx: UserCtx<SaveRoleRequest, SaveRoleResponse>) {
   }
 
   if (
-    Object.values(roles.BUILTIN_ROLE_IDS).some(builtin =>
+    Object.keys(roles.getBuiltinRoles()).some(builtin =>
       roles.roleIDsAreEqual(_id!, builtin)
     )
   ) {

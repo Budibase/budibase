@@ -1,5 +1,4 @@
-<script>
-  import { workspaceStore, initialise } from "@/stores/builder"
+<script lang="ts">
   import {
     Body,
     Button,
@@ -13,9 +12,18 @@
 
   import { API } from "@/api"
   import { CHANGELOG_URL } from "@/constants"
+  import { getErrorMessage } from "@/helpers/errors"
+  import { workspaceStore, initialise } from "@/stores/builder"
   import { admin } from "@/stores/portal"
 
-  const formatClientVersionForDisplay = version =>
+  interface Props {
+    onComplete?: () => void
+    hideIcon?: boolean
+  }
+
+  let { onComplete = () => {}, hideIcon = false }: Props = $props()
+
+  const formatClientVersionForDisplay = (version?: string) =>
     version?.replace(/-cloud(?:\.\d+)?$/, "")
 
   export function show() {
@@ -26,24 +34,25 @@
     updateModal.hide()
   }
 
-  export let onComplete = () => {}
-  export let hideIcon = false
+  let updateModal: Modal
 
-  let updateModal
-
-  $: appId = $workspaceStore.appId
-  $: updateAvailable =
-    ($workspaceStore.upgradableVersion &&
-      $workspaceStore.version &&
-      $workspaceStore.upgradableVersion !== $workspaceStore.version) ||
-    $admin.isDev
-  $: revertAvailable = $workspaceStore.revertableVersion != null
-  $: displayedVersion = formatClientVersionForDisplay($workspaceStore.version)
-  $: displayedUpgradableVersion = formatClientVersionForDisplay(
-    $workspaceStore.upgradableVersion
+  const appId = $derived($workspaceStore.appId)
+  const updateAvailable = $derived(
+    Boolean(
+      $workspaceStore.upgradableVersion &&
+        $workspaceStore.version &&
+        $workspaceStore.upgradableVersion !== $workspaceStore.version
+    ) || $admin.isDev
   )
-  $: displayedRevertableVersion = formatClientVersionForDisplay(
-    $workspaceStore.revertableVersion
+  const revertAvailable = $derived($workspaceStore.revertableVersion != null)
+  const displayedVersion = $derived(
+    formatClientVersionForDisplay($workspaceStore.version)
+  )
+  const displayedUpgradableVersion = $derived(
+    formatClientVersionForDisplay($workspaceStore.upgradableVersion)
+  )
+  const displayedRevertableVersion = $derived(
+    formatClientVersionForDisplay($workspaceStore.revertableVersion)
   )
 
   const refreshAppPackage = async () => {
@@ -66,12 +75,12 @@
       )
       onComplete()
     } catch (err) {
-      notifications.error(err?.message || err || "Error updating app")
+      notifications.error(getErrorMessage(err || "Error updating app"))
     }
     updateModal.hide()
   }
 
-  let reverting = false
+  let reverting = $state(false)
   const revert = async () => {
     reverting = true
     try {
@@ -83,7 +92,7 @@
         `Workspace reverted successfully to version ${formatClientVersionForDisplay($workspaceStore.revertableVersion)}`
       )
     } catch (err) {
-      notifications.error(err?.message || err || "Error reverting app")
+      notifications.error(getErrorMessage(err || "Error reverting app"))
     } finally {
       reverting = false
     }
@@ -92,7 +101,7 @@
 </script>
 
 {#if !hideIcon && updateAvailable}
-  <StatusLight hoverable on:click={updateModal.show} notice>Update</StatusLight>
+  <StatusLight hoverable on:click={show} notice>Update</StatusLight>
 {/if}
 <Modal bind:this={updateModal}>
   <ModalContent

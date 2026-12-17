@@ -317,7 +317,7 @@ if (descriptions.length) {
 
         it("fails to create a row for a table that does not exist", async () => {
           await expectRowUsage(0, async () => {
-            await config.api.row.save("1234567", {}, { status: 404 })
+            await config.api.row.save("ta_unknown", {}, { status: 404 })
           })
         })
 
@@ -1135,7 +1135,7 @@ if (descriptions.length) {
         })
 
         it("returns 404 when table does not exist", async () => {
-          await config.api.row.fetch("1234567", { status: 404 })
+          await config.api.row.fetch("ta_unknown", { status: 404 })
         })
       })
 
@@ -2863,7 +2863,7 @@ if (descriptions.length) {
             name: "foo",
           })
           await config.api.row.exportRows(
-            "1234567",
+            "ta_unknown",
             { rows: [existing._id!] },
             RowExportFormat.JSON,
             { status: 404 }
