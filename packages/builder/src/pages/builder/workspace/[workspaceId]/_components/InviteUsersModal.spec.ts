@@ -118,7 +118,7 @@ vi.mock("@budibase/bbui", async importOriginal => {
     ModalContent: MockModalContent,
     Multiselect: MockSelect,
     PillInput: actual.PillInput,
-    RadioGroup: MockSelect,
+    RadioGroup: actual.RadioGroup,
     Select: MockSelect,
     Avatar: MockBody,
     Helpers: {
@@ -291,6 +291,44 @@ describe("InviteUsersModal", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Invite users" })).toBeEnabled()
     })
+  })
+
+  it("keeps the password option in place until the click commits the pending email", async () => {
+    render(InviteUsersModal, { props: { onHide: vi.fn() } })
+    const input = getEmailInput()
+    input.focus()
+    await fireEvent.input(input, {
+      target: { value: "first@example.com,second@example.com" },
+    })
+
+    const password = screen.getAllByRole("radio")[1]
+    // jsdom has no layout, so check that mousedown cannot blur and resize the picker.
+    expect(await fireEvent.mouseDown(password)).toBe(false)
+    await fireEvent.click(password)
+    await fireEvent.click(screen.getByRole("button", { name: "Invite users" }))
+
+    await waitFor(() => {
+      expect(usersMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          users: [
+            expect.objectContaining({ email: "first@example.com" }),
+            expect.objectContaining({ email: "second@example.com" }),
+          ],
+        })
+      )
+    })
+    expect(usersMock.invite).not.toHaveBeenCalled()
+  })
+
+  it("allows normal radio focus when all emails are committed", async () => {
+    render(InviteUsersModal, { props: { onHide: vi.fn() } })
+    await fireEvent.input(getEmailInput(), {
+      target: { value: "first@example.com," },
+    })
+
+    expect(await fireEvent.mouseDown(screen.getAllByRole("radio")[1])).toBe(
+      true
+    )
   })
 
   it("adds an existing user from the email suggestions", async () => {
