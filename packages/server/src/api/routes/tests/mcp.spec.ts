@@ -199,7 +199,20 @@ describe("/mcp", () => {
   })
 
   it("requires a user API key", async () => {
-    await request.post("/mcp").expect("WWW-Authenticate", "Bearer").expect(401)
+    await request
+      .post("/mcp")
+      .set("Host", config.tenantHost())
+      .expect("WWW-Authenticate", "Bearer")
+      .expect(401)
+  })
+
+  it("does not challenge an unconfigured host when another tenant has MCP enabled", async () => {
+    await withEnv(
+      { TENANT_FEATURE_FLAGS: `${tenantId}:MCP=${workspaceId}` },
+      async () => {
+        await request.post("/mcp").set("Host", other.tenantHost()).expect(404)
+      }
+    )
   })
 
   it("lists only resources from the configured workspace", async () => {

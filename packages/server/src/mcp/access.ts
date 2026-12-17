@@ -2,10 +2,7 @@ import { cache, Header, users } from "@budibase/backend-core"
 import { LoginMethod, UserStatus, type UserCtx } from "@budibase/types"
 import { WorkspaceStatus } from "../db/utils"
 import { processUser } from "../utilities/global"
-import {
-  findMcpWorkspaceBinding,
-  getMcpWorkspaceBindings,
-} from "./configuration"
+import { findMcpWorkspaceBinding } from "./configuration"
 
 const hasMcpCredentials = (ctx: UserCtx) => {
   const apiKey = ctx.get(Header.API_KEY)
@@ -14,8 +11,8 @@ const hasMcpCredentials = (ctx: UserCtx) => {
 }
 
 export const authorizeMcpWorkspace = async (ctx: UserCtx) => {
-  const bindings = getMcpWorkspaceBindings()
-  if (!bindings.length) {
+  const binding = findMcpWorkspaceBinding(ctx.get("Host"))
+  if (!binding) {
     ctx.status = 404
     return
   }
@@ -27,12 +24,6 @@ export const authorizeMcpWorkspace = async (ctx: UserCtx) => {
   if (!hasMcpCredentials(ctx)) {
     ctx.set("WWW-Authenticate", "Bearer")
     ctx.status = 401
-    return
-  }
-
-  const binding = findMcpWorkspaceBinding({ bindings, host: ctx.get("Host") })
-  if (!binding) {
-    ctx.status = 404
     return
   }
 
