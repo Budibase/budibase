@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import { Header, setEnv, withEnv } from "@budibase/backend-core"
 import { InternalTable } from "@budibase/types"
 import { createMcpClient, type McpTestClient } from "../../../mcp/tests/client"
@@ -49,17 +49,19 @@ describe("/mcp", () => {
   })
 
   it("logs unexpected errors without exposing them to the client", async () => {
+    const correlationId = randomUUID()
     const error = new Error("Internal database failure")
     const log = jest.spyOn(console, "error").mockImplementation(() => {})
     jest.mocked(inspectWorkspace).mockRejectedValueOnce(error)
     try {
       const { body } = await client
         .toolRequest({ name: "inspect_workspace" })
+        .set(Header.CORRELATION_ID, correlationId)
         .expect(200)
       expect(body.result).toMatchObject({
         isError: true,
         content: [
-          { text: "Tool failed. Inspect the workspace before retrying." },
+          { text: `Workspace inspection failed. Reference: ${correlationId}` },
         ],
       })
       expect(log).toHaveBeenCalledWith(

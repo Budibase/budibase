@@ -1,4 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { validate as isValidUUID } from "uuid"
+import { logging } from "@budibase/backend-core"
 import { inspectWorkspace } from "./tools/workspace"
 
 export const createMcpServer = ({
@@ -28,15 +30,11 @@ export const createMcpServer = ({
         return { content: [{ type: "text", text: JSON.stringify(result) }] }
       } catch (error) {
         console.error("Budibase MCP tool failed", details, error)
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: "Tool failed. Inspect the workspace before retrying.",
-            },
-          ],
-        }
+        const correlationId = logging.correlation.getId()
+        const text = isValidUUID(correlationId)
+          ? `Workspace inspection failed. Reference: ${correlationId}`
+          : "Workspace inspection failed."
+        return { isError: true, content: [{ type: "text", text }] }
       }
     }
   )
