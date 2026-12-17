@@ -1,6 +1,7 @@
 import type TestConfiguration from "../../tests/utilities/TestConfiguration"
 
 interface ToolCall {
+  credential?: string
   workspaceId?: string
   name: string
   args?: Record<string, unknown>
@@ -25,8 +26,14 @@ export const createMcpClient = async (config: TestConfiguration) => {
       .set("Accept", "application/json, text/event-stream")
       .send({ jsonrpc: "2.0", id: 1, method, params })
 
-  const toolRequest = ({ name, args = {}, workspaceId }: ToolCall) =>
+  const toolRequest = ({
+    name,
+    args = {},
+    credential,
+    workspaceId,
+  }: ToolCall) =>
     post({
+      credential,
       workspaceId,
       method: "tools/call",
       params: { name, arguments: args },

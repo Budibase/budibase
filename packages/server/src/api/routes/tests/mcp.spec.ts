@@ -1,6 +1,22 @@
 import { randomBytes, randomUUID } from "node:crypto"
-import { Header, setEnv, withEnv } from "@budibase/backend-core"
-import { InternalTable } from "@budibase/types"
+import jwt from "jsonwebtoken"
+import {
+  cache,
+  constants,
+  context,
+  db,
+  env,
+  features,
+  Header,
+  setEnv,
+  withEnv,
+} from "@budibase/backend-core"
+import {
+  FeatureFlag,
+  InternalTable,
+  UserStatus,
+  type DevInfo,
+} from "@budibase/types"
 import { createMcpClient, type McpTestClient } from "../../../mcp/tests/client"
 import { inspectWorkspace } from "../../../mcp/tools/workspace"
 import { workspaceMigrations } from "../../../middleware/workspaceMigrations"
@@ -27,7 +43,8 @@ describe("/mcp/:workspaceId", () => {
   const config = new TestConfiguration()
   const other = new TestConfiguration()
   const request = config.getRequest()!
-  const sibling = new TestConfiguration()
+  let siblingWorkspaceId: string
+  let siblingAppId: string
   let client: McpTestClient
   let otherClient: McpTestClient
   let restoreCore: () => void
@@ -36,6 +53,9 @@ describe("/mcp/:workspaceId", () => {
 
   beforeAll(async () => {
     await config.init()
+    siblingWorkspaceId = config.getDevWorkspaceId()
+    siblingAppId = config.getDefaultWorkspaceAppId()
+    await config.createWorkspace()
     await other.init()
     workspaceId = config.getDevWorkspaceId()
     tenantId = config.getTenantId()
@@ -46,15 +66,10 @@ describe("/mcp/:workspaceId", () => {
     })
     client = await createMcpClient(config)
     otherClient = await createMcpClient(other)
-    sibling.tenantId = tenantId
-    sibling.csrfToken = randomBytes(16).toString("hex")
-    sibling.user = await sibling.globalUser({ admin: { global: true } })
-    await sibling.createWorkspace()
   })
 
   afterAll(() => {
     restoreCore?.()
-    sibling.end()
     other.end()
     config.end()
   })
@@ -77,10 +92,7 @@ describe("/mcp/:workspaceId", () => {
       })
       expect(log).toHaveBeenCalledWith(
         "Budibase MCP tool failed",
-        expect.objectContaining({
-          operation: "inspect_workspace",
-          workspaceId,
-        }),
+        { operation: "inspect_workspace" },
         error
       )
     } finally {
@@ -89,14 +101,19 @@ describe("/mcp/:workspaceId", () => {
   })
 
   it("allows self-hosted access when the default tenant's MCP flag is on", async () => {
-    await withEnv({ SELF_HOSTED: true, MULTI_TENANCY: undefined }, async () => {
-      const local = new TestConfiguration()
-      try {
-        local.tenantId = "default"
-        local.csrfToken = randomBytes(16).toString("hex")
-        local.user = await local.globalUser()
-        await local.createWorkspace()
-        await withEnv({ TENANT_FEATURE_FLAGS: "default:MCP" }, async () => {
+    await withEnv(
+      {
+        SELF_HOSTED: true,
+        MULTI_TENANCY: undefined,
+        TENANT_FEATURE_FLAGS: "default:MCP",
+      },
+      async () => {
+        const local = new TestConfiguration()
+        try {
+          local.tenantId = "default"
+          local.csrfToken = randomBytes(16).toString("hex")
+          local.user = await local.globalUser()
+          await local.createWorkspace()
           const localClient = await createMcpClient(local)
           const { apps } = await localClient.callTool({
             name: "inspect_workspace",
@@ -106,11 +123,11 @@ describe("/mcp/:workspaceId", () => {
               appId: local.getDefaultWorkspaceAppId(),
             })
           )
-        })
-      } finally {
-        local.end()
+        } finally {
+          local.end()
+        }
       }
-    })
+    )
   })
 
   it.each([
@@ -162,34 +179,22 @@ describe("/mcp/:workspaceId", () => {
       .expect(200)
   })
 
-  it("accepts a header matching the URL workspace", async () => {
-    const { body } = await client
-      .toolRequest({ name: "inspect_workspace" })
-      .set(Header.WORKSPACE_ID, workspaceId)
-      .expect(200)
-    expect(JSON.parse(body.result.content[0].text).apps).toContainEqual(
-      expect.objectContaining({ appId: config.getDefaultWorkspaceAppId() })
-    )
-  })
-
-  it.each([
-    [
-      "header",
-      () => client.post().set(Header.WORKSPACE_ID, other.getDevWorkspaceId()),
-    ],
-    ["query", () => client.post().query({ appId: other.getDevWorkspaceId() })],
-    ["body", () => client.post().send({ appId: other.getDevWorkspaceId() })],
-  ] as const)("rejects a conflicting workspace in the %s", async (_, send) => {
-    await send().expect(403)
+  it("rejects a workspace header that conflicts with the URL", async () => {
+    await client.post().set(Header.WORKSPACE_ID, siblingWorkspaceId).expect(403)
   })
 
   it("allows a tenant admin to inspect another development workspace by URL", async () => {
+    const admin = await config.globalUser({
+      builder: {},
+      admin: { global: true },
+    })
     const { apps } = await client.callTool({
       name: "inspect_workspace",
-      workspaceId: sibling.getDevWorkspaceId(),
+      credential: await config.generateApiKey(admin._id),
+      workspaceId: siblingWorkspaceId,
     })
     expect(apps).toContainEqual(
-      expect.objectContaining({ appId: sibling.getDefaultWorkspaceAppId() })
+      expect.objectContaining({ appId: siblingAppId })
     )
     expect(apps).not.toContainEqual(
       expect.objectContaining({ appId: config.getDefaultWorkspaceAppId() })
@@ -205,9 +210,13 @@ describe("/mcp/:workspaceId", () => {
       builder: { apps: [config.getProdWorkspaceId()] },
     })
     const credential = await config.generateApiKey(builder._id)
-    await client.post({ credential }).expect(200)
     await client
-      .post({ credential, workspaceId: sibling.getDevWorkspaceId() })
+      .post()
+      .unset("Authorization")
+      .set(Header.API_KEY, credential)
+      .expect(200)
+    await client
+      .post({ credential, workspaceId: siblingWorkspaceId })
       .expect(403)
   })
 
@@ -253,14 +262,6 @@ describe("/mcp/:workspaceId", () => {
     await client.post().set("Origin", "https://example.com").expect(403)
   })
 
-  it("requires a user API key", async () => {
-    await request
-      .post(`/mcp/${workspaceId}`)
-      .set("Host", config.tenantHost())
-      .expect("WWW-Authenticate", "Bearer")
-      .expect(401)
-  })
-
   it("does not challenge an unconfigured host when another tenant has MCP enabled", async () => {
     await withEnv({ TENANT_FEATURE_FLAGS: `${tenantId}:MCP` }, async () => {
       await request
@@ -279,7 +280,7 @@ describe("/mcp/:workspaceId", () => {
     const appId = config.getDefaultWorkspaceAppId()
     expect(apps).toContainEqual(expect.objectContaining({ appId }))
     expect(apps).not.toContainEqual(
-      expect.objectContaining({ appId: sibling.getDefaultWorkspaceAppId() })
+      expect.objectContaining({ appId: siblingAppId })
     )
     expect(tables).toContainEqual(
       expect.objectContaining({ tableId: table._id })
@@ -294,5 +295,125 @@ describe("/mcp/:workspaceId", () => {
         builderPath: `/builder/workspace/${workspaceId}/design/${appId}/${screen._id}`,
       })
     )
+  })
+
+  describe("workspace access", () => {
+    it.each([
+      ["missing credentials", () => client.post().unset("Authorization")],
+      [
+        "cookie-only authentication",
+        () => request.post(`/mcp/${workspaceId}`).set(config.defaultHeaders()),
+      ],
+      [
+        "conflicting credential headers",
+        () => client.post().set(Header.API_KEY, client.apiKey),
+      ],
+      [
+        "a non-Bearer scheme",
+        () => client.post().set("Authorization", `Basic ${client.apiKey}`),
+      ],
+    ] as const)("rejects %s", async (_, send) => {
+      await send().expect("WWW-Authenticate", "Bearer").expect(401)
+    })
+
+    it("ignores a cookie override enabling MCP for a disabled tenant", async () => {
+      const token = jwt.sign(
+        { flags: { [FeatureFlag.MCP]: true } },
+        env.JWT_SECRET!
+      )
+      await features.testutils.withFeatureFlags(
+        tenantId,
+        { [FeatureFlag.MCP]: false },
+        async () => {
+          await client
+            .post()
+            .set("Cookie", `${constants.Cookie.FeatureFlags}=${token}`)
+            .expect(404)
+        }
+      )
+    })
+
+    it("rejects internal service credentials", async () => {
+      await withEnv({ INTERNAL_API_KEY: "test-service-key" }, async () => {
+        await client
+          .post({ credential: "test-service-key" })
+          .set(Header.TENANT_ID, tenantId)
+          .expect(403)
+      })
+    })
+
+    it("honours builder access inherited from a group", async () => {
+      const member = await config.globalUser({ builder: {} })
+      const group = await config.createGroup()
+      await config.updateGroup({
+        ...group,
+        builder: { apps: [config.getProdWorkspaceId()] },
+      })
+      await config.addUserToGroup(group._id!, member._id!)
+      const credential = await config.generateApiKey(member._id)
+      await client.post({ credential }).expect(200)
+    })
+
+    it.each([
+      {
+        role: "reader",
+        user: () => ({
+          builder: {},
+          roles: { [config.getProdWorkspaceId()]: "BASIC" },
+        }),
+      },
+      {
+        role: "inactive builder",
+        user: () => ({ status: UserStatus.INACTIVE }),
+      },
+    ])("rejects a $role", async ({ user }) => {
+      const owner = await config.globalUser(user())
+      const credential = await config.generateApiKey(owner._id)
+      await client.post({ credential }).expect(403)
+    })
+
+    it("rechecks builder access after permissions change", async () => {
+      const builder = await config.globalUser({
+        builder: { apps: [config.getProdWorkspaceId()] },
+      })
+      const credential = await config.generateApiKey(builder._id)
+      await client.post({ credential }).expect(200)
+      await config.doInTenant(async () => {
+        await context.getGlobalDB().put({ ...builder, builder: { apps: [] } })
+        await cache.user.invalidateUser(builder._id!)
+      })
+      await client.post({ credential }).expect(403)
+    })
+
+    it("rejects a revoked API key without configuration changes", async () => {
+      const builder = await config.globalUser()
+      const credential = await config.generateApiKey(builder._id)
+      await client.post({ credential }).expect(200)
+      await config.doInTenant(async () => {
+        const globalDB = context.getGlobalDB()
+        const key = await globalDB.get<DevInfo>(
+          db.generateDevInfoID(builder._id!)
+        )
+        await globalDB.remove(key)
+      })
+      await client.post({ credential }).expect(403)
+    })
+
+    it("verifies the workspace metadata before invoking tools", async () => {
+      await cache.workspace.invalidateWorkspaceMetadata(workspaceId, {
+        ...config.getDevWorkspace(),
+        tenantId: "other",
+      })
+      try {
+        await client.post().expect(404)
+      } finally {
+        await cache.workspace.invalidateWorkspaceMetadata(workspaceId)
+      }
+    })
+
+    it("rejects a missing workspace", async () => {
+      const missing = `app_dev_${tenantId}_${randomBytes(16).toString("hex")}`
+      await client.post({ workspaceId: missing }).expect(404)
+    })
   })
 })

@@ -3,13 +3,7 @@ import { validate as isValidUUID } from "uuid"
 import { logging } from "@budibase/backend-core"
 import { inspectWorkspace } from "./tools/workspace"
 
-export const createMcpServer = ({
-  workspaceId,
-  userId,
-}: {
-  workspaceId: string
-  userId: string | undefined
-}) => {
+export const createMcpServer = () => {
   const server = new McpServer({
     name: "budibase-workspace",
     version: "0.1.0",
@@ -23,13 +17,12 @@ export const createMcpServer = ({
         "List apps, screens with their app IDs and Builder links, and native tables in the development workspace selected by the URL.",
     },
     async () => {
-      const details = { operation, workspaceId, userId }
       try {
         const result = await inspectWorkspace()
-        console.log("Budibase MCP tool completed", details)
+        console.log("Budibase MCP tool completed", { operation })
         return { content: [{ type: "text", text: JSON.stringify(result) }] }
       } catch (error) {
-        console.error("Budibase MCP tool failed", details, error)
+        console.error("Budibase MCP tool failed", { operation }, error)
         const correlationId = logging.correlation.getId()
         const text = isValidUUID(correlationId)
           ? `Workspace inspection failed. Reference: ${correlationId}`
