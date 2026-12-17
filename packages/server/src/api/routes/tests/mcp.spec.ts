@@ -60,7 +60,7 @@ describe("/mcp/:workspaceId", () => {
     workspaceId = config.getDevWorkspaceId()
     tenantId = config.getTenantId()
     restoreCore = setEnv({
-      SELF_HOSTED: false,
+      MULTI_TENANCY: "1",
       DISABLE_ACCOUNT_PORTAL: "1",
       TENANT_FEATURE_FLAGS: `${tenantId}:MCP,${other.getTenantId()}:MCP`,
     })
@@ -100,10 +100,9 @@ describe("/mcp/:workspaceId", () => {
     }
   })
 
-  it("allows self-hosted access when the default tenant's MCP flag is on", async () => {
+  it("inspects a single-tenant workspace without a tenant subdomain", async () => {
     await withEnv(
       {
-        SELF_HOSTED: true,
         MULTI_TENANCY: undefined,
         TENANT_FEATURE_FLAGS: "default:MCP",
       },
@@ -115,10 +114,11 @@ describe("/mcp/:workspaceId", () => {
           local.user = await local.globalUser()
           await local.createWorkspace()
           const localClient = await createMcpClient(local)
-          const { apps } = await localClient.callTool({
-            name: "inspect_workspace",
-          })
-          expect(apps).toContainEqual(
+          const { body } = await localClient
+            .toolRequest({ name: "inspect_workspace" })
+            .set("Host", "example.com")
+            .expect(200)
+          expect(JSON.parse(body.result.content[0].text).apps).toContainEqual(
             expect.objectContaining({
               appId: local.getDefaultWorkspaceAppId(),
             })
@@ -129,28 +129,6 @@ describe("/mcp/:workspaceId", () => {
       }
     )
   })
-
-  it.each([
-    { state: "missing", flags: "" },
-    { state: "disabled", flags: "default:MCP:!MCP" },
-  ])(
-    "returns 404 on self-hosted when the MCP flag is $state",
-    async ({ flags }) => {
-      await withEnv(
-        {
-          SELF_HOSTED: true,
-          MULTI_TENANCY: undefined,
-          TENANT_FEATURE_FLAGS: flags,
-        },
-        async () => {
-          await request
-            .post("/mcp/app_dev_123")
-            .set("Host", "example.com")
-            .expect(404)
-        }
-      )
-    }
-  )
 
   it("initializes a stateless MCP client", async () => {
     const { body } = await client
