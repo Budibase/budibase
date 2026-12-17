@@ -2,11 +2,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte"
 import { readable } from "svelte/store"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Context } from "@budibase/bbui"
+import { builderStore } from "@/stores/builder"
+import GetStarted from "../../../get-started/index.svelte"
 import CreateWorkspaceModal from "./CreateWorkspaceModal.svelte"
 
-const { createApp, goto } = vi.hoisted(() => ({
+const { createApp, goto, load } = vi.hoisted(() => ({
   createApp: vi.fn(),
   goto: vi.fn(),
+  load: vi.fn(),
 }))
 
 vi.mock("@roxi/routify", () => ({ goto: readable(goto) }))
@@ -23,6 +26,10 @@ vi.mock("@/stores/portal", () => ({
   auth: readable({ user: { firstName: "Chris", builder: { global: true } } }),
   workspacesStore: readable({ apps: [{ name: "Existing", url: "/existing" }] }),
 }))
+vi.mock("@/stores/portal/auth", () => ({
+  auth: readable({ user: { builder: { global: true } } }),
+}))
+vi.mock("@/stores/portal/workspaces", () => ({ workspacesStore: { load } }))
 
 const workspace = { appId: "app_dev_new", instance: { _id: "app_dev_new" } }
 const context = new Map([[Context.Modal, { hide: vi.fn(), cancel: vi.fn() }]])
@@ -59,6 +66,29 @@ describe("CreateWorkspaceModal", () => {
     await fireEvent.click(confirm())
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(workspace))
     expect(goto).not.toHaveBeenCalled()
+  })
+
+  it("opens the created workspace with a full reload if onboarding cannot refresh the list", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { assign })
+    try {
+      load.mockRejectedValueOnce(new Error("Workspace list unavailable"))
+      const { container } = render(GetStarted)
+      container.classList.add("modal-container")
+      await fireEvent.click(screen.getByRole("button", { name: "Lets go!" }))
+      await waitFor(() => expect(confirm()).toBeEnabled())
+      await fireEvent.click(confirm())
+
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith(
+          "/builder/workspace/app_dev_new/home"
+        )
+      )
+      expect(createApp).toHaveBeenCalledOnce()
+      expect(builderStore.appCreated).not.toHaveBeenCalledWith(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("requires a file and an export password for encrypted imports", async () => {

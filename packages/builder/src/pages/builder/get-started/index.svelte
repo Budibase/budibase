@@ -17,14 +17,18 @@
   let loading = $state(false)
 
   const initialise = async (workspace: CreateWorkspaceResponse) => {
-    // Refresh auth if user is not yet a builder for the created app
-    if (!sdk.users.isBuilder($auth.user, workspace?.appId)) {
-      await auth.getSelf()
+    const home = `/builder/workspace/${workspace.instance._id}/home`
+    try {
+      if (!sdk.users.isBuilder($auth.user, workspace.appId)) {
+        await auth.getSelf()
+      }
+      await workspacesStore.load()
+    } catch {
+      // Creation succeeded. Reload Builder to retry initialisation, not creation.
+      window.location.assign(home)
+      return
     }
-    // Refresh the apps list to include the newly created app
-    await workspacesStore.load()
-    // Redirect to the newly created workspace
-    goto(`/builder/workspace/${workspace.instance._id}/home`)
+    goto(home)
   }
 </script>
 
