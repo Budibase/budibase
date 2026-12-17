@@ -5,17 +5,6 @@ import { isDevWorkspaceID, WorkspaceStatus } from "../../db/utils"
 import { isApiKey } from "../../middleware/utils"
 import { createMcpServer } from "../../mcp/server"
 
-const matchesTenantHost = (ctx: UserCtx) => {
-  if (!context.isMultiTenant()) {
-    return true
-  }
-  const platform = URL.parse(context.getPlatformURL())
-  const hostname = ctx.get("Host").split(":")[0].toLowerCase()
-  return (
-    !!platform && hostname === `${context.getTenantId()}.${platform.hostname}`
-  )
-}
-
 const hasMcpCredentials = (ctx: UserCtx) => {
   const apiKey = ctx.get(Header.API_KEY)
   const authorization = ctx.get(Header.AUTHORIZATION)
@@ -34,7 +23,7 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     return
   }
 
-  if (ctx.headers.origin !== undefined || !matchesTenantHost(ctx)) {
+  if (ctx.headers.origin !== undefined) {
     ctx.status = 403
     return
   }

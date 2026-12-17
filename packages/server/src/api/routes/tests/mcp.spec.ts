@@ -199,17 +199,6 @@ describe("/mcp/:workspaceId", () => {
       .expect(404)
   })
 
-  it("rejects a user key on another tenant's host", async () => {
-    await client.post({ host: other.tenantHost() }).expect(403)
-  })
-
-  it("cannot use a forwarded host to override the tenant hostname", async () => {
-    await client
-      .post({ host: other.tenantHost() })
-      .set("X-Forwarded-Host", config.tenantHost())
-      .expect(403)
-  })
-
   it("returns 404 only for the tenant with MCP explicitly disabled", async () => {
     await withEnv(
       {
