@@ -452,6 +452,40 @@ describe("/applications", () => {
       )
     })
 
+    it("rejects an incorrect workspace export password", async () => {
+      await config.api.workspace.createFromImport(
+        {
+          name: generateAppName(),
+          fileToImport: path.join(__dirname, "data", "old-export.enc.tar.gz"),
+          encryptionPassword: "wrong-password",
+        },
+        {
+          status: 400,
+          body: {
+            message:
+              "Workspace could not be decrypted. Check your password and try again.",
+          },
+        }
+      )
+      expect(events.app.created).not.toHaveBeenCalled()
+    })
+
+    it("requires a password for an encrypted workspace export", async () => {
+      await config.api.workspace.createFromImport(
+        {
+          name: generateAppName(),
+          fileToImport: path.join(__dirname, "data", "old-export.enc.tar.gz"),
+        },
+        {
+          status: 400,
+          body: {
+            message: "Files are encrypted but no password has been supplied.",
+          },
+        }
+      )
+      expect(events.app.created).not.toHaveBeenCalled()
+    })
+
     it("creates app from a old import", async () => {
       const newApp = await config.api.workspace.createFromImport({
         name: generateAppName(),
