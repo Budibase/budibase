@@ -1,6 +1,7 @@
-import { cache, Header, users } from "@budibase/backend-core"
+import { cache, context, Header, users } from "@budibase/backend-core"
 import { LoginMethod, UserStatus, type UserCtx } from "@budibase/types"
 import { WorkspaceStatus } from "../db/utils"
+import { workspaceMigrations } from "../middleware/workspaceMigrations"
 import { processUser } from "../utilities/global"
 import { findMcpWorkspaceBinding } from "./configuration"
 
@@ -10,7 +11,13 @@ const hasMcpCredentials = (ctx: UserCtx) => {
   return apiKey ? !authorization : /^Bearer [^\s,]+$/i.test(authorization)
 }
 
-export const authorizeMcpWorkspace = async (ctx: UserCtx) => {
+export const withMcpWorkspace = async ({
+  ctx,
+  next,
+}: {
+  ctx: UserCtx
+  next: () => Promise<void>
+}) => {
   const binding = findMcpWorkspaceBinding(ctx.get("Host"))
   if (!binding) {
     ctx.status = 404
@@ -59,5 +66,12 @@ export const authorizeMcpWorkspace = async (ctx: UserCtx) => {
     return
   }
 
-  return workspaceId
+  // A matching workspace supplied by the client has already passed migrations.
+  if (ctx.appId) {
+    return next()
+  }
+  return context.doInWorkspaceContext(workspaceId, async () => {
+    ctx.appId = workspaceId
+    return workspaceMigrations(ctx, next)
+  })
 }

@@ -150,7 +150,13 @@ describe("/mcp", () => {
   })
 
   it("accepts a header matching the configured workspace", async () => {
-    await client.post().set(Header.WORKSPACE_ID, workspaceId).expect(200)
+    const { body } = await client
+      .toolRequest({ name: "inspect_workspace" })
+      .set(Header.WORKSPACE_ID, workspaceId)
+      .expect(200)
+    expect(JSON.parse(body.result.content[0].text).apps).toContainEqual(
+      expect.objectContaining({ appId: config.getDefaultWorkspaceAppId() })
+    )
   })
 
   it.each([
