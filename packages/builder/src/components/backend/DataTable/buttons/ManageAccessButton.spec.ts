@@ -112,6 +112,9 @@ describe("table public access warnings", () => {
       resource: "table_1",
     })
     expect(screen.getByRole("status")).toHaveTextContent(
+      "Public access is risky"
+    )
+    expect(screen.getByRole("status")).toHaveAccessibleName(
       "Public table: anyone can read or change rows"
     )
 
@@ -128,7 +131,7 @@ describe("table public access warnings", () => {
     render(ManageAccessButton, { resourceId: "table_1", isTable: true })
     await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument())
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Public table: anyone can read or change rows"
+      "Public access is risky"
     )
   })
 

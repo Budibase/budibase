@@ -4,10 +4,14 @@
   export let okText = "Confirm"
   export let cancelText = "Cancel"
   export let onOk: () => void | Promise<void> = () => {}
+  export let onCancel: () => void = () => {}
 
   let visible = false
   export const show = () => (visible = true)
-  export const hide = () => (visible = false)
+  export const hide = () => {
+    visible = false
+    onCancel()
+  }
 
   async function confirm() {
     await onOk()

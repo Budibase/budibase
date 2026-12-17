@@ -262,7 +262,7 @@
   .access-control {
     display: inline-flex;
     align-items: center;
-    gap: var(--spacing-m);
+    gap: var(--spacing-s);
   }
   .row {
     display: grid;

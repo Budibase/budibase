@@ -16,8 +16,14 @@
       ?.source === SourceName.MONGODB
 
   let roleId: string, loaded: boolean, fetched: Query | undefined
+  let displayRoleId = ""
   let isPublicQuery = false
   let publicConfirmationDialog: ConfirmDialog
+  $: displayRoleId = isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId
+
+  function resetDisplayRole() {
+    displayRoleId = isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId
+  }
 
   function selectRole(role: string | undefined) {
     if (role === roleId) {
@@ -66,6 +72,7 @@
     } catch (error) {
       notifications.error("Error fetching role")
     }
+    resetDisplayRole()
   }
 
   async function getPermissions(queryToFetch: Query) {
@@ -96,7 +103,7 @@
   {/if}
   <div class="access-control">
     <RoleSelect
-      value={isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId}
+      bind:value={displayRoleId}
       onChange={selectRole}
       allowPublic={!isMongo}
       placeholder={isMongo && roleId === Constants.Roles.PUBLIC
@@ -116,6 +123,7 @@
   body="Making this query public lets anyone run it. Check what the query returns or changes before continuing."
   cancelText="Keep restricted"
   okText="Yes, make public"
+  onCancel={resetDisplayRole}
   onOk={() => updateRole(Constants.Roles.PUBLIC)}
 />
 

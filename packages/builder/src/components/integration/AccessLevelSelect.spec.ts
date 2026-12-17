@@ -80,6 +80,7 @@ describe("query public access warnings", () => {
       screen.getByRole("button", { name: "Keep restricted" })
     )
     expect(mocks.save).not.toHaveBeenCalled()
+    expect(screen.getByTestId("selected-role")).toHaveTextContent("BASIC")
 
     await fireEvent.click(screen.getByRole("button", { name: "Public" }))
     await fireEvent.click(
@@ -92,6 +93,9 @@ describe("query public access warnings", () => {
       resource: query._id,
     })
     expect(screen.getByRole("status")).toHaveTextContent(
+      "Public access is risky"
+    )
+    expect(screen.getByRole("status")).toHaveAccessibleName(
       "Public query: anyone can run it"
     )
 
@@ -117,5 +121,21 @@ describe("query public access warnings", () => {
     expect(
       screen.queryByRole("button", { name: "Public" })
     ).not.toBeInTheDocument()
+  })
+
+  it("restores the saved public role when a restriction fails", async () => {
+    readRole = "PUBLIC"
+    writeRole = "PUBLIC"
+    mocks.save.mockRejectedValueOnce(new Error("Save failed"))
+
+    render(AccessLevelSelect, { query, label: "Access" })
+    await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument())
+    await fireEvent.click(screen.getByRole("button", { name: "Basic" }))
+
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith("Error updating role")
+    )
+    expect(screen.getByTestId("selected-role")).toHaveTextContent("PUBLIC")
+    expect(screen.getByRole("status")).toBeInTheDocument()
   })
 })
