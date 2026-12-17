@@ -39,6 +39,7 @@ import TableConditionEditor from "./controls/TableConditionEditor.svelte"
 import ButtonConditionEditor from "./controls/ButtonConditionEditor.svelte"
 import MultilineDrawerBindableInput from "@/components/common/MultilineDrawerBindableInput.svelte"
 import FilterableSelect from "./controls/FilterableSelect.svelte"
+import GapControl from "./controls/GapControl.svelte"
 import TimeControl from "./controls/TimeControl.svelte"
 import RoleSelect from "./controls/RoleSelect.svelte"
 import UserGroupSelect from "./controls/UserGroupSelect.svelte"
@@ -59,6 +60,7 @@ const componentMap = {
   dataProvider: DataProviderSelect,
   boolean: Checkbox,
   number: Stepper,
+  gapControl: GapControl,
   event: ButtonActionEditor,
   table: TableSelect,
   color: ColorPicker,
