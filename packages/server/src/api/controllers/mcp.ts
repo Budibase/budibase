@@ -6,8 +6,10 @@ import { isApiKey } from "../../middleware/utils"
 import { createMcpServer } from "../../mcp/server"
 
 export const handleMcpRequest = async (ctx: UserCtx) => {
-  const { workspaceId } = ctx.params
+  const workspaceId = ctx.appId
   if (
+    !workspaceId ||
+    ctx.query.workspace !== workspaceId ||
     !context.isTenantIdSet() ||
     !/^[a-z0-9_-]+$/.test(workspaceId) ||
     !isDevWorkspaceID(workspaceId) ||

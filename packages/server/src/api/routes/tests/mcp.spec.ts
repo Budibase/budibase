@@ -28,7 +28,7 @@ jest.mock("../../../mcp/tools/workspace", () => {
   return { ...tools, inspectWorkspace: jest.fn(tools.inspectWorkspace) }
 })
 
-describe("/mcp/:workspaceId", () => {
+describe("/mcp", () => {
   const config = new TestConfiguration()
   const other = new TestConfiguration()
   const request = config.getRequest()!
@@ -163,12 +163,26 @@ describe("/mcp/:workspaceId", () => {
     await client.post({ workspaceId: config.getProdWorkspaceId() }).expect(404)
   })
 
-  it("requires a workspace in the path even with a workspace header", async () => {
+  it("requires the workspace query parameter even with a workspace header", async () => {
     await request
       .post("/mcp")
       .set("Host", config.tenantHost())
+      .set(Header.API_KEY, await config.generateApiKey())
       .set(Header.WORKSPACE_ID, workspaceId)
       .expect(404)
+  })
+
+  it("rejects repeated workspace parameters", async () => {
+    await request
+      .post("/mcp")
+      .query({ workspace: [workspaceId, workspaceId] })
+      .set("Host", config.tenantHost())
+      .set(Header.API_KEY, await config.generateApiKey())
+      .expect(404)
+  })
+
+  it("rejects a workspace header conflicting with the query parameter", async () => {
+    await client.post().set(Header.WORKSPACE_ID, siblingWorkspaceId).expect(403)
   })
 
   it("returns 404 only for the tenant with MCP explicitly disabled", async () => {
@@ -226,7 +240,8 @@ describe("/mcp/:workspaceId", () => {
 
     it("rejects cookie-only authentication", async () => {
       await request
-        .post(`/mcp/${workspaceId}`)
+        .post("/mcp")
+        .query({ workspace: workspaceId })
         .set(config.defaultHeaders())
         .expect(403)
     })

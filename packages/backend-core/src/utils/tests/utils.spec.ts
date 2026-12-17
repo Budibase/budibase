@@ -76,6 +76,22 @@ describe("utils", () => {
       expect(actual).toBe(expected)
     })
 
+    it("does not resolve appId as an MCP workspace", async () => {
+      const ctx = structures.koa.newContext()
+      ctx.path = "/mcp"
+      ctx.query = { appId: db.generateWorkspaceID() }
+
+      expect(await utils.getWorkspaceIdFromCtx(ctx)).toBeUndefined()
+    })
+
+    it("ignores the workspace query parameter outside MCP", async () => {
+      const ctx = structures.koa.newContext()
+      ctx.path = "/api/tables"
+      ctx.query = { workspace: db.generateWorkspaceID() }
+
+      expect(await utils.getWorkspaceIdFromCtx(ctx)).toBeUndefined()
+    })
+
     it("should return proper appid if the app url is /preview", async () => {
       await config.doInTenant(async () => {
         const ctx = structures.koa.newContext()

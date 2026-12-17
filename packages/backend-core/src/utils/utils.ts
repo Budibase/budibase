@@ -126,7 +126,9 @@ export async function getWorkspaceIdFromCtx(ctx: Ctx) {
   setWorkspaceIdIfValid(pathId)
 
   // look in queryParams
-  checkPossibleValues(ctx.query?.appId)
+  checkPossibleValues(
+    ctx.path === "/mcp" ? ctx.query?.workspace : ctx.query?.appId
+  )
 
   // lookup using custom url - prod apps only
   // filter out the builder preview path which collides with the prod app path

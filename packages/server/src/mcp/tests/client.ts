@@ -19,7 +19,8 @@ export const createMcpClient = async (config: TestConfiguration) => {
     params = {},
   } = {}) =>
     request
-      .post(`/mcp/${workspaceId}`)
+      .post("/mcp")
+      .query({ workspace: workspaceId })
       .set("Host", config.tenantHost())
       .set("Authorization", `Bearer ${credential}`)
       .set("Accept", "application/json, text/event-stream")
