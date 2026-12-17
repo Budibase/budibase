@@ -23,14 +23,10 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     return
   }
 
-  const { user } = ctx
-  const tenantId = context.getTenantId()
   if (
     !isApiKey(ctx) ||
     ctx.internal ||
-    !user?._id ||
-    user.status === UserStatus.INACTIVE ||
-    user.tenantId !== tenantId
+    ctx.user.status === UserStatus.INACTIVE
   ) {
     ctx.status = 403
     return
@@ -40,7 +36,7 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
   if (
     !("appId" in metadata) ||
     metadata.appId !== workspaceId ||
-    metadata.tenantId !== tenantId ||
+    metadata.tenantId !== context.getTenantId() ||
     metadata.status !== WorkspaceStatus.DEV
   ) {
     ctx.status = 404
