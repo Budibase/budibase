@@ -8,10 +8,8 @@
     Body,
   } from "@budibase/bbui"
   import { AppStatus } from "@/constants"
-  import { initialise } from "@/stores/builder"
   import { workspaceStore } from "@/stores/builder/workspace"
   import { workspacesStore } from "@/stores/portal/workspaces"
-  import { API } from "@/api"
   import { writable } from "svelte/store"
   import { createValidationStore } from "@budibase/frontend-core/src/utils/validation/yup"
   import * as workspaceValidation from "@budibase/frontend-core/src/utils/validation/yup/workspace"
@@ -139,7 +137,7 @@
 
   async function updateApp() {
     try {
-      await workspacesStore.save($workspaceStore.appId, {
+      const workspace = await workspaceStore.updateWorkspace({
         name: $values.name?.trim(),
         url: $values.url?.trim(),
         icon: {
@@ -148,17 +146,16 @@
         },
       })
 
-      await initialiseApp()
+      if (!workspace) {
+        return
+      }
+      workspacesStore.syncMetadata(workspace)
+      await workspaceStore.refresh()
       notifications.success("Workspace update successful")
     } catch (error) {
       console.error(error)
       notifications.error("Error updating workspace")
     }
-  }
-
-  const initialiseApp = async () => {
-    const applicationPkg = await API.fetchAppPackage($workspaceStore.appId)
-    await initialise(applicationPkg)
   }
 </script>
 
