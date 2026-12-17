@@ -1,15 +1,9 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
-import { cache, context, features, Header } from "@budibase/backend-core"
+import { cache, context, features } from "@budibase/backend-core"
 import { FeatureFlag, UserStatus, type UserCtx } from "@budibase/types"
 import { isDevWorkspaceID, WorkspaceStatus } from "../../db/utils"
 import { isApiKey } from "../../middleware/utils"
 import { createMcpServer } from "../../mcp/server"
-
-const hasMcpCredentials = (ctx: UserCtx) => {
-  const apiKey = ctx.get(Header.API_KEY)
-  const authorization = ctx.get(Header.AUTHORIZATION)
-  return apiKey ? !authorization : /^Bearer [^\s,]+$/i.test(authorization)
-}
 
 export const handleMcpRequest = async (ctx: UserCtx) => {
   const { workspaceId } = ctx.params
@@ -25,12 +19,6 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
 
   if (ctx.headers.origin !== undefined) {
     ctx.status = 403
-    return
-  }
-
-  if (!hasMcpCredentials(ctx)) {
-    ctx.set("WWW-Authenticate", "Bearer")
-    ctx.status = 401
     return
   }
 

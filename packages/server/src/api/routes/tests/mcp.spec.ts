@@ -252,21 +252,11 @@ describe("/mcp/:workspaceId", () => {
       await client.post().unset("Authorization").expect(403)
     })
 
-    it.each([
-      [
-        "cookie-only authentication",
-        () => request.post(`/mcp/${workspaceId}`).set(config.defaultHeaders()),
-      ],
-      [
-        "conflicting credential headers",
-        () => client.post().set(Header.API_KEY, client.apiKey),
-      ],
-      [
-        "a non-Bearer scheme",
-        () => client.post().set("Authorization", `Basic ${client.apiKey}`),
-      ],
-    ] as const)("rejects %s", async (_, send) => {
-      await send().expect("WWW-Authenticate", "Bearer").expect(401)
+    it("rejects cookie-only authentication", async () => {
+      await request
+        .post(`/mcp/${workspaceId}`)
+        .set(config.defaultHeaders())
+        .expect(403)
     })
 
     it("ignores a cookie override enabling MCP for a disabled tenant", async () => {

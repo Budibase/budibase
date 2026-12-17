@@ -44,5 +44,5 @@ export const createMcpClient = async (config: TestConfiguration) => {
     return JSON.parse(body.result.content[0].text)
   }
 
-  return { apiKey, post, toolRequest, callTool }
+  return { post, toolRequest, callTool }
 }
