@@ -52,8 +52,7 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     ctx.internal ||
     !user?._id ||
     user.status === UserStatus.INACTIVE ||
-    user.tenantId !== tenantId ||
-    context.getTenantIDFromWorkspaceID(workspaceId) !== tenantId
+    user.tenantId !== tenantId
   ) {
     ctx.status = 403
     return
