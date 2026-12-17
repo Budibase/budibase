@@ -33,13 +33,14 @@
 
   let duplicating = $state(false)
 
-  $effect(() => {
-    const { url } = values
-
+  const validate = () =>
     validation.check({
       ...values,
-      url: url?.[0] === "/" ? url.substring(1, url.length) : url,
+      url: values.url?.replace(/^\//, "") ?? null,
     })
+
+  $effect(() => {
+    validate()
   })
 
   const resolveAppName = (name: string) => {
@@ -107,9 +108,7 @@
 <ModalContent
   title={"Duplicate Workspace"}
   onConfirm={async () => {
-    validation.check({
-      ...values,
-    })
+    await validate()
     if ($validation.valid) {
       await duplicateApp()
     } else {
