@@ -23,6 +23,8 @@ describe("SideNavLink", () => {
     })
     expect(link).not.toHaveClass("active")
     expect(link).toHaveAttribute("href", "/activity")
+    await rerender({ text: "Activity", url: "/activity", forceActive: true })
+    expect(link).toHaveClass("active")
   })
 
   it("forwards clicks on sidebar actions without a destination", async () => {
