@@ -13,22 +13,12 @@ import { withProjectAssignmentNotification } from "./helpers/projectAssignmentRe
 const newClient = (opts?: { production?: boolean }): APIClient => {
   const client = createAPIClient({
     attachHeaders: (headers, request) => {
-      const isWorkspaceDeleteRequest =
-        request?.method === "DELETE" &&
-        /^\/api\/applications\/app_dev_/.test(request.url)
-
-      const isWorkspaceDuplicateRequest =
-        request?.method === "POST" &&
-        /^\/api\/applications\/app_dev_[^/]+\/duplicate$/.test(request.url)
-
-      // The workspace picker can target a different workspace via the URL.
-      const workspaceId = get(workspaceStore).appId
+      const workspaceId = request?.workspaceId ?? get(workspaceStore).appId
       if (workspaceId) {
-        if (!isWorkspaceDeleteRequest && !isWorkspaceDuplicateRequest) {
-          headers[Header.WORKSPACE_ID] = opts?.production
+        headers[Header.WORKSPACE_ID] =
+          opts?.production && !request?.workspaceId
             ? sdk.workspaces.getProdWorkspaceID(workspaceId)
             : workspaceId
-        }
         headers[Header.CLIENT] = ClientHeader.BUILDER
       }
 

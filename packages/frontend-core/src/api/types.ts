@@ -66,13 +66,14 @@ export type APIClientConfig = {
   enableCaching?: boolean
   attachHeaders?: (
     headers: Headers,
-    request?: { url: string; method: HTTPMethod }
+    request?: { url: string; method: HTTPMethod; workspaceId?: string }
   ) => void
   onError?: (error: APIError) => void
   onMigrationDetected?: (migration: string) => void
 }
 
 export type APICallConfig<RequestT, ResponseT> = {
+  workspaceId?: string
   method: HTTPMethod
   url: string
   json: boolean

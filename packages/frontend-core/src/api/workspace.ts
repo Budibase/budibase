@@ -179,6 +179,7 @@ export const buildAppEndpoints = (API: BaseAPIClient): AppEndpoints => ({
    */
   duplicateApp: async (workspaceId, workspace) => {
     return await API.post({
+      workspaceId,
       url: `/api/applications/${workspaceId}/duplicate`,
       body: workspace,
     })
@@ -233,6 +234,7 @@ export const buildAppEndpoints = (API: BaseAPIClient): AppEndpoints => ({
    */
   deleteApp: async workspaceId => {
     return await API.delete({
+      workspaceId,
       url: `/api/applications/${workspaceId}`,
     })
   },

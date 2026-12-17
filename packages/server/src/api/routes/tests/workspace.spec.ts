@@ -2282,6 +2282,81 @@ describe("/applications", () => {
   })
 
   describe("POST /api/applications/:appId/duplicate", () => {
+    const createBuilder = (apps: string[]) =>
+      config.createUser({
+        admin: { global: false },
+        builder: { global: false, apps },
+      })
+
+    it("duplicates the selected workspace for a builder of both workspaces", async () => {
+      const selected = await config.api.workspace.create({
+        name: generateAppName(),
+      })
+      const builder = await createBuilder([
+        db.getProdWorkspaceID(workspace.appId),
+        db.getProdWorkspaceID(selected.appId),
+      ])
+
+      const result = await config.withUser(builder, () =>
+        config.api.workspace.duplicateWorkspace(selected.appId, {
+          name: generateAppName(),
+        })
+      )
+
+      expect(result.sourceAppId).toBe(selected.appId)
+    })
+
+    it.each(["matching", "missing"])(
+      "rejects a builder of only the other workspace with a %s header",
+      async header => {
+        const builder = await createBuilder([config.getProdWorkspaceId()])
+        const selected = await config.api.workspace.create({
+          name: generateAppName(),
+        })
+
+        await config.withUser(builder, async () => {
+          const headers = await config.api.workspace.getHeaders()
+          delete headers[Header.WORKSPACE_ID]
+          await config.api.workspace.request
+            .post(`/api/applications/${selected.appId}/duplicate`)
+            .set(headers)
+            .set(
+              header === "matching"
+                ? { [Header.WORKSPACE_ID]: selected.appId }
+                : {}
+            )
+            .send({ name: generateAppName() })
+            .expect(403)
+        })
+
+        expect(events.app.duplicated).not.toHaveBeenCalled()
+      }
+    )
+
+    it("rejects a workspace header that conflicts with the duplication source", async () => {
+      const selected = await config.api.workspace.create({
+        name: generateAppName(),
+      })
+      await config.api.workspace.request
+        .post(`/api/applications/${selected.appId}/duplicate`)
+        .set(await config.api.workspace.getHeaders())
+        .set(Header.WORKSPACE_ID, workspace.appId)
+        .send({ name: generateAppName() })
+        .expect(403, { message: "App id conflict", status: 403 })
+
+      expect(events.app.duplicated).not.toHaveBeenCalled()
+    })
+
+    it("rejects duplication across tenants", async () => {
+      await config.newTenant()
+      await config.api.workspace.duplicateWorkspace(
+        workspace.appId,
+        { name: generateAppName() },
+        { status: 401 }
+      )
+      expect(events.app.duplicated).not.toHaveBeenCalled()
+    })
+
     it("should duplicate an existing app", async () => {
       const resp = await config.api.workspace.duplicateWorkspace(
         workspace.appId,
