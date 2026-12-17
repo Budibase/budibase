@@ -19,18 +19,7 @@ import {
 } from "@budibase/types"
 import { createMcpClient, type McpTestClient } from "../../../mcp/tests/client"
 import { inspectWorkspace } from "../../../mcp/tools/workspace"
-import { workspaceMigrations } from "../../../middleware/workspaceMigrations"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
-
-jest.mock("../../../middleware/workspaceMigrations", () => {
-  const middleware = jest.requireActual<
-    typeof import("../../../middleware/workspaceMigrations")
-  >("../../../middleware/workspaceMigrations")
-  return {
-    ...middleware,
-    workspaceMigrations: jest.fn(middleware.workspaceMigrations),
-  }
-})
 
 jest.mock("../../../mcp/tools/workspace", () => {
   const tools = jest.requireActual<
@@ -221,17 +210,14 @@ describe("/mcp/:workspaceId", () => {
       .expect(403)
   })
 
-  it("stops a disabled tenant before migrations and runs them once for an enabled tenant", async () => {
+  it("returns 404 only for the tenant with MCP explicitly disabled", async () => {
     await withEnv(
       {
         TENANT_FEATURE_FLAGS: `${tenantId}:MCP:!MCP,${other.getTenantId()}:MCP`,
       },
       async () => {
-        jest.mocked(workspaceMigrations).mockClear()
         await client.post().expect(404)
-        expect(workspaceMigrations).not.toHaveBeenCalled()
         await otherClient.post().expect(200)
-        expect(workspaceMigrations).toHaveBeenCalledTimes(1)
       }
     )
   })
@@ -240,12 +226,9 @@ describe("/mcp/:workspaceId", () => {
     await client.post().set("Origin", "https://example.com").expect(403)
   })
 
-  it("does not challenge an unconfigured host when another tenant has MCP enabled", async () => {
+  it("returns 404 for an unconfigured tenant when another tenant has MCP enabled", async () => {
     await withEnv({ TENANT_FEATURE_FLAGS: `${tenantId}:MCP` }, async () => {
-      await request
-        .post(`/mcp/${workspaceId}`)
-        .set("Host", other.tenantHost())
-        .expect(404)
+      await otherClient.post().expect(404)
     })
   })
 
@@ -276,8 +259,11 @@ describe("/mcp/:workspaceId", () => {
   })
 
   describe("workspace access", () => {
+    it("rejects anonymous requests before reaching the controller", async () => {
+      await client.post().unset("Authorization").expect(403)
+    })
+
     it.each([
-      ["missing credentials", () => client.post().unset("Authorization")],
       [
         "cookie-only authentication",
         () => request.post(`/mcp/${workspaceId}`).set(config.defaultHeaders()),

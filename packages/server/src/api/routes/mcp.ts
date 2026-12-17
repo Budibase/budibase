@@ -1,5 +1,4 @@
-import { mcpPath } from "../../mcp/access"
 import * as controller from "../controllers/mcp"
-import { publicRoutes } from "./endpointGroups"
+import { builderAdminRoutes } from "./endpointGroups"
 
-publicRoutes.post(mcpPath, controller.handleMcpRequest)
+builderAdminRoutes.post("/mcp/:workspaceId", controller.handleMcpRequest)
