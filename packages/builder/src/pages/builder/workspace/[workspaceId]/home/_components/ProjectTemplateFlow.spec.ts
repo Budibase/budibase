@@ -1,21 +1,56 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte"
 import { tick } from "svelte"
-import { ResourceType } from "@budibase/types"
+import { get } from "svelte/store"
+import {
+  ResourceType,
+  type GetInitInfoResponse,
+  type ProjectTemplateIntent,
+} from "@budibase/types"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { auth, featureFlags } from "@/stores/portal"
+
 const mocks = vi.hoisted(() => ({
+  clearProjectTemplateIntent: vi.fn(),
   fetchTemplates: vi.fn(),
   importTemplate: vi.fn(),
+  loadWorkspaces: vi.fn(),
+  createWorkspace: vi.fn(),
+  isBuilder: vi.fn(() => true),
 }))
 
 vi.mock("nanoid", () => ({ nanoid: () => "template-modal" }))
+
+vi.mock("@/api", () => ({
+  API: { createApp: mocks.createWorkspace },
+}))
+
 vi.mock("@/stores/portal", async () => {
   const { writable } = await import("svelte/store")
+  const state = writable({ initInfo: {}, user: { _id: "us_test" } })
   return {
+    auth: Object.assign(state, {
+      clearProjectTemplateIntent: mocks.clearProjectTemplateIntent,
+      clearInitInfoState: () =>
+        state.update(user => ({ ...user, initInfo: {} })),
+      getSelf: vi.fn(),
+    }),
     featureFlags: writable({ TEMPLATES: true }),
     projectsStore: {
       fetchTemplates: mocks.fetchTemplates,
       importTemplate: mocks.importTemplate,
+    },
+    workspacesStore: { load: mocks.loadWorkspaces },
+  }
+})
+
+vi.mock("@budibase/shared-core", async importOriginal => {
+  const actual = await importOriginal<typeof import("@budibase/shared-core")>()
+  return {
+    ...actual,
+    sdk: {
+      ...actual.sdk,
+      users: { ...actual.sdk.users, isBuilder: mocks.isBuilder },
     },
   }
 })
@@ -23,6 +58,7 @@ vi.mock("@/stores/portal", async () => {
 import ProjectTemplateFlow from "./ProjectTemplateFlow.svelte"
 import HomeProjectTabs from "./HomeProjectTabs.svelte"
 import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
+import { notifications } from "@budibase/bbui"
 
 const template = {
   key: "project/support",
@@ -60,9 +96,18 @@ const importResponse = {
   },
 }
 
+const workspaces = [
+  { id: "app_dev_current", name: "Operations" },
+  { id: "app_dev_other", name: "Finance" },
+]
+
+const setInitInfo = (initInfo: GetInitInfoResponse) =>
+  auth.update(state => ({ ...state, initInfo }))
+
 const renderFlow = (props: Record<string, unknown> = {}) =>
   render(ProjectTemplateFlow, {
     props: {
+      workspaces,
       currentWorkspaceId: "app_dev_current",
       currentWorkspaceName: "Operations",
       onImported: vi.fn(),
@@ -76,15 +121,418 @@ describe("ProjectTemplateFlow", () => {
     const modalContainer = document.createElement("div")
     modalContainer.className = "modal-container"
     document.body.appendChild(modalContainer)
+
+    setInitInfo({ projectTemplate: { templateKey: template.key } })
+    mocks.clearProjectTemplateIntent.mockImplementation(
+      async ({ templateKey }: ProjectTemplateIntent) => {
+        if (get(auth).initInfo?.projectTemplate?.templateKey === templateKey) {
+          setInitInfo({})
+        }
+      }
+    )
+    featureFlags.update(flags => ({ ...flags, TEMPLATES: true }))
     mocks.fetchTemplates.mockResolvedValue([template])
     mocks.importTemplate.mockResolvedValue(importResponse)
+    mocks.createWorkspace.mockResolvedValue({
+      appId: "app_dev_created",
+      instance: { _id: "app_dev_created" },
+    })
+    mocks.isBuilder.mockReturnValue(true)
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     document.querySelectorAll(".modal-container").forEach(node => node.remove())
   })
 
+  it("imports into the current workspace and reports completion", async () => {
+    const onImported = vi.fn()
+    renderFlow({ onImported })
+
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    await waitFor(() =>
+      expect(mocks.importTemplate).toHaveBeenCalledWith({
+        templateKey: template.key,
+        workspaceId: "app_dev_current",
+      })
+    )
+    expect(onImported).toHaveBeenCalledWith({
+      response: importResponse,
+      workspaceId: "app_dev_current",
+    })
+    expect(mocks.clearProjectTemplateIntent).toHaveBeenCalledWith({
+      templateKey: template.key,
+    })
+    expect(get(auth).initInfo).toEqual({})
+  })
+
+  it("imports into another workspace using the native destination control", async () => {
+    const onImported = vi.fn()
+    renderFlow({ onImported })
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(screen.getByLabelText("Destination workspace"))
+    await fireEvent.click(await screen.findByText("Finance"))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    await waitFor(() =>
+      expect(onImported).toHaveBeenCalledWith({
+        response: importResponse,
+        workspaceId: "app_dev_other",
+      })
+    )
+    expect(mocks.importTemplate).toHaveBeenCalledWith({
+      templateKey: template.key,
+      workspaceId: "app_dev_other",
+    })
+  })
+
+  it("reports a successful import when its intent cannot be cleared", async () => {
+    mocks.clearProjectTemplateIntent.mockRejectedValueOnce(
+      new Error("unavailable")
+    )
+    const warning = vi.spyOn(notifications, "warning")
+    const onImported = vi.fn()
+    renderFlow({ onImported })
+    await screen.findByRole("heading", { name: "Use Support Template" })
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    await waitFor(() =>
+      expect(onImported).toHaveBeenCalledWith({
+        response: importResponse,
+        workspaceId: "app_dev_current",
+      })
+    )
+    expect(mocks.importTemplate).toHaveBeenCalledOnce()
+    expect(get(auth).initInfo).toEqual({})
+    expect(warning).toHaveBeenCalledWith(
+      "Project imported. The template link could not be cleared, so dismiss the prompt if it reappears."
+    )
+    expect(
+      screen.queryByRole("heading", { name: "Use Support Template" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("retains the template intent when its import fails", async () => {
+    mocks.importTemplate.mockRejectedValueOnce(new Error("import failed"))
+    const onImported = vi.fn()
+    renderFlow({ onImported })
+    await screen.findByRole("heading", { name: "Use Support Template" })
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Import project" })
+      ).toBeEnabled()
+    )
+    expect(onImported).not.toHaveBeenCalled()
+    expect(mocks.clearProjectTemplateIntent).not.toHaveBeenCalled()
+    expect(get(auth).initInfo).toEqual({
+      projectTemplate: { templateKey: template.key },
+    })
+  })
+
+  it("ignores direct-link completion after the current workspace changes", async () => {
+    const { promise: importing, resolve: resolveImport } =
+      Promise.withResolvers<typeof importResponse>()
+    mocks.importTemplate.mockReturnValueOnce(importing)
+    const onImported = vi.fn()
+    const { rerender } = renderFlow({ onImported })
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    await rerender({
+      currentWorkspaceId: "app_dev_other",
+      currentWorkspaceName: "Finance",
+      onImported,
+    })
+    resolveImport(importResponse)
+    await importing
+    await tick()
+
+    expect(onImported).not.toHaveBeenCalled()
+    expect(get(auth).initInfo).toEqual({})
+  })
+
+  it("ignores direct-link completion after leaving the page", async () => {
+    const { promise: importing, resolve: resolveImport } =
+      Promise.withResolvers<typeof importResponse>()
+    mocks.importTemplate.mockReturnValueOnce(importing)
+    const onImported = vi.fn()
+    const { unmount } = renderFlow({ onImported })
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    unmount()
+    resolveImport(importResponse)
+    await importing
+    await tick()
+
+    expect(onImported).not.toHaveBeenCalled()
+    expect(get(auth).initInfo).toEqual({})
+  })
+
+  it("preserves a newer intent when a previous direct-link import finishes", async () => {
+    const { promise: importing, resolve: resolveImport } =
+      Promise.withResolvers<typeof importResponse>()
+    mocks.importTemplate.mockReturnValueOnce(importing)
+    const { unmount } = renderFlow()
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    unmount()
+    const nextIntent = { projectTemplate: { templateKey: "project/finance" } }
+    setInitInfo(nextIntent)
+    resolveImport(importResponse)
+    await importing
+    await tick()
+
+    expect(get(auth).initInfo).toEqual(nextIntent)
+  })
+
+  it("clears a dormant intent when templates are disabled", async () => {
+    featureFlags.update(flags => ({ ...flags, TEMPLATES: false }))
+    renderFlow()
+
+    await waitFor(() =>
+      expect(mocks.clearProjectTemplateIntent).toHaveBeenCalledWith({
+        templateKey: template.key,
+      })
+    )
+    expect(mocks.fetchTemplates).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole("heading", { name: "Use Support Template" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("retains the intent when the catalogue is temporarily unavailable", async () => {
+    mocks.fetchTemplates.mockRejectedValueOnce(new Error("unavailable"))
+    renderFlow()
+
+    await waitFor(() => expect(mocks.fetchTemplates).toHaveBeenCalled())
+    expect(mocks.clearProjectTemplateIntent).not.toHaveBeenCalled()
+    expect(get(auth).initInfo).toEqual({
+      projectTemplate: { templateKey: template.key },
+    })
+  })
+
+  it("retries a pending intent instead of opening discovery", async () => {
+    mocks.fetchTemplates
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce([template])
+    const { component } = renderFlow()
+
+    await waitFor(() => expect(mocks.fetchTemplates).toHaveBeenCalledOnce())
+    await component.showGallery()
+
+    expect(mocks.fetchTemplates).toHaveBeenCalledTimes(2)
+    expect(
+      await screen.findByRole("heading", { name: "Use Support Template" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Project templates" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("does not open discovery while intent resolution is pending", async () => {
+    const { promise, resolve: resolveTemplates } =
+      Promise.withResolvers<(typeof template)[]>()
+    mocks.fetchTemplates.mockReturnValueOnce(promise)
+    const { component } = renderFlow()
+
+    await waitFor(() => expect(mocks.fetchTemplates).toHaveBeenCalledOnce())
+    await component.showGallery()
+
+    expect(mocks.fetchTemplates).toHaveBeenCalledOnce()
+    expect(
+      screen.queryByRole("heading", { name: "Project templates" })
+    ).not.toBeInTheDocument()
+
+    resolveTemplates([template])
+    expect(
+      await screen.findByRole("heading", { name: "Use Support Template" })
+    ).toBeInTheDocument()
+  })
+
+  it("awaits intent clearing before cancellation", async () => {
+    const clearing = Promise.withResolvers<void>()
+    mocks.clearProjectTemplateIntent.mockReturnValueOnce(clearing.promise)
+    renderFlow()
+    const prompt = await screen.findByRole("heading", {
+      name: "Use Support Template",
+    })
+
+    await fireEvent.keyDown(document, { key: "Escape" })
+
+    await waitFor(() =>
+      expect(mocks.clearProjectTemplateIntent).toHaveBeenCalledWith({
+        templateKey: template.key,
+      })
+    )
+    expect(prompt).toBeInTheDocument()
+    clearing.resolve()
+    await waitFor(() => expect(prompt).not.toBeInTheDocument())
+  })
+
+  it("keeps the prompt recoverable when dismissing its intent fails", async () => {
+    mocks.clearProjectTemplateIntent.mockRejectedValueOnce(
+      new Error("unavailable")
+    )
+    renderFlow()
+    await screen.findByRole("heading", { name: "Use Support Template" })
+
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled()
+    )
+    expect(
+      screen.getByRole("heading", { name: "Use Support Template" })
+    ).toBeInTheDocument()
+    expect(get(auth).initInfo).toEqual({
+      projectTemplate: { templateKey: template.key },
+    })
+  })
+
+  it("resets the destination when a template intent is reopened", async () => {
+    const onImported = vi.fn()
+    const { component } = renderFlow({ canCreateWorkspace: true, onImported })
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(screen.getByLabelText("Destination workspace"))
+    await fireEvent.click(await screen.findByText("Create a new workspace"))
+    await fireEvent.input(screen.getByLabelText("Workspace name"), {
+      target: { value: "Abandoned destination" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Use Support Template" })
+      ).not.toBeInTheDocument()
+    )
+
+    setInitInfo({ projectTemplate: { templateKey: template.key } })
+    await component.showGallery()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Import project" })
+    )
+
+    await waitFor(() =>
+      expect(onImported).toHaveBeenCalledWith({
+        response: importResponse,
+        workspaceId: "app_dev_current",
+      })
+    )
+    expect(mocks.createWorkspace).not.toHaveBeenCalled()
+  })
+
+  it("does not close while an import is in flight", async () => {
+    const { promise: importing, resolve: resolveImport } =
+      Promise.withResolvers<typeof importResponse>()
+    mocks.importTemplate.mockReturnValueOnce(importing)
+    renderFlow()
+
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
+    await fireEvent.keyDown(document, { key: "Escape" })
+
+    expect(
+      screen.getByRole("heading", { name: "Use Support Template" })
+    ).toBeInTheDocument()
+
+    resolveImport(importResponse)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Use Support Template" })
+      ).not.toBeInTheDocument()
+    )
+  })
+
+  it("clears the error and reuses the created workspace on retry", async () => {
+    const errorToast = vi.spyOn(notifications, "error")
+    mocks.importTemplate
+      .mockRejectedValueOnce(new Error("import failed"))
+      .mockResolvedValueOnce(importResponse)
+    renderFlow({ canCreateWorkspace: true })
+
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(screen.getByLabelText("Destination workspace"))
+    await fireEvent.click(await screen.findByText("Create a new workspace"))
+    await fireEvent.input(screen.getByLabelText("Workspace name"), {
+      target: { value: "Customer success" },
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    const error = await screen.findByRole("alert")
+    expect(error).toHaveTextContent("import failed")
+    expect(errorToast).not.toHaveBeenCalled()
+    expect(screen.getByText("Customer success")).toBeInTheDocument()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Import project" })
+    )
+
+    await waitFor(() => expect(mocks.importTemplate).toHaveBeenCalledTimes(2))
+    expect(error).not.toBeInTheDocument()
+    expect(mocks.createWorkspace).toHaveBeenCalledTimes(1)
+    expect(mocks.importTemplate).toHaveBeenNthCalledWith(2, {
+      templateKey: template.key,
+      workspaceId: "app_dev_created",
+    })
+  })
+
+  it("retries workspace preparation without creating another workspace", async () => {
+    mocks.loadWorkspaces
+      .mockRejectedValueOnce(new Error("load failed"))
+      .mockResolvedValueOnce(undefined)
+    renderFlow({ canCreateWorkspace: true })
+
+    await screen.findByRole("heading", { name: "Use Support Template" })
+    await fireEvent.click(screen.getByLabelText("Destination workspace"))
+    await fireEvent.click(await screen.findByText("Create a new workspace"))
+    await fireEvent.input(screen.getByLabelText("Workspace name"), {
+      target: { value: "Customer success" },
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Import project" })
+    )
+
+    await screen.findByText("Customer success")
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Import project" })
+    )
+
+    await waitFor(() => expect(mocks.importTemplate).toHaveBeenCalledOnce())
+    expect(mocks.createWorkspace).toHaveBeenCalledOnce()
+    expect(mocks.loadWorkspaces).toHaveBeenCalledTimes(2)
+    expect(mocks.importTemplate).toHaveBeenCalledWith({
+      templateKey: template.key,
+      workspaceId: "app_dev_created",
+    })
+  })
+
   it("imports a discovered template directly into the current workspace", async () => {
+    setInitInfo({})
     const onImported = vi.fn()
     const { component: tabs } = render(HomeProjectTabs)
     const opener = screen.getByRole("button", {
@@ -117,10 +565,12 @@ describe("ProjectTemplateFlow", () => {
         screen.queryByRole("heading", { name: "Project templates" })
       ).not.toBeInTheDocument()
     )
+    expect(mocks.clearProjectTemplateIntent).not.toHaveBeenCalled()
     expect(opener).toHaveFocus()
   })
 
   it("allows discovery to reopen while imported resources refresh", async () => {
+    setInitInfo({})
     const refresh = Promise.withResolvers<void>()
     const onImported = vi.fn(() => refresh.promise)
     const { component } = renderFlow({ onImported })
@@ -141,6 +591,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("lets the import summary own focus after the gallery closes", async () => {
+    setInitInfo({})
     const { component: tabs } = render(HomeProjectTabs)
     const { component: summary } = render(ConfirmDialog, {
       props: { title: "Project imported", okText: "Done", warning: false },
@@ -166,6 +617,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("ignores import completion after the current workspace changes", async () => {
+    setInitInfo({})
     const { promise: importing, resolve: resolveImport } =
       Promise.withResolvers<typeof importResponse>()
     mocks.importTemplate.mockReturnValueOnce(importing)
@@ -200,6 +652,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("ignores import completion after leaving the gallery page", async () => {
+    setInitInfo({})
     const { promise: importing, resolve: resolveImport } =
       Promise.withResolvers<typeof importResponse>()
     mocks.importTemplate.mockReturnValueOnce(importing)
@@ -220,6 +673,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("shows discovery while the catalogue loads and ignores re-entry", async () => {
+    setInitInfo({})
     const { promise, resolve: resolveTemplates } =
       Promise.withResolvers<(typeof template)[]>()
     mocks.fetchTemplates.mockReturnValueOnce(promise)
@@ -246,6 +700,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("retries catalogue loading inside discovery", async () => {
+    setInitInfo({})
     mocks.fetchTemplates.mockRejectedValueOnce(new Error("unavailable"))
     const { component } = renderFlow()
 
@@ -268,6 +723,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("reloads discovery and restores focus when reopened after an error", async () => {
+    setInitInfo({})
     mocks.fetchTemplates.mockRejectedValueOnce(new Error("unavailable"))
     const { component } = renderFlow()
 
@@ -291,6 +747,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("reopens discovery while the original catalogue request is pending", async () => {
+    setInitInfo({})
     const { promise, resolve: resolveTemplates } =
       Promise.withResolvers<(typeof template)[]>()
     mocks.fetchTemplates.mockReturnValueOnce(promise)
@@ -316,6 +773,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("keeps discovery open when an import fails", async () => {
+    setInitInfo({})
     mocks.importTemplate.mockRejectedValueOnce(new Error("import failed"))
     const { component } = renderFlow()
 
@@ -336,6 +794,7 @@ describe("ProjectTemplateFlow", () => {
   })
 
   it("returns focus to Project actions when discovery is cancelled during retry", async () => {
+    setInitInfo({})
     const { promise, resolve: resolveTemplates } =
       Promise.withResolvers<(typeof template)[]>()
     mocks.fetchTemplates
