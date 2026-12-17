@@ -9,7 +9,6 @@ dotenv.config({ path: path.resolve(process.cwd(), "../../.env") })
 const CONFIG = {
   cwd: path.resolve(process.cwd(), "../../hosting"),
   config: "docker-compose.dev.yaml",
-  composeOptions: ["--env-file", ".env", "--env-file", ".env.dev"],
   log: true,
 }
 
