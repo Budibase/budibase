@@ -17,6 +17,7 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     return
   }
 
+  // The MCP MVP trusts no browser origins to guard against DNS rebinding.
   if (ctx.headers.origin !== undefined) {
     ctx.status = 403
     return
