@@ -62,6 +62,7 @@ import { getValidProjectIdsForDuplication } from "../../sdk/workspace/projects/u
 import { isQsTrue } from "../../utilities"
 import { projectAssignmentResult } from "../../utilities/projects"
 import { withTestFlag } from "../../utilities/redis"
+import { assertDocumentIdType } from "../../utilities/documentId"
 import { builderSocket } from "../../websockets"
 
 /*************************
@@ -196,6 +197,7 @@ export async function find(ctx: UserCtx<void, FindAutomationResponse>) {
 
 export async function destroy(ctx: UserCtx<void, DeleteAutomationResponse>) {
   const automationId = ctx.params.id
+  assertDocumentIdType(automationId, DocumentType.AUTOMATION)
 
   const automation = await sdk.automations.get(ctx.params.id)
   if (coreSdk.automations.isRowAction(automation)) {

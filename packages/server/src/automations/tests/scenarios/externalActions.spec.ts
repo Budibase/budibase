@@ -1,4 +1,4 @@
-import { FilterCondition, RequestType } from "@budibase/types"
+import { FilterCondition } from "@budibase/types"
 import nock from "nock"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import * as automation from "../../index"
@@ -26,24 +26,19 @@ describe("External action automations", () => {
     config.end()
   })
 
-  it("uses outgoing webhook responses to gate and compose follow-up actions", async () => {
-    nock("http://www.example.com")
-      .post("/tickets", { action: "created" })
-      .matchHeader("x-test", "yes")
-      .reply(201, { id: "T-100", priority: "high" })
+  it("uses Zapier responses to gate and compose follow-up actions", async () => {
+    nock("http://example.com")
+      .post("/tickets", { platform: "budibase" })
+      .reply(200, { id: "T-100", priority: "high" })
       .post("/slack", { text: "Escalated T-100" })
       .reply(200, "ok")
 
     const results = await createAutomationBuilder(config)
       .onAppAction()
-      .outgoingWebhook(
+      .zapier(
         {
-          requestMethod: RequestType.POST,
-          url: "http://www.example.com/tickets",
-          requestBody: JSON.stringify({ action: "created" }),
-          headers: {
-            "x-test": "yes",
-          },
+          url: "http://example.com/tickets",
+          body: null,
         },
         { stepName: "CreateTicket" }
       )
@@ -53,13 +48,13 @@ describe("External action automations", () => {
         value: "high",
       })
       .slack({
-        url: "http://www.example.com/slack",
+        url: "http://example.com/slack",
         text: "Escalated {{ stepsByName.CreateTicket.response.id }}",
       })
       .test({ fields: {} })
 
     expect(results.steps[0].outputs).toMatchObject({
-      httpStatus: 201,
+      httpStatus: 200,
       response: { id: "T-100", priority: "high" },
       success: true,
     })

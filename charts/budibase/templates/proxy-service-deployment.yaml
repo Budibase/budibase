@@ -80,6 +80,8 @@ spec:
           value: {{ tpl .Values.services.proxy.upstreams.worker . | quote }}
         - name: MINIO_UPSTREAM_URL
           value: {{ tpl .Values.services.proxy.upstreams.minio . | quote }}
+        - name: PLUGIN_BUCKET_NAME
+          value: {{ .Values.services.objectStore.pluginBucketName | default "plugins" | quote }}
         - name: COUCHDB_UPSTREAM_URL
           value: {{ .Values.services.couchdb.url | default (tpl .Values.services.proxy.upstreams.couchdb .) | quote }}
         {{ if .Values.services.proxy.proxyRateLimitWebhooksPerSecond }}

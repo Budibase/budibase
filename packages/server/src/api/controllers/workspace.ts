@@ -1,4 +1,5 @@
 import {
+  BadRequestError,
   cache,
   configs,
   context,
@@ -454,9 +455,10 @@ export async function fetchAppPackage(
 
   // Enrich PWA icon URLs if they exist
   if (application.pwa?.icons && application.pwa.icons.length > 0) {
-    application.pwa.icons = await objectStore.enrichPWAImages(
-      application.pwa.icons
-    )
+    application.pwa.icons = await objectStore.enrichPWAImages({
+      images: application.pwa.icons,
+      workspaceId: application.appId,
+    })
   }
 
   const isBuilder = users.isBuilder(ctx.user, appId) && !utils.isClient(ctx)
@@ -1402,51 +1404,35 @@ export async function updateWorkspacePackage(
       newWorkspacePackage._rev = application._rev
     }
 
-    // Make sure that when saving down pwa settings, we don't override the keys with the enriched url
-    let deletedIconSources: string[] = []
-    const appPwaPrefix = `${getProdWorkspaceID(workspaceId)}/pwa/`
-    const pwaIconSource = (src: string) => {
-      const signedIcon = objectStore.extractBucketAndPath(src)
-      const resolvedSrc = signedIcon
-        ? signedIcon.bucket === ObjectStoreBuckets.APPS
-          ? signedIcon.path
-          : undefined
-        : src
+    const pwaIconSource = (src: string) =>
+      objectStore.getPWAIconSource({ src, workspaceId })
 
-      if (!resolvedSrc?.startsWith(appPwaPrefix)) {
-        return undefined
-      }
-
-      return resolvedSrc
+    const pwa = newWorkspacePackage.pwa
+    if (pwa?.icons) {
+      const icons = pwa.icons.flatMap(icon => {
+        const src = pwaIconSource(icon.src)
+        if (src) {
+          return [{ ...icon, src }]
+        }
+        if (workspacePackage.pwa) {
+          throw new BadRequestError("Invalid PWA icon source")
+        }
+        return []
+      })
+      newWorkspacePackage.pwa = { ...pwa, icons }
     }
-    const isDefinedPwaIconSource = (src: string | undefined): src is string =>
-      src !== undefined
 
-    if (workspacePackage.pwa && application.pwa) {
-      if (workspacePackage.pwa.icons) {
-        workspacePackage.pwa.icons = workspacePackage.pwa.icons.map(
-          (icon, i) =>
-            icon.src.startsWith(objectStore.SIGNED_FILE_PREFIX) &&
-            application?.pwa?.icons?.[i]
-              ? { ...icon, src: application?.pwa?.icons?.[i].src }
-              : icon
-        )
-
-        const oldIconSources = new Set(
-          application.pwa.icons
-            .map(icon => pwaIconSource(icon.src))
-            .filter(isDefinedPwaIconSource)
-        )
-        const newIconSources = new Set(
-          workspacePackage.pwa.icons
-            .map(icon => pwaIconSource(icon.src))
-            .filter(isDefinedPwaIconSource)
-        )
-        deletedIconSources = [...oldIconSources].filter(
-          src => !newIconSources.has(src)
-        )
-      }
-    }
+    const oldIconSources = new Set(
+      application.pwa?.icons
+        ?.map(icon => pwaIconSource(icon.src))
+        .filter(src => src !== undefined)
+    )
+    const newIconSources = new Set(
+      newWorkspacePackage.pwa?.icons?.map(icon => icon.src)
+    )
+    const deletedIconSources = [...oldIconSources].filter(
+      src => !newIconSources.has(src)
+    )
 
     // encrypt the embed SSO secret at rest (and preserve the existing secret
     // when the builder submits the masked placeholder)

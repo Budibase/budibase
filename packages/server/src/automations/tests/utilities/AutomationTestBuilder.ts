@@ -135,7 +135,6 @@ class BranchStepBuilder<TStep extends AutomationTriggerStepId> {
   translate = this.step(AutomationActionStepId.TRANSLATE)
   summarise = this.step(AutomationActionStepId.SUMMARISE)
   generateText = this.step(AutomationActionStepId.GENERATE_TEXT)
-  outgoingWebhook = this.step(AutomationActionStepId.OUTGOING_WEBHOOK)
   n8n = this.step(AutomationActionStepId.n8n)
   make = this.step(AutomationActionStepId.integromat)
   discord = this.step(AutomationActionStepId.discord)
