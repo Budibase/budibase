@@ -60,33 +60,38 @@
   import WorkspaceSelect from "@/components/common/WorkspaceSelect.svelte"
   import CreateWorkspaceModal from "../CreateWorkspaceModal.svelte"
   import { buildLiveUrl } from "@/helpers/urls"
-  import { type EnrichedWorkspace } from "@/types"
   import CreateAutomationModal from "@/components/automation/AutomationPanel/CreateAutomationModal.svelte"
   import CreateWebhookModal from "@/components/automation/Shared/CreateWebhookModal.svelte"
   import AgentModal from "@/pages/builder/workspace/[workspaceId]/agent/AgentModal.svelte"
   import WorkspaceAppModal from "@/pages/builder/workspace/[workspaceId]/design/[workspaceAppId]/[screenId]/_components/WorkspaceApp/WorkspaceAppModal.svelte"
   import CreateTableModal from "@/components/backend/TableNavigator/modals/CreateTableModal.svelte"
 
+  interface Props {
+    canInviteUsers?: boolean
+    canManageConnections?: boolean
+    onInviteUser?: () => void
+  }
+
+  let {
+    canInviteUsers = false,
+    canManageConnections = false,
+    onInviteUser,
+  }: Props = $props()
+
   export const show = () => {
     pinned.set(true)
   }
-  export let canInviteUsers = false
-  export let canManageConnections = false
-  export let onInviteUser: () => void = () => {}
 
-  $: backupErrors = getBackupErrors($enrichedApps || [], workspaceId)
-  $: backupErrorCount = Object.keys(backupErrors).length
-
-  const getBackupErrors = (
-    workspaces: EnrichedWorkspace[],
-    workspaceId: string
-  ) => {
-    const target = workspaces.find(workspace => workspace.devId === workspaceId)
-    return target?.backupErrors || {}
-  }
-
+  // Routify needs component context when it first subscribes, before clicks.
   $goto
-  $url
+
+  const workspaceId = $derived($workspaceStore.appId)
+  const backupErrorCount = $derived.by(() => {
+    const target = $enrichedApps?.find(
+      workspace => workspace.devId === workspaceId
+    )
+    return Object.keys(target?.backupErrors ?? {}).length
+  })
 
   type ResourceLinkFn = (id: string) => string
 
@@ -124,34 +129,33 @@
   const navTransitionMs = 160
 
   let ignoreFocus = false
-  let focused = false
+  let focused = $state(false)
   let timeout: ReturnType<typeof setTimeout> | undefined
-  let resourceLookup: Readable<Record<string, UIFavouriteResource>> | null =
-    null
-  let workspaceSelect: WorkspaceSelect | undefined
+  let resourceLookup = $state.raw<Readable<
+    Record<string, UIFavouriteResource>
+  > | null>(null)
+  let workspaceSelect = $state<WorkspaceSelect>()
   let createWorkspaceModal: Modal | undefined
-  let workspaceMenuOpen = false
-  let createMenuOpen = false
+  let workspaceMenuOpen = $state(false)
+  let createMenuOpen = $state(false)
 
-  let createAutomationModal: ModalAPI
-  let webhookModal: ModalAPI
-  let workspaceAppModal: WorkspaceAppModal
-  let agentModal: AgentModal
-  let createTableModal: ModalAPI
-  let tableName = ""
+  let createAutomationModal = $state<ModalAPI>()
+  let webhookModal = $state<ModalAPI>()
+  let workspaceAppModal = $state<WorkspaceAppModal>()
+  let agentModal = $state<AgentModal>()
+  let createTableModal = $state<ModalAPI>()
+  let tableName = $state("")
 
-  $: workspaceId = $workspaceStore.appId
-  $: !$pinned && unPin()
+  const navFocused = $derived(focused || workspaceMenuOpen || createMenuOpen)
+  const collapsed = $derived(!$pinned && !navFocused)
 
-  // keep sidebar expanded when workspace selector is open
-  $: collapsed = !focused && !$pinned && !workspaceMenuOpen && !createMenuOpen
-  // keep sidebar expanded when selector is open, even if mouse leaves
-  $: navFocused = focused || workspaceMenuOpen || createMenuOpen
+  $effect(() => {
+    if (!$pinned) unPin()
+  })
 
-  // if sidebar pinned open, initialise without requiring a mouse hover.
-  $: if (!collapsed && !resourceLookup) {
-    initFavourites()
-  }
+  $effect(() => {
+    if (!collapsed && !resourceLookup) initFavourites()
+  })
 
   const goToCreate = (target: string) => {
     if (!workspaceId) {
@@ -168,7 +172,7 @@
   }
 
   const openInviteUser = () => {
-    onInviteUser()
+    onInviteUser?.()
     keepCollapsed()
   }
 
@@ -201,23 +205,23 @@
     keepCollapsed()
   }
 
-  // Ensure the workspaceSelect closes if the sidebar is hidden
-  $: if (collapsed && workspaceSelect) {
-    workspaceSelect.hide()
-  }
+  $effect(() => {
+    if (collapsed) workspaceSelect?.hide()
+  })
 
-  // Hide the picker if the user cannot see it
-  $: canSelectWorkspace =
+  const canSelectWorkspace = $derived(
     !$licensing.isFreePlan || $workspacesStore.apps.length > 1
+  )
 
-  $: if (!canSelectWorkspace) {
-    workspaceMenuOpen = false
-  }
+  $effect(() => {
+    if (!canSelectWorkspace) workspaceMenuOpen = false
+  })
 
-  // Ignore resources without names
-  $: favourites = $workspaceFavouriteStore
-    .filter(f => $resourceLookup?.[f.resourceId])
-    .sort((a, b) => a.resourceId.localeCompare(b.resourceId))
+  const favourites = $derived(
+    $workspaceFavouriteStore
+      .filter(f => $resourceLookup?.[f.resourceId])
+      .sort((a, b) => a.resourceId.localeCompare(b.resourceId))
+  )
 
   const initResourceStores = (): Readable<AllResourceStores> =>
     derived(
@@ -406,6 +410,7 @@
     // instantly trigger a mouseenter and show it again
     ignoreFocus = true
     focused = false
+    clearTimeout(timeout)
     timeout = setTimeout(() => {
       ignoreFocus = false
     }, navTransitionMs)
@@ -414,9 +419,6 @@
   const setFocused = (nextFocused: boolean) => {
     if (ignoreFocus) {
       return
-    }
-    if (!focused && !resourceLookup) {
-      initFavourites()
     }
     focused = nextFocused
   }
@@ -463,8 +465,8 @@
     class:pinned={$pinned}
     class:focused={navFocused}
     role="tooltip"
-    on:mouseenter={() => setFocused(true)}
-    on:mouseleave={() => setFocused(false)}
+    onmouseenter={() => setFocused(true)}
+    onmouseleave={() => setFocused(false)}
   >
     <div class="nav_header">
       <div>
@@ -473,7 +475,7 @@
           href={$url("./home")}
           aria-label="Workspace home"
           title="Workspace home"
-          on:click={keepCollapsed}
+          onclick={keepCollapsed}
         >
           <BBLogo
             color={"var(--spectrum-global-color-gray-900)"}
@@ -513,7 +515,7 @@
                 text="Home"
                 url={$url("./home")}
                 {collapsed}
-                on:click={keepCollapsed}
+                onclick={keepCollapsed}
               />
               {#if getEnabledActivityTabs($featureFlags).length > 0}
                 <SideNavLink
@@ -521,7 +523,7 @@
                   text="Activity"
                   url={$url("./activity")}
                   {collapsed}
-                  on:click={keepCollapsed}
+                  onclick={keepCollapsed}
                 />
               {/if}
 
@@ -538,7 +540,7 @@
                     text="Create"
                     {collapsed}
                     forceActive={open}
-                    on:click={keepCollapsed}
+                    onclick={keepCollapsed}
                   />
                 </svelte:fragment>
 
@@ -577,7 +579,7 @@
                   icon="cube"
                   text="Connections"
                   {collapsed}
-                  on:click={() => {
+                  onclick={() => {
                     bb.settings(`/connections/apis`)
                     keepCollapsed()
                   }}
@@ -588,20 +590,20 @@
                 text="API explorer"
                 url={$url("./apis")}
                 {collapsed}
-                on:click={keepCollapsed}
+                onclick={keepCollapsed}
               />
               <SideNavLink
                 icon="database"
                 text="Data tables"
                 url={$url("./data")}
                 {collapsed}
-                on:click={keepCollapsed}
+                onclick={keepCollapsed}
               />
               {#if canInviteUsers}
                 <SideNavLink
                   icon="user-plus"
                   text="Invite users"
-                  on:click={openInviteUser}
+                  onclick={openInviteUser}
                   {collapsed}
                 />
               {/if}
@@ -618,19 +620,19 @@
                   icon="gear"
                   text="Settings"
                   {collapsed}
-                  on:click={() => {
+                  onclick={() => {
                     bb.settings()
                     keepCollapsed()
                   }}
                 >
-                  <svelte:fragment slot="right">
+                  {#snippet right()}
                     {#if backupErrorCount}
                       <StatusLight
                         color="var(--spectrum-global-color-static-red-600)"
                         size="M"
                       />
                     {/if}
-                  </svelte:fragment>
+                  {/snippet}
                 </SideNavLink>
               </span>
             </div>
@@ -685,37 +687,42 @@
                       icon={lookup?.icon}
                       text={lookup?.name}
                       {collapsed}
-                      on:click={() => {
+                      onclick={() => {
                         const targetLink = resourceLink(favourite)
                         if (targetLink) $goto(targetLink)
                         keepCollapsed()
                       }}
                     >
-                      <div slot="actions">
-                        <div class="action-buttons">
-                          {#if liveUrl}
-                            <button
-                              type="button"
-                              class="live-app-link"
-                              aria-label="View live app"
-                              on:click|stopPropagation|preventDefault={() =>
-                                openLiveWorkspaceApp(liveUrl)}
-                            >
-                              <Icon
-                                name="globe-simple"
-                                size="S"
-                                hoverable
-                                color="#fff"
-                                hoverColor="#fff"
-                                tooltip="View live app"
-                                tooltipType={TooltipType.Info}
-                                tooltipPosition={TooltipPosition.Top}
-                              />
-                            </button>
-                          {/if}
-                          <FavouriteResourceButton {favourite} />
+                      {#snippet actions()}
+                        <div>
+                          <div class="action-buttons">
+                            {#if liveUrl}
+                              <button
+                                type="button"
+                                class="live-app-link"
+                                aria-label="View live app"
+                                onclick={event => {
+                                  event.stopPropagation()
+                                  event.preventDefault()
+                                  openLiveWorkspaceApp(liveUrl)
+                                }}
+                              >
+                                <Icon
+                                  name="globe-simple"
+                                  size="S"
+                                  hoverable
+                                  color="#fff"
+                                  hoverColor="#fff"
+                                  tooltip="View live app"
+                                  tooltipType={TooltipType.Info}
+                                  tooltipPosition={TooltipPosition.Top}
+                                />
+                              </button>
+                            {/if}
+                            <FavouriteResourceButton {favourite} />
+                          </div>
                         </div>
-                      </div>
+                      {/snippet}
                     </SideNavLink>
                   </div>
                 {/each}
@@ -730,7 +737,7 @@
           icon="book"
           text="Docs"
           {collapsed}
-          on:click={() => {
+          onclick={() => {
             window.open(DOCUMENTATION_URL, "_blank", "noopener,noreferrer")
             keepCollapsed()
           }}
@@ -739,7 +746,7 @@
           icon="discord-logo"
           text="Community"
           {collapsed}
-          on:click={() => {
+          onclick={() => {
             window.open(DISCORD_URL, "_blank", "noopener,noreferrer")
             keepCollapsed()
           }}
@@ -749,7 +756,7 @@
             icon="paper-plane-tilt"
             text="Email support"
             {collapsed}
-            on:click={() => {
+            onclick={() => {
               window.open(SUPPORT_EMAIL, "_blank", "noopener,noreferrer")
               keepCollapsed()
             }}
@@ -759,16 +766,16 @@
             icon="paper-plane-tilt"
             text="Upgrade for support"
             {collapsed}
-            on:click={() => {
+            onclick={() => {
               licensing.goToUpgradePage()
               keepCollapsed()
             }}
           >
-            <svelte:fragment slot="right">
+            {#snippet right()}
               <div class="beta-tag-wrapper">
                 <Tag emphasized>Paid</Tag>
               </div>
-            </svelte:fragment>
+            {/snippet}
           </SideNavLink>
         {/if}
         <SideNavUserSettings {collapsed} />

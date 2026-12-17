@@ -6,10 +6,12 @@
   import { PopoverAlignment } from "@budibase/bbui"
   import { type User } from "@budibase/types"
 
-  export let collapsed = false
+  interface Props {
+    collapsed?: boolean
+  }
 
-  $: user = $auth.user
-  $: name = getName(user)
+  let { collapsed = false }: Props = $props()
+  const user = $derived($auth.user)
 
   const getName = (user?: User) => {
     if (!user) {
@@ -25,12 +27,16 @@
       return user.email
     }
   }
+
+  const name = $derived(getName(user))
 </script>
 
 {#if user}
   <UserDropdown align={PopoverAlignment.RightOutside} let:open>
     <SideNavLink text={name} {collapsed} forceActive={open}>
-      <UserAvatar slot="icon" size="XS" {user} showTooltip={false} />
+      {#snippet customIcon()}
+        <UserAvatar size="XS" {user} showTooltip={false} />
+      {/snippet}
     </SideNavLink>
   </UserDropdown>
 {/if}
