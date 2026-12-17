@@ -1,9 +1,12 @@
-import { cache, context, Header, users } from "@budibase/backend-core"
-import { LoginMethod, UserStatus, type UserCtx } from "@budibase/types"
-import { WorkspaceStatus } from "../db/utils"
-import { workspaceMigrations } from "../middleware/workspaceMigrations"
-import { processUser } from "../utilities/global"
-import { findMcpWorkspaceBinding } from "./configuration"
+import type { Next } from "koa"
+import { cache, context, features, Header } from "@budibase/backend-core"
+import {
+  FeatureFlag,
+  LoginMethod,
+  UserStatus,
+  type UserCtx,
+} from "@budibase/types"
+import { isDevWorkspaceID, WorkspaceStatus } from "../db/utils"
 
 const hasMcpCredentials = (ctx: UserCtx) => {
   const apiKey = ctx.get(Header.API_KEY)
@@ -11,17 +14,27 @@ const hasMcpCredentials = (ctx: UserCtx) => {
   return apiKey ? !authorization : /^Bearer [^\s,]+$/i.test(authorization)
 }
 
-export const withMcpWorkspace = async ({
-  ctx,
-  next,
-}: {
-  ctx: UserCtx
-  next: () => Promise<void>
-}) => {
-  const binding = findMcpWorkspaceBinding(ctx.get("Host"))
-  if (!binding) {
+export const mcpPath = "/mcp/:workspaceId"
+
+export const requireMcpAccess = async (ctx: UserCtx, next: Next) => {
+  const { workspaceId } = ctx.params
+  if (
+    !context.isTenantIdSet() ||
+    !/^[a-z0-9_-]+$/.test(workspaceId) ||
+    !isDevWorkspaceID(workspaceId) ||
+    !(await features.isEnabledWithoutOverrides(FeatureFlag.MCP))
+  ) {
     ctx.status = 404
     return
+  }
+  const tenantId = context.getTenantId()
+  if (context.isMultiTenant()) {
+    const platform = URL.parse(context.getPlatformURL())
+    const hostname = ctx.get("Host").split(":")[0].toLowerCase()
+    if (!platform || hostname !== `${tenantId}.${platform.hostname}`) {
+      ctx.status = 403
+      return
+    }
   }
   if (ctx.headers.origin !== undefined) {
     ctx.status = 403
@@ -34,7 +47,6 @@ export const withMcpWorkspace = async ({
     return
   }
 
-  const { tenantId, workspaceId } = binding
   const { user } = ctx
   if (
     !ctx.isAuthenticated ||
@@ -43,7 +55,7 @@ export const withMcpWorkspace = async ({
     !user?._id ||
     user.status === UserStatus.INACTIVE ||
     user.tenantId !== tenantId ||
-    (ctx.appId && ctx.appId !== workspaceId)
+    context.getTenantIDFromWorkspaceID(workspaceId) !== tenantId
   ) {
     ctx.status = 403
     return
@@ -60,18 +72,5 @@ export const withMcpWorkspace = async ({
     return
   }
 
-  const owner = await processUser(user, { appId: workspaceId })
-  if (!users.isAdminOrBuilder(owner, workspaceId)) {
-    ctx.status = 403
-    return
-  }
-
-  // A matching workspace supplied by the client has already passed migrations.
-  if (ctx.appId) {
-    return next()
-  }
-  return context.doInWorkspaceContext(workspaceId, async () => {
-    ctx.appId = workspaceId
-    return workspaceMigrations(ctx, next)
-  })
+  return next()
 }

@@ -1,4 +1,5 @@
+import { mcpPath } from "../../mcp/access"
 import * as controller from "../controllers/mcp"
 import { publicRoutes } from "./endpointGroups"
 
-publicRoutes.post("/mcp", controller.handleMcpRequest)
+publicRoutes.post(mcpPath, controller.handleMcpRequest)

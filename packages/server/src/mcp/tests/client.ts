@@ -1,6 +1,7 @@
 import type TestConfiguration from "../../tests/utilities/TestConfiguration"
 
 interface ToolCall {
+  workspaceId?: string
   name: string
   args?: Record<string, unknown>
 }
@@ -11,20 +12,25 @@ export const createMcpClient = async (config: TestConfiguration) => {
   const request = config.getRequest()!
   const apiKey = await config.generateApiKey()
   const post = ({
+    workspaceId = config.getDevWorkspaceId(),
     credential = apiKey,
     host = config.tenantHost(),
     method = "tools/list",
     params = {},
   } = {}) =>
     request
-      .post("/mcp")
+      .post(`/mcp/${workspaceId}`)
       .set("Host", host)
       .set("Authorization", `Bearer ${credential}`)
       .set("Accept", "application/json, text/event-stream")
       .send({ jsonrpc: "2.0", id: 1, method, params })
 
-  const toolRequest = ({ name, args = {} }: ToolCall) =>
-    post({ method: "tools/call", params: { name, arguments: args } })
+  const toolRequest = ({ name, args = {}, workspaceId }: ToolCall) =>
+    post({
+      workspaceId,
+      method: "tools/call",
+      params: { name, arguments: args },
+    })
 
   const callTool = async (input: ToolCall) => {
     const { body } = await toolRequest(input).expect(200)

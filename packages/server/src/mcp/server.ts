@@ -20,7 +20,7 @@ export const createMcpServer = ({
     operation,
     {
       description:
-        "List apps, screens with their app IDs and Builder links, and native tables in the configured development workspace.",
+        "List apps, screens with their app IDs and Builder links, and native tables in the development workspace selected by the URL.",
     },
     async () => {
       const details = { operation, workspaceId, userId }

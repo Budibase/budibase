@@ -1,13 +1,17 @@
 import { randomBytes } from "node:crypto"
+import jwt from "jsonwebtoken"
 import {
   cache,
+  constants,
   context,
   db,
+  env,
+  features,
   Header,
   setEnv,
   withEnv,
 } from "@budibase/backend-core"
-import { UserStatus, type DevInfo } from "@budibase/types"
+import { FeatureFlag, UserStatus, type DevInfo } from "@budibase/types"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
 import { createMcpClient, type McpTestClient } from "./client"
 
@@ -25,7 +29,7 @@ describe("MCP workspace access", () => {
     restore = setEnv({
       SELF_HOSTED: false,
       DISABLE_ACCOUNT_PORTAL: "1",
-      TENANT_FEATURE_FLAGS: `${tenantId}:MCP=${workspaceId}`,
+      TENANT_FEATURE_FLAGS: `${tenantId}:MCP`,
     })
     client = await createMcpClient(config)
   })
@@ -38,7 +42,11 @@ describe("MCP workspace access", () => {
   it.each([
     [
       "cookie-only authentication",
-      () => config.getRequest()!.post("/mcp").set(config.defaultHeaders()),
+      () =>
+        config
+          .getRequest()!
+          .post(`/mcp/${workspaceId}`)
+          .set(config.defaultHeaders()),
     ],
     [
       "conflicting credential headers",
@@ -50,6 +58,23 @@ describe("MCP workspace access", () => {
     ],
   ] as const)("rejects %s", async (_, send) => {
     await send().expect("WWW-Authenticate", "Bearer").expect(401)
+  })
+
+  it("ignores a cookie override enabling MCP for a disabled tenant", async () => {
+    const token = jwt.sign(
+      { flags: { [FeatureFlag.MCP]: true } },
+      env.JWT_SECRET!
+    )
+    await features.testutils.withFeatureFlags(
+      tenantId,
+      { [FeatureFlag.MCP]: false },
+      async () => {
+        await client
+          .post()
+          .set("Cookie", `${constants.Cookie.FeatureFlags}=${token}`)
+          .expect(404)
+      }
+    )
   })
 
   it("rejects internal service credentials", async () => {
@@ -156,11 +181,6 @@ describe("MCP workspace access", () => {
 
   it("rejects a missing workspace", async () => {
     const missing = `app_dev_${tenantId}_${randomBytes(16).toString("hex")}`
-    await withEnv(
-      { TENANT_FEATURE_FLAGS: `${tenantId}:MCP=${missing}` },
-      async () => {
-        await client.post().expect(404)
-      }
-    )
+    await client.post({ workspaceId: missing }).expect(404)
   })
 })
