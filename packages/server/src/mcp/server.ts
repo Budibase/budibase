@@ -13,6 +13,7 @@ export const createMcpServer = () => {
   server.registerTool(
     operation,
     {
+      annotations: { readOnlyHint: true },
       description:
         "List apps, screens with their app IDs and Builder links, and native tables in the development workspace selected by the URL.",
     },

@@ -133,9 +133,11 @@ describe("/mcp/:workspaceId", () => {
     expect(body.result.serverInfo.name).toBe("budibase-workspace")
   })
 
-  it("lists available MCP tools", async () => {
+  it("lists inspect_workspace as read-only", async () => {
     const { body } = await client.post().expect(200)
-    expect(body.result.tools).toMatchObject([{ name: "inspect_workspace" }])
+    expect(body.result.tools).toMatchObject([
+      { name: "inspect_workspace", annotations: { readOnlyHint: true } },
+    ])
   })
 
   it("uses the authenticated tenant despite a conflicting tenant header", async () => {
