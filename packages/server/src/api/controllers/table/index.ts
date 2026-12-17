@@ -7,8 +7,6 @@ import {
   HTTPError,
 } from "@budibase/backend-core"
 import {
-  canBeDisplayColumn,
-  helpers,
   PROTECTED_EXTERNAL_COLUMNS,
   PROTECTED_INTERNAL_COLUMNS,
 } from "@budibase/shared-core"
@@ -39,7 +37,6 @@ import {
 } from "@budibase/types"
 import { cloneDeep } from "lodash"
 import {
-  breakExternalTableId,
   isExternalTable,
   isExternalTableID,
   isSQL,
@@ -54,16 +51,16 @@ import {
 } from "../../../utilities/schema"
 import { importInternalTableRows } from "./utils"
 import { seedTableRows } from "./seed"
-import {
-  projectAssignmentResult,
-  mergeProjectAssignmentResults,
-  withoutProjectAssignmentResult,
-} from "../../../utilities/projects"
+import { withoutProjectAssignmentResult } from "../../../utilities/projects"
 import { builderSocket } from "../../../websockets"
 import * as external from "./external"
 import * as internal from "./internal"
 import { getRowParams } from "../../../db/utils"
-import { getLinkedTableIDs } from "../../../db/linkedRows/linkUtils"
+import {
+  prepareTable,
+  propagateTableProjects,
+  emitTableSave,
+} from "../../../sdk/workspace/tables/save"
 
 function pickApi({ tableId, table }: { tableId?: string; table?: Table }) {
   if (table && isExternalTable(table)) {
@@ -73,56 +70,6 @@ function pickApi({ tableId, table }: { tableId?: string; table?: Table }) {
     return external
   }
   return internal
-}
-
-const getNewLinkedTableIds = ({
-  previousTable,
-  savedTable,
-}: {
-  previousTable?: Table
-  savedTable: Table
-}) => {
-  const previousIds = new Set(
-    previousTable ? getLinkedTableIDs(previousTable.schema) : []
-  )
-  return Array.from(new Set(getLinkedTableIDs(savedTable.schema))).filter(
-    tableId => tableId !== savedTable._id && !previousIds.has(tableId)
-  )
-}
-
-function checkDefaultFields(table: Table) {
-  for (const [key, field] of Object.entries(table.schema)) {
-    if (!("default" in field) || field.default == null) {
-      continue
-    }
-    if (helpers.schema.isRequired(field.constraints)) {
-      throw new HTTPError(
-        `Cannot make field "${key}" required, it has a default value.`,
-        400
-      )
-    }
-  }
-}
-
-async function guardTable(table: Table, isCreate: boolean) {
-  checkDefaultFields(table)
-
-  if (
-    table.primaryDisplay &&
-    !canBeDisplayColumn(table.schema[table.primaryDisplay]?.type)
-  ) {
-    // Prevent throwing errors from existing badly configured tables. Only throw for new tables or if this setting is being updated
-    if (
-      isCreate ||
-      (await sdk.tables.getTable(table._id!)).primaryDisplay !==
-        table.primaryDisplay
-    ) {
-      throw new HTTPError(
-        `Column "${table.primaryDisplay}" cannot be used as a display type.`,
-        400
-      )
-    }
-  }
 }
 
 // covers both internal and external
@@ -165,27 +112,10 @@ async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   const table = ctx.request.body
   const renaming = ctx.request.body._rename
 
-  const isCreate = !table._id
-  let previousTable: Table | undefined
-
-  if (!isExternalTable(table)) {
-    if (isCreate) {
-      table.projectIds = await sdk.projects.resolveProjectIds(table.projectIds)
-    } else {
-      previousTable = await sdk.tables.getTable(table._id!)
-      table.projectIds = await sdk.projects.resolveUpdatedProjectIds({
-        projectIds: table.projectIds,
-        currentProjectIds: previousTable.projectIds,
-      })
-      ctx.request.body.projectIds = table.projectIds
-    }
-  }
-
-  await guardTable(table, isCreate)
-
+  const previousTable = await prepareTable(table)
   let savedTable: Table
   let eventPreviousTable: Table | undefined
-  if (isCreate) {
+  if (!table._id) {
     savedTable = await sdk.tables.create(table, undefined, ctx.user._id)
     savedTable = await sdk.tables.enrichViewSchemas(savedTable)
     savedTable = await processTable(savedTable)
@@ -207,57 +137,11 @@ async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
     })
     await sdk.views.renameLinkedViews(savedTable, renaming)
   }
-  const projectAssignments = []
-  const newLinkedTableIds = !isExternalTable(savedTable)
-    ? getNewLinkedTableIds({ previousTable, savedTable })
-    : []
-  const existingProjectIds = new Set(savedTable.projectIds || [])
-  const newLinkedTables = await sdk.tables.getTables(newLinkedTableIds)
-  for (const linkedTable of newLinkedTables) {
-    const assignmentOwner = isExternalTableID(linkedTable._id!)
-      ? await sdk.datasources.get(
-          breakExternalTableId(linkedTable._id!).datasourceId
-        )
-      : linkedTable
-    const reciprocalProjectIds = (assignmentOwner.projectIds || []).filter(
-      projectId => !existingProjectIds.has(projectId)
-    )
-    projectAssignments.push(
-      await projectAssignmentResult(
-        sdk.projects.propagateProjectIdsToDependencySubtrees({
-          blockedResourceIds: [assignmentOwner._id!],
-          dependencyIds: [savedTable._id!],
-          projectIds: reciprocalProjectIds,
-        })
-      )
-    )
-  }
-
-  if (!isExternalTable(savedTable)) {
-    projectAssignments.push(
-      await projectAssignmentResult(
-        sdk.projects.propagateProjectDependencyChanges({
-          rootResourceId: savedTable._id!,
-          currentProjectIds: savedTable.projectIds,
-          previousProjectIds: previousTable?.projectIds || [],
-          previousResource: previousTable,
-          savedResource: savedTable,
-        })
-      )
-    )
-  }
-
-  if (newLinkedTableIds.length) {
-    const persistedTable = await sdk.tables.getTable(savedTable._id!)
-    savedTable._rev = persistedTable._rev
-    savedTable.projectIds = persistedTable.projectIds
-  }
-
-  return {
+  const projectAssignment = await propagateTableProjects({
+    previousTable,
     savedTable,
-    eventPreviousTable,
-    projectAssignment: mergeProjectAssignmentResults(projectAssignments),
-  }
+  })
+  return { savedTable, eventPreviousTable, projectAssignment }
 }
 
 export async function save(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
@@ -286,11 +170,11 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
       await sdk.tables.enrichViewSchemas(importedTable)
     )
   }
-  if (!table._id) {
-    await events.table.created(savedTable)
-  } else if (result.eventPreviousTable) {
-    await events.table.updated(result.eventPreviousTable, savedTable)
-  }
+  await emitTableSave({
+    isCreate: !table._id,
+    savedTable,
+    previousTable: result.eventPreviousTable,
+  })
   if (rows) {
     await events.table.imported(savedTable)
   }

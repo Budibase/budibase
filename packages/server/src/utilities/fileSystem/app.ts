@@ -31,28 +31,34 @@ export const deleteAppFiles = async (appId: string) => {
   await objectStore.deleteFolder(ObjectStoreBuckets.APPS, `${appId}/`)
 }
 
+const manifestFilename = "manifest.json"
+
+export const getBundledComponentLibraryManifest = () => {
+  const paths = [
+    join(TOP_LEVEL_PATH, "packages/client", manifestFilename),
+    join(TOP_LEVEL_PATH, "client", manifestFilename),
+    join(process.cwd(), "client", manifestFilename),
+  ]
+  for (const path of paths) {
+    if (fs.existsSync(path)) {
+      delete require.cache[require.resolve(path)]
+      return require(path)
+    }
+  }
+  throw new Error(
+    `Unable to find ${manifestFilename} in the bundled client (may need to build).`
+  )
+}
+
 /**
  * Retrieves component libraries from object store (or tmp symlink if in local)
  */
 export const getComponentLibraryManifest = async (library: string) => {
   const appId = context.getWorkspaceId()
-  const filename = "manifest.json"
+  const filename = manifestFilename
 
   if (await shouldServeLocally()) {
-    const paths = [
-      join(TOP_LEVEL_PATH, "packages/client", filename),
-      join(process.cwd(), "client", filename),
-    ]
-    for (let path of paths) {
-      if (fs.existsSync(path)) {
-        // always load from new so that updates are refreshed
-        delete require.cache[require.resolve(path)]
-        return require(path)
-      }
-    }
-    throw new Error(
-      `Unable to find ${filename} in development environment (may need to build).`
-    )
+    return getBundledComponentLibraryManifest()
   }
 
   if (!appId) {
