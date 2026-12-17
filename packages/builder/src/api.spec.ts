@@ -61,12 +61,12 @@ describe("Builder workspace headers", () => {
     )
   })
 
-  it("keeps the active workspace header on other workspace requests", async () => {
+  it("uses the active workspace header when no workspace ID is specified", async () => {
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(Response.json({}))
 
-    await API.revertAppClientVersion("app_dev_active")
+    await API.getAppDeployments()
 
     expect(fetch.mock.calls[0][1]?.headers).toHaveProperty(
       Header.WORKSPACE_ID,
