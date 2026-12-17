@@ -10,12 +10,15 @@
   } from "@budibase/bbui"
   import { permissions as permissionsStore, roles } from "@/stores/builder"
   import DetailPopover from "@/components/common/DetailPopover.svelte"
+  import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
+  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
   import { PermissionSource } from "@budibase/types"
   import { capitalise } from "@/helpers"
   import InfoDisplay from "@/pages/builder/workspace/[workspaceId]/design/[workspaceAppId]/[screenId]/[componentId]/_components/Component/InfoDisplay.svelte"
   import { Roles } from "@/constants/backend"
 
   export let resourceId
+  export let isTable = false
 
   const inheritedRoleId = "inherited"
   const builtins = [Roles.ADMIN, Roles.POWER, Roles.BASIC, Roles.PUBLIC]
@@ -24,11 +27,16 @@
   let excludedRoles = []
   let showPopover = true
   let dependantsInfoMessage
+  let accessPopover
+  let publicConfirmationDialog
 
   $: fetchPermissions(resourceId)
   $: loadDependantInfo(resourceId)
   $: roleMismatch = checkRoleMismatch(permissions)
   $: selectedRoleID = roleMismatch ? null : permissions?.[0]?.value
+  $: isPublicTable =
+    isTable &&
+    permissions?.some(permission => permission.value === Roles.PUBLIC)
   $: selectedRole = $roles.find(x => x._id === selectedRoleID)
   $: selectedRoleColor = selectedRole?.uiMetadata?.color
   $: selectedRoleHighlight = selectedRoleColor
@@ -131,78 +139,131 @@
     } catch (error) {
       console.error(error)
       notifications.error("Error updating permissions")
+      try {
+        await fetchPermissions(resourceId)
+      } catch (fetchError) {
+        console.error(fetchError)
+      }
     }
+  }
+
+  const selectRole = role => {
+    if (role === selectedRoleID) {
+      return
+    }
+    if (isTable && role === Roles.PUBLIC) {
+      accessPopover?.hide()
+      publicConfirmationDialog?.show()
+      return
+    }
+    changePermission(role)
   }
 </script>
 
-<DetailPopover title="Select access role" {showPopover}>
-  <svelte:fragment slot="anchor" let:open>
-    <ActionButton
-      icon="lock"
-      selected={open || selectedRoleHighlight}
-      quiet
-      accentColor={selectedRoleHighlight}
-    >
-      {buttonLabel}
-    </ActionButton>
-  </svelte:fragment>
+<div class="access-control">
+  <DetailPopover
+    title="Select access role"
+    {showPopover}
+    bind:this={accessPopover}
+  >
+    <svelte:fragment slot="anchor" let:open>
+      <ActionButton
+        icon="lock"
+        selected={open || selectedRoleHighlight}
+        quiet
+        accentColor={selectedRoleHighlight}
+      >
+        {buttonLabel}
+      </ActionButton>
+    </svelte:fragment>
 
-  {#if roleMismatch}
-    <div class="row">
-      <Label extraSmall grey>Level</Label>
-      <Label extraSmall grey>Role</Label>
-      {#each permissions as permission}
-        <Input value={capitalise(permission.permission)} disabled />
-        <Select
-          placeholder={false}
-          value={permission.value}
-          on:change={e => changePermission(e.detail)}
-          disabled
-          options={permission.options}
-          getOptionLabel={x => x.name}
-          getOptionValue={x => x._id}
+    {#if roleMismatch}
+      <div class="row">
+        <Label extraSmall grey>Level</Label>
+        <Label extraSmall grey>Role</Label>
+        {#each permissions as permission}
+          <Input value={capitalise(permission.permission)} disabled />
+          <Select
+            placeholder={false}
+            value={permission.value}
+            on:change={e => changePermission(e.detail)}
+            disabled
+            options={permission.options}
+            getOptionLabel={x => x.name}
+            getOptionValue={x => x._id}
+          />
+        {/each}
+      </div>
+      <InfoDisplay
+        error
+        icon="warning"
+        body="Your previous configuration is shown above.<br/> Please choose a single role for read and write access."
+        allowHtml
+      />
+    {/if}
+
+    <List>
+      {#each builtInRoles as role}
+        <ListItem
+          title={role.uiMetadata.displayName}
+          subtitle={role.uiMetadata.description}
+          hoverable
+          selected={selectedRoleID === role._id}
+          icon="StatusLight"
+          iconColor={role.uiMetadata.color}
+          on:click={() => selectRole(role._id)}
         />
       {/each}
-    </div>
-    <InfoDisplay
-      error
-      icon="warning"
-      body="Your previous configuration is shown above.<br/> Please choose a single role for read and write access."
-      allowHtml
-    />
-  {/if}
+      {#each customRoles as role}
+        <ListItem
+          title={role.uiMetadata.displayName}
+          subtitle={role.uiMetadata.description}
+          hoverable
+          selected={selectedRoleID === role._id}
+          icon="StatusLight"
+          iconColor={role.uiMetadata.color}
+          on:click={() => selectRole(role._id)}
+        />
+      {/each}
+    </List>
 
-  <List>
-    {#each builtInRoles as role}
-      <ListItem
-        title={role.uiMetadata.displayName}
-        subtitle={role.uiMetadata.description}
-        hoverable
-        selected={selectedRoleID === role._id}
-        icon="StatusLight"
-        iconColor={role.uiMetadata.color}
-        on:click={() => changePermission(role._id)}
-      />
-    {/each}
-    {#each customRoles as role}
-      <ListItem
-        title={role.uiMetadata.displayName}
-        subtitle={role.uiMetadata.description}
-        hoverable
-        selected={selectedRoleID === role._id}
-        icon="StatusLight"
-        iconColor={role.uiMetadata.color}
-        on:click={() => changePermission(role._id)}
-      />
-    {/each}
-  </List>
-
-  {#if dependantsInfoMessage}
-    <InfoDisplay info body={dependantsInfoMessage} />
+    {#if dependantsInfoMessage}
+      <InfoDisplay info body={dependantsInfoMessage} />
+    {/if}
+  </DetailPopover>
+  {#if isPublicTable}
+    <PublicAccessWarning resource="table" />
   {/if}
-</DetailPopover>
+</div>
+
+<ConfirmDialog
+  bind:this={publicConfirmationDialog}
+  title="Are you sure?"
+  body="Making this table public gives everyone access to read and change its rows."
+  cancelText="Keep restricted"
+  okText="Yes, make public"
+  onOk={() => changePermission(Roles.PUBLIC)}
+>
+  <br />
+  To collect data, use
+  <a
+    href="https://docs.budibase.com/docs/public-form"
+    target="_blank"
+    rel="noopener noreferrer">a public form and automation</a
+  >. To show selected data,
+  <a
+    href="https://docs.budibase.com/docs/views"
+    target="_blank"
+    rel="noopener noreferrer">create a view</a
+  >.
+</ConfirmDialog>
 
 <style>
+  .access-control {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-m);
+  }
   .row {
     display: grid;
     grid-template-columns: 1fr 1fr;

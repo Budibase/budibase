@@ -3,6 +3,8 @@
   import { datasources, permissions } from "@/stores/builder"
   import { Constants } from "@budibase/frontend-core"
   import RoleSelect from "@/components/design/settings/controls/RoleSelect.svelte"
+  import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
+  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
   import { PermissionLevel, SourceName, type Query } from "@budibase/types"
 
   export let query: Query
@@ -14,22 +16,55 @@
       ?.source === SourceName.MONGODB
 
   let roleId: string, loaded: boolean, fetched: Query | undefined
+  let isPublicQuery = false
+  let publicConfirmationDialog: ConfirmDialog
+
+  function selectRole(role: string | undefined) {
+    if (role === roleId) {
+      return
+    }
+    if (role === Constants.Roles.PUBLIC) {
+      publicConfirmationDialog.show()
+      return
+    }
+    updateRole(role)
+  }
+
+  async function readPermissions(queryId: string) {
+    const resourcePermissions = await permissions.forResource(queryId)
+    if (query?._id === queryId) {
+      roleId = resourcePermissions.read.role
+      isPublicQuery = Object.values(resourcePermissions).some(
+        permission => permission.role === Constants.Roles.PUBLIC
+      )
+    }
+  }
 
   async function updateRole(role: string | undefined) {
-    try {
+    const queryId = query._id
+    if (!role || !queryId) {
       roleId = role || ""
-      const queryId = query._id
-      if (role && queryId) {
-        for (let level of [PermissionLevel.READ, PermissionLevel.WRITE]) {
-          await permissions.save({
-            level,
-            role,
-            resource: queryId,
-          })
+      return
+    }
+    try {
+      for (let level of [PermissionLevel.READ, PermissionLevel.WRITE]) {
+        await permissions.save({
+          level,
+          role,
+          resource: queryId,
+        })
+        if (level === PermissionLevel.READ) {
+          roleId = role
+          isPublicQuery = role === Constants.Roles.PUBLIC || isPublicQuery
         }
       }
     } catch (error) {
       notifications.error("Error updating role")
+    }
+    try {
+      await readPermissions(queryId)
+    } catch (error) {
+      notifications.error("Error fetching role")
     }
   }
 
@@ -41,13 +76,15 @@
     fetched = queryToFetch
     if (!queryToFetch || !queryToFetch._id) {
       roleId = Constants.Roles.BASIC
+      isPublicQuery = false
       loaded = true
       return
     }
     try {
-      roleId = (await permissions.forResource(queryToFetch._id))["read"].role
+      await readPermissions(queryToFetch._id)
     } catch (err) {
       roleId = Constants.Roles.BASIC
+      isPublicQuery = false
     }
     loaded = true
   }
@@ -57,13 +94,36 @@
   {#if label}
     <Label>{label}</Label>
   {/if}
-  <RoleSelect
-    value={isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId}
-    onChange={updateRole}
-    allowPublic={!isMongo}
-    placeholder={isMongo && roleId === Constants.Roles.PUBLIC
-      ? "Public (existing)"
-      : undefined}
-    autoWidth
-  />
+  <div class="access-control">
+    <RoleSelect
+      value={isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId}
+      onChange={selectRole}
+      allowPublic={!isMongo}
+      placeholder={isMongo && roleId === Constants.Roles.PUBLIC
+        ? "Public (existing)"
+        : undefined}
+      autoWidth
+    />
+    {#if isPublicQuery}
+      <PublicAccessWarning resource="query" />
+    {/if}
+  </div>
 {/if}
+
+<ConfirmDialog
+  bind:this={publicConfirmationDialog}
+  title="Are you sure?"
+  body="Making this query public lets anyone run it. Check what the query returns or changes before continuing."
+  cancelText="Keep restricted"
+  okText="Yes, make public"
+  onOk={() => updateRole(Constants.Roles.PUBLIC)}
+/>
+
+<style>
+  .access-control {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--spacing-m);
+  }
+</style>

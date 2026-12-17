@@ -8,4 +8,4 @@
   $: resourceId = ds?.type === "table" ? ds.tableId : ds?.id
 </script>
 
-<ManageAccessButton {resourceId} />
+<ManageAccessButton {resourceId} isTable={ds?.type === "table"} />
