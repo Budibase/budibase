@@ -54,6 +54,204 @@ describe("/api/global/auth", () => {
     })
   }
 
+  describe("Project template init info", () => {
+    it("preserves template intent before a user or tenant has been selected", async () => {
+      const user = config.user
+      config.user = undefined
+      try {
+        await config.api.auth.setInitInfo({
+          body: {
+            projectTemplate: {
+              templateKey: "project/expense-approval",
+            },
+          },
+        })
+
+        const response = await config.api.auth.getInitInfo()
+
+        expect(response.body).toEqual({
+          projectTemplate: {
+            templateKey: "project/expense-approval",
+          },
+        })
+      } finally {
+        config.user = user
+      }
+    })
+
+    it("persists a Project template choice in signed, HTTP-only cookies", async () => {
+      const setResponse = await config.api.auth.setInitInfo({
+        body: {
+          projectTemplate: {
+            templateKey: "project/expense-approval",
+          },
+        },
+      })
+
+      const headers = setResponse.headers["set-cookie"]
+      const cookies = (Array.isArray(headers) ? headers : [headers]).filter(
+        header => /^budibase:init(?::[\w-]+)?=[^;]/.test(header)
+      )
+      expect(cookies).toHaveLength(2)
+      for (const cookie of cookies) {
+        expect(cookie).toMatch(/HttpOnly/i)
+        expect(cookie).toMatch(/SameSite=Lax/i)
+        const expiry = cookie.match(/Expires=([^;]+)/i)?.[1]
+        expect(new Date(expiry!).getTime()).toBeGreaterThan(
+          Date.now() + 6 * 24 * 60 * 60 * 1000
+        )
+        expect(new Date(expiry!).getTime()).toBeLessThan(
+          Date.now() + 8 * 24 * 60 * 60 * 1000
+        )
+      }
+
+      const response = await config.api.auth.getInitInfo()
+
+      expect(response.body).toEqual({
+        projectTemplate: {
+          templateKey: "project/expense-approval",
+        },
+      })
+    })
+
+    it("replaces the Project template intent with empty init info", async () => {
+      await config.api.auth.setInitInfo({
+        body: {
+          projectTemplate: {
+            templateKey: "project/expense-approval",
+          },
+        },
+      })
+
+      const clearResponse = await config.api.auth.setInitInfo({ body: {} })
+
+      const response = await config.api.auth.getInitInfo()
+      expect(response.body).toEqual({})
+      expect(clearResponse.headers["set-cookie"]?.[0]).toMatch(
+        /budibase:init=;/i
+      )
+    })
+
+    it("clears the matching Project template intent after import", async () => {
+      await config.api.auth.setInitInfo({
+        body: {
+          projectTemplate: { templateKey: "project/expense-approval" },
+        },
+      })
+
+      const clearResponse = await config.api.auth.setInitInfo({
+        body: {
+          clearProjectTemplate: { templateKey: "project/expense-approval" },
+        },
+      })
+
+      const response = await config.api.auth.getInitInfo()
+      expect(response.body).toEqual({})
+      expect(clearResponse.headers["set-cookie"]?.[0]).toMatch(
+        /^budibase:init:[^=]+=;/
+      )
+    })
+
+    it("preserves a newer cookie when an earlier import clears its intent", async () => {
+      await config.api.auth.setInitInfo({
+        body: {
+          projectTemplate: { templateKey: "project/expense-approval" },
+        },
+      })
+      await config.api.auth.setInitInfo({
+        body: {
+          projectTemplate: { templateKey: "project/support" },
+        },
+      })
+
+      const clearResponse = await config.api.auth.setInitInfo({
+        body: {
+          clearProjectTemplate: { templateKey: "project/expense-approval" },
+        },
+      })
+
+      const response = await config.api.auth.getInitInfo()
+      expect(response.body).toEqual({
+        projectTemplate: { templateKey: "project/support" },
+      })
+      expect(clearResponse.headers["set-cookie"]).toBeUndefined()
+    })
+
+    it.each(["project/support", "project/expense-approval"])(
+      "keeps a fresh selection of %s when an earlier dismissal arrives last",
+      async templateKey => {
+        const first = { templateKey: "project/expense-approval" }
+        const next = { templateKey }
+        await config.api.auth.setInitInfo({ body: { projectTemplate: first } })
+        const previousCookie = config.api.auth.initCookie
+
+        await config.api.auth.setInitInfo({ body: { projectTemplate: next } })
+        await config.api.auth.setRawInitInfo({
+          body: { clearProjectTemplate: first },
+          cookie: previousCookie,
+        })
+
+        const response = await config.api.auth.getInitInfo()
+        expect(response.body).toEqual({ projectTemplate: next })
+      }
+    )
+
+    it.each([
+      {
+        clearProjectTemplate: { templateKey: "../project/expense-approval" },
+      },
+      {
+        clearProjectTemplate: { templateKey: "https://example.com/template" },
+      },
+      {
+        projectTemplate: { templateKey: "project/support" },
+        clearProjectTemplate: { templateKey: "project/expense-approval" },
+      },
+    ])("rejects an invalid conditional intent clear: %j", async body => {
+      await config.api.auth.setRawInitInfo({
+        body,
+        opts: { status: 400 },
+      })
+    })
+
+    it("rejects arbitrary URLs and malformed template keys", async () => {
+      await config.api.auth.setInitInfo({
+        body: {
+          projectTemplate: {
+            templateKey: "https://example.com/template.tar.gz",
+          },
+        },
+        opts: { status: 400 },
+      })
+      await config.api.auth.setInitInfo({
+        body: {
+          projectTemplate: {
+            templateKey: "../project/expense-approval",
+          },
+        },
+        opts: { status: 400 },
+      })
+      await config.api.auth.setRawInitInfo({
+        body: {
+          projectTemplate: {
+            templateKey: "project/expense-approval",
+            artifactUrl: "https://example.com/template.tar.gz",
+          },
+        },
+        opts: { status: 400 },
+      })
+    })
+
+    it("clears a tampered init cookie", async () => {
+      const response = await config.api.auth.getInitInfoWithCookie({
+        cookie: "budibase:init=not-a-signed-cookie",
+      })
+
+      expect(response.body).toEqual({})
+      expect(response.headers["set-cookie"]?.[0]).toMatch(/budibase:init=;/i)
+    })
+  })
+
   describe("password", () => {
     describe("POST /api/global/auth/:tenantId/login", () => {
       const flushIpCounters = async () => {
@@ -287,18 +485,9 @@ describe("/api/global/auth", () => {
             sessionId: "attacker-session",
             exp: 9999999999,
           })
-          .expect(200)
-        const cookies = response.headers["set-cookie"]
-        const initCookie = (Array.isArray(cookies) ? cookies : [cookies])
-          .find((cookie: string) =>
-            cookie.startsWith(`${constants.Cookie.Init}=`)
-          )
-          ?.split(";")[0]
-          .split("=")[1]
+          .expect(400)
 
-        expect(jwt.decode(initCookie || "")).toEqual({
-          iat: expect.any(Number),
-        })
+        expect(response.headers["set-cookie"]).toBeUndefined()
       })
     })
 
