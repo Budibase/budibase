@@ -80,7 +80,7 @@ const {
       fetch: vi.fn(async () => []),
     },
     searchUsersMock: vi.fn(async () => ({ data: [] as SearchUser[] })),
-    assignExistingUsersToWorkspaceMock: vi.fn(async (userData: any) => ({
+    assignExistingUsersToWorkspaceMock: vi.fn(async ({ userData }) => ({
       usersToInvite: userData.users,
       addedToWorkspaceEmails: [],
       assignedCount: 0,

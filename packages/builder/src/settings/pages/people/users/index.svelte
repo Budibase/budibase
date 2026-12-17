@@ -236,16 +236,21 @@
     let usersForInvite = userData?.users ?? []
     let assignedExistingUsers = false
     if (isWorkspaceOnly) {
-      const result = await assignExistingUsersToWorkspace(
+      const result = await assignExistingUsersToWorkspace({
         userData,
-        currentWorkspaceId,
-        $groups
-      )
+        workspaceId: currentWorkspaceId,
+        allGroups: $groups,
+        sendEmail: true,
+      })
       usersForInvite = result.usersToInvite
       const shouldShowInviteModal = usersForInvite.length > 0
       assignedExistingUsers = result.assignedCount > 0
 
-      if (result.assignedCount && !shouldShowInviteModal) {
+      if (result.emailFailureCount) {
+        notifications.error(
+          "Workspace access was granted, but some emails could not be sent"
+        )
+      } else if (result.assignedCount && !shouldShowInviteModal) {
         notifications.success("Users added to workspace")
       }
       if (result.failedCount) {
@@ -360,11 +365,12 @@
         : dedupeUsersByEmail(userData)
 
       if (isWorkspaceOnly) {
-        const result = await assignExistingUsersToWorkspace(
-          usersForCreation,
-          currentWorkspaceId,
-          $groups
-        )
+        const result = await assignExistingUsersToWorkspace({
+          userData: usersForCreation,
+          workspaceId: currentWorkspaceId,
+          allGroups: $groups,
+          sendEmail: false,
+        })
         usersForCreation = { ...usersForCreation, users: result.usersToInvite }
         addedToWorkspaceEmails = result.addedToWorkspaceEmails
 

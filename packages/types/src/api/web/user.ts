@@ -33,6 +33,17 @@ export interface EditUserPermissionsResponse {
   _rev: string
 }
 
+export interface WorkspaceUserInviteRequest {
+  role?: string
+  groupIds: string[]
+  promoteToAdmin: boolean
+  sendEmail: boolean
+}
+
+export interface WorkspaceUserInviteResponse {
+  emailDeliveryFailed?: boolean
+}
+
 export interface SaveUserResponse {
   _id: string
   _rev: string

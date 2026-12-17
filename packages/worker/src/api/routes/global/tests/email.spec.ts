@@ -110,6 +110,19 @@ describe("/api/global/email", () => {
     }
   )
 
+  it("rejects workspace invitations through the generic send endpoint", async () => {
+    await config.request
+      .post("/api/global/email/send")
+      .set(config.defaultHeaders())
+      .send({
+        email: "member@example.com",
+        subject: "Workspace invitation",
+        purpose: EmailTemplatePurpose.WORKSPACE_INVITATION,
+      })
+      .expect(400)
+    expect(mailserver.emailCount).toBe(0)
+  })
+
   it("preserves automation subjects as literal text", async () => {
     const subject = "Request from {{ company }}"
     const email = await captureEmail(mailserver, async () => {
@@ -183,7 +196,7 @@ describe("/api/global/email", () => {
       defaultMarker:
         "Thanks for getting started with Budibase's Budibase platform.",
     },
-  ])(
+  ] as const)(
     "uses the default $templatePurpose template for $emailPurpose emails when email customisation is not licensed",
     async ({
       templatePurpose,
@@ -418,7 +431,7 @@ describe("/api/global/email", () => {
       { purpose: EmailTemplatePurpose.CUSTOM, automation: false },
       { purpose: EmailTemplatePurpose.WELCOME, automation: undefined },
       { purpose: EmailTemplatePurpose.INVITATION, automation: undefined },
-    ])(
+    ] as const)(
       "rejects $purpose emails when automation is $automation",
       async ({ purpose, automation }) => {
         const res = await withPlatformSmtp(() =>

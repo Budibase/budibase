@@ -60,6 +60,8 @@ import {
   UserGroup,
   UserCtx,
   UserIdentifier,
+  type WorkspaceUserInviteRequest,
+  type WorkspaceUserInviteResponse,
 } from "@budibase/types"
 import emailValidator from "email-validator"
 import env from "../../../environment"
@@ -936,6 +938,118 @@ export const inviteAccept = async (
   }
 }
 
+function setWorkspaceRole({
+  user,
+  workspaceId,
+  role,
+}: {
+  user: User
+  workspaceId: string
+  role?: string
+}) {
+  const previousRole = user.roles[workspaceId]
+  if (role) {
+    user.roles[workspaceId] = role
+  } else {
+    delete user.roles[workspaceId]
+  }
+
+  if (previousRole === "CREATOR" && role !== "CREATOR" && user.builder?.apps) {
+    user.builder.apps = user.builder.apps.filter(appId => appId !== workspaceId)
+  }
+  const creatorApps = Object.keys(user.roles).filter(
+    appId => user.roles[appId] === "CREATOR"
+  )
+  if (creatorApps.length) {
+    user.builder ??= {}
+    user.builder.creator = true
+    user.builder.apps = [
+      ...new Set([...(user.builder.apps || []), ...creatorApps]),
+    ]
+  }
+}
+
+export const inviteUserToWorkspace = async (
+  ctx: UserCtx<WorkspaceUserInviteRequest, WorkspaceUserInviteResponse>
+) => {
+  const { role, groupIds, promoteToAdmin, sendEmail } = ctx.request.body
+  if (
+    (role === "CREATOR" || promoteToAdmin || groupIds.length) &&
+    !users.isAdmin(ctx.user)
+  ) {
+    ctx.throw(
+      403,
+      "Only global admins can assign creator permissions, admin permissions or groups"
+    )
+  }
+  const appId = await backendCoreUtils.getWorkspaceIdFromCtx(ctx)
+  if (!appId) {
+    ctx.throw(400, "Workspace id not set")
+  }
+  if (!tenancy.isUserInWorkspaceTenant(appId)) {
+    ctx.throw(403, "Workspace belongs to another tenant")
+  }
+  const workspaceId = db.getProdWorkspaceID(appId)
+  const user = await userSdk.db.getUser(ctx.params.userId)
+  const previousGroupIds = user.userGroups || []
+  const resultingGroupIds = [...new Set([...previousGroupIds, ...groupIds])]
+  const groups = resultingGroupIds.length
+    ? await proDb.groups.getBulk(resultingGroupIds, { enriched: false })
+    : []
+  const workspaceGroups = groups.filter(
+    group =>
+      group.roles?.[workspaceId] || group.builder?.apps?.includes(workspaceId)
+  )
+  const alreadyAssigned =
+    !!user.roles[workspaceId] ||
+    users.isAdminOrBuilder(user, workspaceId) ||
+    workspaceGroups.some(group => previousGroupIds.includes(group._id!))
+  if (!role && !workspaceGroups.length) {
+    ctx.throw(
+      400,
+      "A workspace role or a group with workspace access is required"
+    )
+  }
+  if (promoteToAdmin) {
+    user.admin = { global: true }
+    user.builder = { ...user.builder, global: true }
+  }
+  if (role) {
+    setWorkspaceRole({ user, workspaceId, role })
+  }
+  if (groupIds.length) {
+    user.userGroups = resultingGroupIds
+  }
+  const saved = await userSdk.save({
+    user,
+    options: { currentUserId: ctx.user._id, hashPassword: false },
+  })
+  ctx.body = {}
+  if (
+    sendEmail &&
+    !alreadyAssigned &&
+    (saved.roles[workspaceId] || workspaceGroups.length)
+  ) {
+    try {
+      await userSdk.sendWorkspaceInvitation({
+        inviter: ctx.user,
+        email: saved.email,
+        workspaceId,
+        canEdit:
+          users.isAdminOrBuilder(saved, workspaceId) ||
+          workspaceGroups.some(
+            group =>
+              group.builder?.apps?.includes(workspaceId) ||
+              group.roles?.[workspaceId] === "CREATOR"
+          ),
+      })
+    } catch (error) {
+      console.error("Failed to send workspace invitation", error)
+      ctx.body = { emailDeliveryFailed: true }
+    }
+  }
+}
+
 export const addUserToWorkspace = async (
   ctx: UserCtx<
     EditUserPermissionsResponse,
@@ -975,26 +1089,7 @@ async function handleUserWorkspacePermission(
 
   const existingUser = await users.getById(userId)
   existingUser._rev = ctx.request.body._rev
-  if (role) {
-    existingUser.roles[prodWorkspaceId] = role
-  } else {
-    delete existingUser.roles[prodWorkspaceId]
-  }
-
-  const creatorForApps = Object.entries(existingUser.roles)
-    .filter(([_appId, role]) => role === "CREATOR")
-    .map(([appId]) => appId)
-
-  const shouldHaveCreatorRole =
-    existingUser.builder?.creator || creatorForApps.length
-  if (!shouldHaveCreatorRole) {
-    delete existingUser.builder?.creator
-    delete existingUser.builder?.apps
-  } else {
-    existingUser.builder ??= {}
-    existingUser.builder.creator = true
-    existingUser.builder.apps = creatorForApps
-  }
+  setWorkspaceRole({ user: existingUser, workspaceId: prodWorkspaceId, role })
 
   const user = await userSdk.db.save(existingUser, {
     currentUserId,

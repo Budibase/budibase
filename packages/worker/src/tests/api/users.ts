@@ -5,6 +5,7 @@ import {
   CreateAdminUserRequest,
   InviteUsersRequest,
   SearchUsersRequest,
+  type WorkspaceUserInviteRequest,
   User,
 } from "@budibase/types"
 import structures from "../structures"
@@ -215,6 +216,17 @@ export class UserAPI extends TestAPI {
       .expect("Content-Type", /json/)
       .expect(status)
   }
+
+  inviteUserToWorkspace = ({
+    userId,
+    status = 200,
+    ...body
+  }: WorkspaceUserInviteRequest & { userId: string; status?: number }) =>
+    this.request
+      .post(`/api/global/users/${userId}/workspace-invite`)
+      .send(body)
+      .set(this.config.defaultHeaders())
+      .expect(status)
 
   addUserToWorkspace = (
     userId: string,

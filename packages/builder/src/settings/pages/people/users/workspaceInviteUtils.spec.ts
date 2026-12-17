@@ -5,11 +5,13 @@ import type { UserGroup } from "@budibase/types"
 const mocks = vi.hoisted(() => ({
   fetchUsers: vi.fn(),
   addGroupUser: vi.fn(),
+  inviteUserToWorkspace: vi.fn(),
 }))
 
 vi.mock("@/stores/portal/users", () => ({
   users: {
     fetch: mocks.fetchUsers,
+    inviteToWorkspace: mocks.inviteUserToWorkspace,
   },
 }))
 
@@ -21,6 +23,7 @@ vi.mock("@/stores/portal/groups", () => ({
 
 import {
   assignExistingUsersToGroups,
+  assignExistingUsersToWorkspace,
   buildWorkspaceInvitePayload,
   getEffectiveGroupIds,
   shouldUseGroupWorkspaceRole,
@@ -33,6 +36,40 @@ describe("workspaceInviteUtils", () => {
     vi.clearAllMocks()
     mocks.fetchUsers.mockResolvedValue([])
     mocks.addGroupUser.mockResolvedValue(undefined)
+  })
+
+  it("splits mixed workspace invitations between existing members and new sign-ups", async () => {
+    const existingUser = {
+      email: "existing@example.com",
+      role: Constants.BudibaseRoles.AppUser,
+      password: "password",
+    }
+    const newUser = { ...existingUser, email: "new@example.com" }
+    mocks.fetchUsers.mockResolvedValue([
+      { ...existingUser, _id: "us_existing" },
+    ])
+    mocks.inviteUserToWorkspace.mockResolvedValue({ emailDeliveryFailed: true })
+
+    const result = await assignExistingUsersToWorkspace({
+      userData: { users: [existingUser, newUser, existingUser], groups: [] },
+      workspaceId,
+      sendEmail: true,
+    })
+    expect(mocks.inviteUserToWorkspace).toHaveBeenCalledTimes(1)
+    expect(mocks.inviteUserToWorkspace).toHaveBeenCalledWith({
+      userId: "us_existing",
+      role: Constants.Roles.BASIC,
+      groupIds: [],
+      promoteToAdmin: false,
+      sendEmail: true,
+    })
+    expect(result).toEqual({
+      usersToInvite: [newUser],
+      addedToWorkspaceEmails: [existingUser.email],
+      assignedCount: 1,
+      failedCount: 0,
+      emailFailureCount: 1,
+    })
   })
 
   it("uses group workspace role for app users with basic role when default group controls the workspace", () => {

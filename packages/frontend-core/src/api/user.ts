@@ -27,6 +27,8 @@ import {
   UpdateSelfMetadataRequest,
   UpdateSelfMetadataResponse,
   UserIdentifier,
+  type WorkspaceUserInviteRequest,
+  type WorkspaceUserInviteResponse,
 } from "@budibase/types"
 import { BaseAPIClient } from "./types"
 
@@ -66,6 +68,9 @@ export interface UserEndpoints {
     role: string
   ) => Promise<UpdateInviteResponse>
   removeWorkspaceIdFromInvite: (code: string) => Promise<UpdateInviteResponse>
+  inviteUserToWorkspace: (
+    request: WorkspaceUserInviteRequest & { userId: string }
+  ) => Promise<WorkspaceUserInviteResponse>
   addUserToWorkspace: (
     userId: string,
     role: string,
@@ -193,6 +198,12 @@ export const buildUserEndpoints = (API: BaseAPIClient): UserEndpoints => ({
       url: `/api/global/users/invite/${code}`,
     })
   },
+
+  inviteUserToWorkspace: async ({ userId, ...body }) =>
+    API.post<WorkspaceUserInviteRequest, WorkspaceUserInviteResponse>({
+      url: `/api/global/users/${userId}/workspace-invite`,
+      body,
+    }),
 
   addUserToWorkspace: async (userId, role, rev) => {
     return await API.post<EditUserPermissionsResponse, SaveUserResponse>({
