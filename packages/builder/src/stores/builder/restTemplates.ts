@@ -66,11 +66,14 @@ import LobLogo from "assets/rest-template-icons/lob.svg"
 import LocalizelyLogo from "assets/rest-template-icons/localizely.svg"
 import LogisticsosLogo from "assets/rest-template-icons/logisticsos.svg"
 import MastercardLogo from "assets/rest-template-icons/mastercard.svg"
+import MatrixLogo from "assets/rest-template-icons/matrix.svg"
 import MeasureoneLogo from "assets/rest-template-icons/measureone.svg"
 import MicrosoftSharepointLogo from "assets/rest-template-icons/microsoft-sharepoint.svg"
 import MicrosoftTeamsLogo from "assets/rest-template-icons/microsoft-teams.svg"
 import NanonetsLogo from "assets/rest-template-icons/nanonets.svg"
+import NextcloudLogo from "assets/rest-template-icons/nextcloud.svg"
 import NotionLogo from "assets/rest-template-icons/notion.svg"
+import OpenProjectLogo from "assets/rest-template-icons/openproject.svg"
 import OpenRouterLogo from "assets/rest-template-icons/openrouter.svg"
 import OysterLogo from "assets/rest-template-icons/oyster.svg"
 import PeachPaymentsLogo from "assets/rest-template-icons/peach-payments.svg"
@@ -98,6 +101,7 @@ import VerifiableLogo from "assets/rest-template-icons/verifiable.svg"
 import VoltIOLogo from "assets/rest-template-icons/volt-io.svg"
 import WorkableLogo from "assets/rest-template-icons/workable.svg"
 import XLogo from "assets/rest-template-icons/x.svg"
+import XWikiLogo from "assets/rest-template-icons/xwiki.svg"
 import ZendeskLogo from "assets/rest-template-icons/zendesk.svg"
 
 interface RestTemplatesState {
@@ -2766,6 +2770,20 @@ const INITIAL_REST_TEMPLATES_STATE: RestTemplatesState = {
       icon: LogisticsosLogo,
     },
     {
+      id: "matrix",
+      name: "Matrix",
+      description:
+        "List rooms and send notifications on a Matrix homeserver. Works with Element.",
+      specs: [
+        {
+          version: "v3",
+          url: "https://raw.githubusercontent.com/Budibase/openapi-rest-templates/main/matrix/openapi.yaml",
+        },
+      ],
+      operationsCount: 3,
+      icon: MatrixLogo,
+    },
+    {
       id: "measureone",
       name: "Measureone",
       description:
@@ -2808,6 +2826,20 @@ const INITIAL_REST_TEMPLATES_STATE: RestTemplatesState = {
       icon: NanonetsLogo,
     },
     {
+      id: "nextcloud",
+      name: "Nextcloud",
+      description:
+        "Create, list, and revoke file and folder shares in Nextcloud.",
+      specs: [
+        {
+          version: "1",
+          url: "https://raw.githubusercontent.com/Budibase/openapi-rest-templates/main/nextcloud/openapi.yaml",
+        },
+      ],
+      operationsCount: 4,
+      icon: NextcloudLogo,
+    },
+    {
       id: "notion",
       name: "Notion",
       description:
@@ -2820,6 +2852,20 @@ const INITIAL_REST_TEMPLATES_STATE: RestTemplatesState = {
       ],
       operationsCount: 20,
       icon: NotionLogo,
+    },
+    {
+      id: "openproject",
+      name: "OpenProject",
+      description:
+        "Create, update, and comment on work packages in OpenProject.",
+      specs: [
+        {
+          version: "3",
+          url: "https://raw.githubusercontent.com/Budibase/openapi-rest-templates/main/openproject/openapi.yaml",
+        },
+      ],
+      operationsCount: 7,
+      icon: OpenProjectLogo,
     },
     {
       id: "openrouter",
@@ -3213,6 +3259,19 @@ const INITIAL_REST_TEMPLATES_STATE: RestTemplatesState = {
       ],
       operationsCount: 80,
       icon: XLogo,
+    },
+    {
+      id: "xwiki",
+      name: "XWiki",
+      description: "Search and read pages on an XWiki instance.",
+      specs: [
+        {
+          version: "1.0.0",
+          url: "https://raw.githubusercontent.com/Budibase/openapi-rest-templates/main/xwiki/openapi.yaml",
+        },
+      ],
+      operationsCount: 2,
+      icon: XWikiLogo,
     },
     docusignRestTemplateGroup,
     gongRestTemplateGroup,
