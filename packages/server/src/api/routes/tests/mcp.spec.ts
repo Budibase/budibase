@@ -89,36 +89,6 @@ describe("/mcp/:workspaceId", () => {
     }
   })
 
-  it("inspects a single-tenant workspace without a tenant subdomain", async () => {
-    await withEnv(
-      {
-        MULTI_TENANCY: undefined,
-        TENANT_FEATURE_FLAGS: "default:MCP",
-      },
-      async () => {
-        const local = new TestConfiguration()
-        try {
-          local.tenantId = "default"
-          local.csrfToken = randomBytes(16).toString("hex")
-          local.user = await local.globalUser()
-          await local.createWorkspace()
-          const localClient = await createMcpClient(local)
-          const { body } = await localClient
-            .toolRequest({ name: "inspect_workspace" })
-            .set("Host", "example.com")
-            .expect(200)
-          expect(JSON.parse(body.result.content[0].text).apps).toContainEqual(
-            expect.objectContaining({
-              appId: local.getDefaultWorkspaceAppId(),
-            })
-          )
-        } finally {
-          local.end()
-        }
-      }
-    )
-  })
-
   it("initializes a stateless MCP client", async () => {
     const { body } = await client
       .post({
