@@ -9,27 +9,36 @@ import { setupDefaultCompletionsAIConfig } from "../../../tests/utilities/aiConf
 import { basicTableWithAttachmentField } from "../../../tests/utilities/structures"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { createAutomationBuilder } from "../utilities/AutomationTestBuilder"
-async function uploadTestFile(filename: string, content?: string) {
-  let bucket = objectStore.ObjectStoreBuckets.APPS
-  await objectStore.upload({
-    bucket,
-    filename,
-    body: Buffer.from(content || "test data"),
-  })
-  return filename
-}
 
 describe("test the extract file data action", () => {
   const config = new TestConfiguration()
+  let tableId: string
   let resetEnv: () => void | undefined
   let cleanupDefaultAIConfig: (() => Promise<void>) | undefined
+
+  async function uploadTestFile({
+    filename,
+    content,
+  }: {
+    filename: string
+    content?: string
+  }) {
+    const key = `${config.getProdWorkspaceId()}/attachments/${filename}`
+    await objectStore.upload({
+      bucket: objectStore.ObjectStoreBuckets.APPS,
+      filename: key,
+      body: Buffer.from(content || "test data"),
+    })
+    return key
+  }
 
   beforeAll(async () => {
     await config.init()
   })
 
   beforeEach(async () => {
-    await config.api.table.save(basicTableWithAttachmentField())
+    const table = await config.api.table.save(basicTableWithAttachmentField())
+    tableId = table._id!
     await config.api.automation.deleteAll()
     resetEnv = setCoreEnv({ SELF_HOSTED: false })
     cleanupDefaultAIConfig = await setupDefaultCompletionsAIConfig(config)
@@ -63,7 +72,10 @@ describe("test the extract file data action", () => {
 
     mockOpenAIFileUpload("file-id-123")
 
-    let filename = await uploadTestFile("test-document.pdf", "PDF content here")
+    let filename = await uploadTestFile({
+      filename: "test-document.pdf",
+      content: "PDF content here",
+    })
     let attachmentObject = {
       key: filename,
       name: "test-document.pdf",
@@ -105,6 +117,37 @@ describe("test the extract file data action", () => {
     expect(result.steps[2].outputs.message).toContain(
       "Extracted name: John Doe"
     )
+  })
+
+  it("extracts data from a PDF uploaded by a create row step", async () => {
+    nock("https://example.com")
+      .get("/invoice.pdf")
+      .reply(200, "PDF content", { "content-type": "application/pdf" })
+    mockOpenAIFileUpload("file-invoice")
+    mockChatGPTResponse(JSON.stringify({ data: [{ invoice: "INV-42" }] }))
+
+    const result = await createAutomationBuilder(config)
+      .onAppAction()
+      .createRow({
+        row: {
+          tableId,
+          single_file_attachment: {
+            filename: "invoice.pdf",
+            url: "https://example.com/invoice.pdf",
+          },
+        },
+      })
+      .extractFileData({
+        file: "{{ steps.1.row.single_file_attachment }}",
+        source: DocumentSourceType.ATTACHMENT,
+        schema: { invoice: "string" },
+      })
+      .test({ fields: {} })
+
+    expect(result.steps[1].outputs).toMatchObject({
+      success: true,
+      data: [{ invoice: "INV-42" }],
+    })
   })
 
   it("should successfully extract data from a URL", async () => {
@@ -239,7 +282,7 @@ describe("test the extract file data action", () => {
   })
 
   it("should return error when schema is missing", async () => {
-    let filename = await uploadTestFile("test-document.pdf")
+    let filename = await uploadTestFile({ filename: "test-document.pdf" })
     let attachmentObject = {
       key: filename,
       name: "test-document.pdf",
@@ -272,7 +315,7 @@ describe("test the extract file data action", () => {
       error: { error: "Internal server error" },
     })
 
-    let filename = await uploadTestFile("test-document.pdf")
+    let filename = await uploadTestFile({ filename: "test-document.pdf" })
     let attachmentObject = {
       key: filename,
       name: "test-document.pdf",
@@ -305,7 +348,7 @@ describe("test the extract file data action", () => {
     mockChatGPTResponse("This is not valid JSON - should cause parsing error")
     mockOpenAIFileUpload("file-id-789")
 
-    let filename = await uploadTestFile("test-document.pdf")
+    let filename = await uploadTestFile({ filename: "test-document.pdf" })
     let attachmentObject = {
       key: filename,
       name: "test-document.pdf",

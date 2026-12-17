@@ -1319,7 +1319,7 @@ if (descriptions.length) {
             await config.api.viewV2.update(
               {
                 ...view,
-                tableId: generator.guid(),
+                tableId: "ta_unknown",
                 query: [
                   {
                     operator: BasicOperator.EQUAL,
