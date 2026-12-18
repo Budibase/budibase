@@ -18,6 +18,8 @@
   let displayRoleId = ""
   export let isPublicQuery = false
   let publicConfirmationDialog: ConfirmDialog
+  // Existing MongoDB queries may still be public, though Public is no longer an option.
+  // Clear the selection so the "Public (existing)" placeholder can describe that state.
   $: displayRoleId = isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId
 
   function resetDisplayRole() {
