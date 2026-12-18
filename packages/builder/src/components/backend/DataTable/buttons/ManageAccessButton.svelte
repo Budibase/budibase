@@ -240,19 +240,19 @@
 <ConfirmDialog
   bind:this={publicConfirmationDialog}
   title="Are you sure?"
-  body="Making this table public gives everyone access to read and change its rows."
+  body="Making this table public gives everyone access to read and write to its rows, regardless of how its used in an app."
   cancelText="Keep restricted"
   okText="Yes, make public"
   onOk={() => changePermission(Roles.PUBLIC)}
 >
-  <br />
+  <br /><br />
   <span class="public-guidance">
-    Learn how to avoid public table access in
+    Learn how to avoid public table access in our
     <Link
       href="https://docs.budibase.com/docs/using-public-tables"
       target="_blank"
-      rel="noopener noreferrer">Using public tables</Link
-    >.
+      rel="noopener noreferrer">'Using public tables'</Link
+    > guide
   </span>
 </ConfirmDialog>
 

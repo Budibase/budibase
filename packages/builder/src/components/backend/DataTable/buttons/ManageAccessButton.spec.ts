@@ -86,10 +86,13 @@ describe("table public access warnings", () => {
     await fireEvent.click(screen.getByRole("button", { name: "PUBLIC" }))
     expect(screen.getByRole("dialog")).toBeInTheDocument()
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Making this table public gives everyone access to read and change its rows."
+      "Making this table public gives everyone access to read and write to its rows, regardless of how its used in an app."
+    )
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Learn how to avoid public table access in our 'Using public tables' guide"
     )
     expect(
-      screen.getByRole("link", { name: "Using public tables" })
+      screen.getByRole("link", { name: "'Using public tables'" })
     ).toHaveAttribute(
       "href",
       "https://docs.budibase.com/docs/using-public-tables"
