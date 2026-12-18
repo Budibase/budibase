@@ -24,6 +24,8 @@
   import GridDevProdSwitcher from "@/components/backend/DataTable/buttons/grid/GridDevProdSwitcher.svelte"
   import { ViewV2Type, DataEnvironmentMode, type Row } from "@budibase/types"
   import GridDevWarning from "@/components/backend/DataTable/alert/grid/GridDevWarning.svelte"
+  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
+  import { createPublicTableStatus } from "@/helpers/publicTableStatus"
   import { DB_TYPE_EXTERNAL } from "@/constants/backend"
   import ProductionBlankState from "@/components/backend/DataTable/blankstates/ProductionBlankState.svelte"
   import { publishTableToProduction } from "@/utils/publishTableToProduction"
@@ -33,6 +35,7 @@
   let previousTableId: string | undefined
   let tablePublishing = false
   let prodRefreshKey = 0
+  const publicTableStatus = createPublicTableStatus()
 
   $: view = $viewsV2.selected
   $: calculation = view?.type === ViewV2Type.CALCULATION
@@ -51,6 +54,7 @@
   $: canSwitchToProduction = isInternal
   $: isProductionMode =
     $dataEnvironmentStore.mode === DataEnvironmentMode.PRODUCTION
+  $: publicTableStatus.load(tableId, isProductionMode)
   $: isDeployed =
     isInternal && tableId
       ? $workspaceDeploymentStore.tables[tableId]?.published
@@ -160,6 +164,11 @@
       </svelte:fragment>
       <svelte:fragment slot="controls-right">
         <GridDevProdSwitcher />
+      </svelte:fragment>
+      <svelte:fragment slot="banner">
+        {#if $publicTableStatus}
+          <PublicAccessWarning resource="table" />
+        {/if}
       </svelte:fragment>
       <GridCreateEditRowModal />
       {#if !isProductionMode && canSwitchToProduction}

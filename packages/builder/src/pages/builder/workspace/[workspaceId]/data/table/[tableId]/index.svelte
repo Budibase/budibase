@@ -32,11 +32,12 @@
   import GridDevProdSwitcher from "@/components/backend/DataTable/buttons/grid/GridDevProdSwitcher.svelte"
   import GridDevWarning from "@/components/backend/DataTable/alert/grid/GridDevWarning.svelte"
   import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
+  import { createPublicTableStatus } from "@/helpers/publicTableStatus"
   import ProductionBlankState from "@/components/backend/DataTable/blankstates/ProductionBlankState.svelte"
-  import { DB_TYPE_EXTERNAL, Roles } from "@/constants/backend"
+  import { DB_TYPE_EXTERNAL } from "@/constants/backend"
   import { getContext } from "svelte"
   import { onDestroy } from "svelte"
-  import { API, productionAPI } from "@/api"
+  import { productionAPI } from "@/api"
   import { publishTableToProduction } from "@/utils/publishTableToProduction"
   import {
     DataEnvironmentMode,
@@ -61,8 +62,7 @@
   let productionHasRows = true
   let productionRowUnsubscribe: (() => void) | null = null
   let highlightUsersAccessButton = false
-  let isPublicTable = false
-  let publicStatusRequestId = 0
+  const publicTableStatus = createPublicTableStatus()
 
   const dataLayoutContext = getContext("data-layout") as {
     registerGridDispatch?: Function
@@ -118,9 +118,7 @@
   $: canSwitchToProduction = isInternal
   $: isProductionMode =
     $dataEnvironmentStore.mode === DataEnvironmentMode.PRODUCTION
-  $: if (id) {
-    loadPublicTableStatus(id, isProductionMode)
-  }
+  $: publicTableStatus.load(id, isProductionMode)
   $: isDeployed =
     isInternal && id ? $workspaceDeploymentStore.tables[id]?.published : false
   $: seedPending =
@@ -155,31 +153,6 @@
         data.viewId
       )
     },
-  }
-
-  const loadPublicTableStatus = async (
-    tableId: string,
-    productionMode: boolean
-  ) => {
-    const requestId = ++publicStatusRequestId
-    isPublicTable = false
-    try {
-      const response = await (
-        productionMode ? productionAPI : API
-      ).getPermissionForResource(tableId)
-      if (
-        requestId !== publicStatusRequestId ||
-        id !== tableId ||
-        isProductionMode !== productionMode
-      ) {
-        return
-      }
-      isPublicTable = Object.values(response.permissions || {}).some(
-        permission => permission.role === Roles.PUBLIC
-      )
-    } catch {
-      if (requestId === publicStatusRequestId) isPublicTable = false
-    }
   }
 
   const syncProductionRowSubscription = (
@@ -403,7 +376,7 @@
             {/if}
             <GridManageAccessButton
               on:permissionsChanged={() =>
-                loadPublicTableStatus(id, isProductionMode)}
+                publicTableStatus.load(id, isProductionMode)}
             />
             {#if relationshipsEnabled}
               <GridRelationshipButton />
@@ -445,7 +418,7 @@
           <GridDevProdSwitcher />
         </svelte:fragment>
         <svelte:fragment slot="banner">
-          {#if isPublicTable}
+          {#if $publicTableStatus}
             <PublicAccessWarning resource="table" />
           {/if}
         </svelte:fragment>
