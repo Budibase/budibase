@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Label, notifications } from "@budibase/bbui"
+  import { Label, Link, notifications } from "@budibase/bbui"
   import { datasources, permissions } from "@/stores/builder"
   import { Constants } from "@budibase/frontend-core"
   import RoleSelect from "@/components/design/settings/controls/RoleSelect.svelte"
@@ -116,14 +116,29 @@
 <ConfirmDialog
   bind:this={publicConfirmationDialog}
   title="Are you sure?"
-  body="Making this query public lets anyone run it. Check what the query returns or changes before continuing."
+  body="Making this query public gives everyone access to run it, regardless of how it is used in an app. It may expose or change data."
   cancelText="Keep restricted"
   okText="Yes, make public"
   onCancel={resetDisplayRole}
   onOk={() => updateRole(Constants.Roles.PUBLIC)}
-/>
+>
+  <br /><br />
+  <span class="public-guidance">
+    Learn how to avoid public data access in our
+    <Link
+      href="https://docs.budibase.com/docs/using-public-tables"
+      target="_blank"
+      rel="noopener noreferrer">using public tables guide</Link
+    >
+  </span>
+</ConfirmDialog>
 
 <style>
+  .public-guidance :global(.spectrum-Link) {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
   .access-control {
     display: flex;
     align-items: center;
