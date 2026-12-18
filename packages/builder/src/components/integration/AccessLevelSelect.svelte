@@ -37,16 +37,6 @@
     updateRole(role)
   }
 
-  async function readPermissions(queryId: string) {
-    const resourcePermissions = await permissions.forResource(queryId)
-    if (query?._id === queryId) {
-      roleId = resourcePermissions.read.role
-      isPublicQuery = Object.values(resourcePermissions).some(
-        permission => permission.role === Constants.Roles.PUBLIC
-      )
-    }
-  }
-
   async function updateRole(role: string | undefined) {
     const queryId = query._id
     if (!role || !queryId) {
@@ -60,18 +50,17 @@
           role,
           resource: queryId,
         })
-        if (level === PermissionLevel.READ) {
-          roleId = role
-          isPublicQuery = role === Constants.Roles.PUBLIC || isPublicQuery
+        if (query?._id === queryId) {
+          if (level === PermissionLevel.READ) {
+            roleId = role
+            isPublicQuery = role === Constants.Roles.PUBLIC || isPublicQuery
+          } else {
+            isPublicQuery = role === Constants.Roles.PUBLIC
+          }
         }
       }
     } catch (error) {
       notifications.error("Error updating role")
-    }
-    try {
-      await readPermissions(queryId)
-    } catch (error) {
-      notifications.error("Error fetching role")
     }
     resetDisplayRole()
   }
@@ -89,7 +78,15 @@
       return
     }
     try {
-      await readPermissions(queryToFetch._id)
+      const resourcePermissions = await permissions.forResource(
+        queryToFetch._id
+      )
+      if (query?._id === queryToFetch._id) {
+        roleId = resourcePermissions.read.role
+        isPublicQuery = Object.values(resourcePermissions).some(
+          permission => permission.role === Constants.Roles.PUBLIC
+        )
+      }
     } catch (err) {
       roleId = Constants.Roles.BASIC
       isPublicQuery = false
