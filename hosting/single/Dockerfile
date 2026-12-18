@@ -2,7 +2,7 @@
 ARG BASEIMG=budibase/database:2.1.0
 FROM budibase/minio:final AS minio
 
-FROM node:26.15.0-bookworm-slim AS yarn
+FROM node:26.15.1-bookworm-slim AS yarn
 RUN npm install --global corepack@0.37.0 && corepack enable
 
 FROM yarn AS lockfile
