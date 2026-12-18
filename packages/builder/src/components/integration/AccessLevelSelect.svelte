@@ -4,7 +4,6 @@
   import { Constants } from "@budibase/frontend-core"
   import RoleSelect from "@/components/design/settings/controls/RoleSelect.svelte"
   import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
-  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
   import { PermissionLevel, SourceName, type Query } from "@budibase/types"
 
   export let query: Query
@@ -17,7 +16,7 @@
 
   let roleId: string, loaded: boolean, fetched: Query | undefined
   let displayRoleId = ""
-  let isPublicQuery = false
+  export let isPublicQuery = false
   let publicConfirmationDialog: ConfirmDialog
   $: displayRoleId = isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId
 
@@ -111,9 +110,6 @@
         : undefined}
       autoWidth
     />
-    {#if isPublicQuery}
-      <PublicAccessWarning resource="query" />
-    {/if}
   </div>
 {/if}
 
