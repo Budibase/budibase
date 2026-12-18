@@ -11,7 +11,6 @@
     dataAPI,
     deploymentStore,
     workspaceDeploymentStore,
-    permissions as permissionsStore,
   } from "@/stores/builder"
   import { themeStore, admin, aiStore } from "@/stores/portal"
   import { TableNames } from "@/constants"
@@ -37,7 +36,7 @@
   import { DB_TYPE_EXTERNAL, Roles } from "@/constants/backend"
   import { getContext } from "svelte"
   import { onDestroy } from "svelte"
-  import { productionAPI } from "@/api"
+  import { API, productionAPI } from "@/api"
   import { publishTableToProduction } from "@/utils/publishTableToProduction"
   import {
     DataEnvironmentMode,
@@ -165,7 +164,9 @@
     const requestId = ++publicStatusRequestId
     isPublicTable = false
     try {
-      const response = await permissionsStore.forResourceDetailed(tableId)
+      const response = await (
+        productionMode ? productionAPI : API
+      ).getPermissionForResource(tableId)
       if (
         requestId !== publicStatusRequestId ||
         id !== tableId ||
