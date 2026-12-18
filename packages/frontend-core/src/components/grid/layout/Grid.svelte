@@ -184,6 +184,7 @@
       </div>
     </div>
   {/if}
+  <slot name="banner" />
   {#if $error}
     <div class="grid-error">
       <div class="grid-error-title">There was a problem loading your grid</div>

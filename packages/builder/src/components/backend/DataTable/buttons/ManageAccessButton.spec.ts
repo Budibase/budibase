@@ -51,7 +51,7 @@ vi.mock("@/components/common/ConfirmDialog.svelte", () => ({
   default: MockPublicAccessDialog,
 }))
 
-import ManageAccessButton from "./ManageAccessButton.svelte"
+import ManageAccessButtonHarness from "./ManageAccessButtonHarness.svelte"
 
 describe("table public access warnings", () => {
   let readRole: string
@@ -76,7 +76,7 @@ describe("table public access warnings", () => {
   })
 
   it("requires Yes before saving Public and warns until the table is restricted", async () => {
-    render(ManageAccessButton, { resourceId: "table_1", isTable: true })
+    render(ManageAccessButtonHarness, { resourceId: "table_1" })
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Access: BASIC" })
@@ -114,10 +114,13 @@ describe("table public access warnings", () => {
       resource: "table_1",
     })
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Public access is risky"
+      "This table is public. Anyone can read and change its rows, even outside your app."
     )
-    expect(screen.getByRole("status")).toHaveAccessibleName(
-      "Public table: anyone can read or change rows"
+    expect(
+      screen.getByRole("link", { name: "Using public tables guide ↗" })
+    ).toHaveAttribute(
+      "href",
+      "https://docs.budibase.com/docs/using-public-tables"
     )
 
     await fireEvent.click(screen.getByRole("button", { name: "BASIC" }))
@@ -130,15 +133,18 @@ describe("table public access warnings", () => {
   it("warns for a table that was already public", async () => {
     readRole = "PUBLIC"
     writeRole = "PUBLIC"
-    render(ManageAccessButton, { resourceId: "table_1", isTable: true })
+    render(ManageAccessButtonHarness, { resourceId: "table_1" })
     await waitFor(() => expect(screen.getByRole("status")).toBeInTheDocument())
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Public access is risky"
+      "This table is public. Anyone can read and change its rows, even outside your app."
     )
   })
 
   it("leaves public views available without the table warning", async () => {
-    render(ManageAccessButton, { resourceId: "view_1", isTable: false })
+    render(ManageAccessButtonHarness, {
+      resourceId: "view_1",
+      isTable: false,
+    })
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Access: BASIC" })

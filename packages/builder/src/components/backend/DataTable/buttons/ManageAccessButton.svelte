@@ -12,7 +12,6 @@
   import { permissions as permissionsStore, roles } from "@/stores/builder"
   import DetailPopover from "@/components/common/DetailPopover.svelte"
   import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
-  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
   import { PermissionSource } from "@budibase/types"
   import { capitalise } from "@/helpers"
   import InfoDisplay from "@/pages/builder/workspace/[workspaceId]/design/[workspaceAppId]/[screenId]/[componentId]/_components/Component/InfoDisplay.svelte"
@@ -20,6 +19,8 @@
 
   export let resourceId
   export let isTable = false
+  /** @type {string | null} */
+  export let publicTableId = null
 
   const inheritedRoleId = "inherited"
   const builtins = [Roles.ADMIN, Roles.POWER, Roles.BASIC, Roles.PUBLIC]
@@ -35,9 +36,11 @@
   $: loadDependantInfo(resourceId)
   $: roleMismatch = checkRoleMismatch(permissions)
   $: selectedRoleID = roleMismatch ? null : permissions?.[0]?.value
-  $: isPublicTable =
+  $: publicTableId =
     isTable &&
     permissions?.some(permission => permission.value === Roles.PUBLIC)
+      ? resourceId
+      : null
   $: selectedRole = $roles.find(x => x._id === selectedRoleID)
   $: selectedRoleColor = selectedRole?.uiMetadata?.color
   $: selectedRoleHighlight = selectedRoleColor
@@ -65,7 +68,11 @@
     })
 
   const fetchPermissions = async id => {
+    permissions = undefined
     const res = await permissionsStore.forResourceDetailed(id)
+    if (id !== resourceId) {
+      return
+    }
     excludedRoles = res?.excludedRoles || []
     permissions = Object.entries(res?.permissions || {}).map(([perm, info]) => {
       let enriched = {
@@ -232,9 +239,6 @@
       <InfoDisplay info body={dependantsInfoMessage} />
     {/if}
   </DetailPopover>
-  {#if isPublicTable}
-    <PublicAccessWarning resource="table" />
-  {/if}
 </div>
 
 <ConfirmDialog
