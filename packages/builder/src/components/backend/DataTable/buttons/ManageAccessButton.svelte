@@ -6,6 +6,7 @@
     Label,
     List,
     ListItem,
+    Link,
     notifications,
   } from "@budibase/bbui"
   import { permissions as permissionsStore, roles } from "@/stores/builder"
@@ -246,15 +247,17 @@
 >
   <br />
   To collect data, use
-  <a
+  <Link
+    size="S"
     href="https://docs.budibase.com/docs/public-form"
     target="_blank"
-    rel="noopener noreferrer">a public form and automation</a
+    rel="noopener noreferrer">a public form and automation</Link
   >. To show selected data,
-  <a
+  <Link
+    size="S"
     href="https://docs.budibase.com/docs/views"
     target="_blank"
-    rel="noopener noreferrer">create a view</a
+    rel="noopener noreferrer">create a view</Link
   >.
 </ConfirmDialog>
 
