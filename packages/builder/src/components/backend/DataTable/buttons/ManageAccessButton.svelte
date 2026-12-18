@@ -245,7 +245,7 @@
   title="Are you sure?"
   body={publicResourceType === "view"
     ? "Making this view public gives everyone access to read and write its rows, regardless of how it is used in an app."
-    : "Making this table public gives everyone access to read and write to its rows, regardless of how its used in an app."}
+    : "Making this table public gives everyone access to read and write to its rows, regardless of how it is used in an app."}
   cancelText="Keep restricted"
   okText="Yes, make public"
   onOk={() => changePermission(Roles.PUBLIC)}
