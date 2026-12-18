@@ -1,6 +1,6 @@
 <script lang="ts">
   import { setContext, onMount } from "svelte"
-  import { writable } from "svelte/store"
+  import { writable, derived } from "svelte/store"
   import { fade } from "svelte/transition"
   import { clickOutside, ProgressCircle } from "@budibase/bbui"
   import { createEventManagers } from "../lib/events"
@@ -64,6 +64,10 @@
   export let canHideColumns = true
   export let externalClipboard: ExternalClipboardData | undefined = undefined
 
+  let bannerHeight = 0
+  const bannerHeightStore = writable(0)
+  $: bannerHeightStore.set(bannerHeight)
+
   // Unique identifier for DOM nodes inside this instance
   const gridID = `grid-${Math.random().toString().slice(2)}`
 
@@ -71,7 +75,7 @@
   const props: any = writable($$props)
 
   // Build up context
-  const context = attachStores({
+  let context = attachStores({
     API: API || createAPIClient(),
     Constants,
     gridID,
@@ -133,6 +137,22 @@
     })
   }
 
+  // Derive min height and make available in context
+  const minHeight = derived(
+    [rowHeight, bannerHeightStore],
+    ([$height, $bannerHeight]) => {
+      const heightForControls = $$slots.controls ? Constants.ControlsHeight : 0
+      return (
+        Constants.VPadding +
+        Constants.SmallRowHeight +
+        $height +
+        heightForControls +
+        $bannerHeight
+      )
+    }
+  )
+  context = { ...context, minHeight }
+
   // Set context for children to consume
   setContext("grid", context)
 
@@ -157,7 +177,7 @@
   class:quiet
   on:mouseenter={() => gridFocused.set(true)}
   on:mouseleave={() => gridFocused.set(false)}
-  style="--row-height:{$rowHeight}px; --default-row-height:{Constants.DefaultRowHeight}px; --gutter-width:{Constants.GutterWidth}px; --max-cell-render-overflow:{Constants.MaxCellRenderOverflow}px; --content-lines:{$contentLines}; --controls-height:{Constants.ControlsHeight}px; --scroll-bar-size:{Constants.ScrollBarSize}px;"
+  style="--row-height:{$rowHeight}px; --default-row-height:{Constants.DefaultRowHeight}px; --gutter-width:{Constants.GutterWidth}px; --max-cell-render-overflow:{Constants.MaxCellRenderOverflow}px; --content-lines:{$contentLines}; --min-height:{$minHeight}px; --controls-height:{Constants.ControlsHeight}px; --scroll-bar-size:{Constants.ScrollBarSize}px;"
 >
   {#if $$slots.controls}
     <div class="controls">
@@ -173,12 +193,11 @@
     </div>
   {/if}
   {#if $$slots.banner}
-    <div class="grid-banner">
+    <div bind:clientHeight={bannerHeight}>
       <slot name="banner" />
     </div>
   {/if}
   {#if $error}
-    <div class="grid-data-placeholder"></div>
     <div class="grid-error">
       <div class="grid-error-title">There was a problem loading your grid</div>
       <div class="grid-error-subtitle">
@@ -216,8 +235,6 @@
         </div>
       </div>
     </div>
-  {:else}
-    <div class="grid-data-placeholder"></div>
   {/if}
   {#if $loading && !$error}
     <div in:fade|local={{ duration: 130 }} class="grid-loading">
@@ -262,7 +279,7 @@
     position: relative;
     overflow: hidden;
     background: var(--grid-background);
-    min-height: min-content;
+    min-height: var(--min-height);
     font-weight: 500;
   }
   .grid,
@@ -293,12 +310,7 @@
   }
   .grid-data-outer {
     height: 0;
-    min-height: calc(var(--default-row-height) + var(--row-height));
     flex-direction: column;
-  }
-  .grid-data-placeholder {
-    flex: 1 1 auto;
-    min-height: calc(var(--default-row-height) + var(--row-height));
   }
   .grid-data-inner {
     flex-direction: row;
@@ -314,7 +326,6 @@
   /* Controls */
   .controls {
     height: var(--controls-height);
-    flex-shrink: 0;
     display: flex;
     flex-direction: row;
     justify-content: space-between;
@@ -335,10 +346,6 @@
   }
   .controls-right {
     gap: 12px;
-  }
-
-  .grid-banner {
-    flex-shrink: 0;
   }
 
   /* Overlays */
