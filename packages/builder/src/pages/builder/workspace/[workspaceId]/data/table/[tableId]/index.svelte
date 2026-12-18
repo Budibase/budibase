@@ -32,7 +32,7 @@
   import GridRowActionsButton from "@/components/backend/DataTable/buttons/grid/GridRowActionsButton.svelte"
   import GridDevProdSwitcher from "@/components/backend/DataTable/buttons/grid/GridDevProdSwitcher.svelte"
   import GridDevWarning from "@/components/backend/DataTable/alert/grid/GridDevWarning.svelte"
-  import PublicTableBanner from "@/components/backend/DataTable/alert/grid/PublicTableBanner.svelte"
+  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
   import ProductionBlankState from "@/components/backend/DataTable/blankstates/ProductionBlankState.svelte"
   import { DB_TYPE_EXTERNAL, Roles } from "@/constants/backend"
   import { getContext } from "svelte"
@@ -445,7 +445,7 @@
         </svelte:fragment>
         <svelte:fragment slot="banner">
           {#if isPublicTable}
-            <PublicTableBanner />
+            <PublicAccessWarning resource="table" />
           {/if}
         </svelte:fragment>
 
