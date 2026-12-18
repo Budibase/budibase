@@ -113,8 +113,10 @@ describe("table public access warnings", () => {
       role: "PUBLIC",
       resource: "table_1",
     })
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "This table is public. Anyone can read and change its rows, even outside your app."
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This table is public. Anyone can read and change its rows, even outside your app."
+      )
     )
     expect(
       screen.getByRole("link", { name: "Using public tables guide ↗" })

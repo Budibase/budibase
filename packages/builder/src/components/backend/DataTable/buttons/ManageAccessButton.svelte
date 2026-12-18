@@ -16,10 +16,12 @@
   import { capitalise } from "@/helpers"
   import InfoDisplay from "@/pages/builder/workspace/[workspaceId]/design/[workspaceAppId]/[screenId]/[componentId]/_components/Component/InfoDisplay.svelte"
   import { Roles } from "@/constants/backend"
+  import { createEventDispatcher } from "svelte"
 
   export let resourceId
   export let warnAboutPublicUse = false
-  export let publicTableId = null
+
+  const dispatch = createEventDispatcher()
 
   const inheritedRoleId = "inherited"
   const builtins = [Roles.ADMIN, Roles.POWER, Roles.BASIC, Roles.PUBLIC]
@@ -35,11 +37,6 @@
   $: loadDependantInfo(resourceId)
   $: roleMismatch = checkRoleMismatch(permissions)
   $: selectedRoleID = roleMismatch ? null : permissions?.[0]?.value
-  $: publicTableId =
-    warnAboutPublicUse &&
-    permissions?.some(permission => permission.value === Roles.PUBLIC)
-      ? resourceId
-      : null
   $: selectedRole = $roles.find(x => x._id === selectedRoleID)
   $: selectedRoleColor = selectedRole?.uiMetadata?.color
   $: selectedRoleHighlight = selectedRoleColor
@@ -151,6 +148,8 @@
       } catch (fetchError) {
         console.error(fetchError)
       }
+    } finally {
+      dispatch("permissionsChanged")
     }
   }
 

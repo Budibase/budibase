@@ -62,7 +62,8 @@
   let productionHasRows = true
   let productionRowUnsubscribe: (() => void) | null = null
   let highlightUsersAccessButton = false
-  let publicTableId: string | null = null
+  let isPublicTable = false
+  let publicStatusRequestId = 0
 
   const dataLayoutContext = getContext("data-layout") as {
     registerGridDispatch?: Function
@@ -118,8 +119,8 @@
   $: canSwitchToProduction = isInternal
   $: isProductionMode =
     $dataEnvironmentStore.mode === DataEnvironmentMode.PRODUCTION
-  $: if (isProductionMode && id) {
-    loadProductionPublicStatus(id)
+  $: if (id) {
+    loadPublicTableStatus(id, isProductionMode)
   }
   $: isDeployed =
     isInternal && id ? $workspaceDeploymentStore.tables[id]?.published : false
@@ -157,17 +158,26 @@
     },
   }
 
-  const loadProductionPublicStatus = async (tableId: string) => {
+  const loadPublicTableStatus = async (
+    tableId: string,
+    productionMode: boolean
+  ) => {
+    const requestId = ++publicStatusRequestId
+    isPublicTable = false
     try {
       const response = await permissionsStore.forResourceDetailed(tableId)
-      if (id !== tableId || !isProductionMode) return
-      publicTableId = Object.values(response.permissions || {}).some(
+      if (
+        requestId !== publicStatusRequestId ||
+        id !== tableId ||
+        isProductionMode !== productionMode
+      ) {
+        return
+      }
+      isPublicTable = Object.values(response.permissions || {}).some(
         permission => permission.role === Roles.PUBLIC
       )
-        ? tableId
-        : null
     } catch {
-      if (id === tableId && isProductionMode) publicTableId = null
+      if (requestId === publicStatusRequestId) isPublicTable = false
     }
   }
 
@@ -390,7 +400,10 @@
                 }}
               />
             {/if}
-            <GridManageAccessButton bind:publicTableId />
+            <GridManageAccessButton
+              on:permissionsChanged={() =>
+                loadPublicTableStatus(id, isProductionMode)}
+            />
             {#if relationshipsEnabled}
               <GridRelationshipButton />
             {/if}
@@ -431,7 +444,7 @@
           <GridDevProdSwitcher />
         </svelte:fragment>
         <svelte:fragment slot="banner">
-          {#if publicTableId === id}
+          {#if isPublicTable}
             <PublicTableBanner />
           {/if}
         </svelte:fragment>
