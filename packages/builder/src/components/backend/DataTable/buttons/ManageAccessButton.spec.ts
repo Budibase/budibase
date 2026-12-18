@@ -89,11 +89,10 @@ describe("table public access warnings", () => {
       "Making this table public gives everyone access to read and change its rows."
     )
     expect(
-      screen.getByRole("link", { name: "a public form and automation" })
-    ).toHaveAttribute("href", "https://docs.budibase.com/docs/public-form")
-    expect(screen.getByRole("link", { name: "create a view" })).toHaveAttribute(
+      screen.getByRole("link", { name: "Using public tables" })
+    ).toHaveAttribute(
       "href",
-      "https://docs.budibase.com/docs/views"
+      "https://docs.budibase.com/docs/using-public-tables"
     )
     expect(mocks.save).not.toHaveBeenCalled()
     await fireEvent.click(

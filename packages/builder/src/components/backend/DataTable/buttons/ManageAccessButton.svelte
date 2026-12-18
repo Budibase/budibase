@@ -247,16 +247,11 @@
 >
   <br />
   <span class="public-guidance">
-    To collect data, use
+    Learn how to avoid public table access in
     <Link
-      href="https://docs.budibase.com/docs/public-form"
+      href="https://docs.budibase.com/docs/using-public-tables"
       target="_blank"
-      rel="noopener noreferrer">a public form and automation</Link
-    >. To show selected data,
-    <Link
-      href="https://docs.budibase.com/docs/views"
-      target="_blank"
-      rel="noopener noreferrer">create a view</Link
+      rel="noopener noreferrer">Using public tables</Link
     >.
   </span>
 </ConfirmDialog>
