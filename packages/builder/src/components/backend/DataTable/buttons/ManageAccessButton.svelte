@@ -246,22 +246,26 @@
   onOk={() => changePermission(Roles.PUBLIC)}
 >
   <br />
-  To collect data, use
-  <Link
-    size="S"
-    href="https://docs.budibase.com/docs/public-form"
-    target="_blank"
-    rel="noopener noreferrer">a public form and automation</Link
-  >. To show selected data,
-  <Link
-    size="S"
-    href="https://docs.budibase.com/docs/views"
-    target="_blank"
-    rel="noopener noreferrer">create a view</Link
-  >.
+  <span class="public-guidance">
+    To collect data, use
+    <Link
+      href="https://docs.budibase.com/docs/public-form"
+      target="_blank"
+      rel="noopener noreferrer">a public form and automation</Link
+    >. To show selected data,
+    <Link
+      href="https://docs.budibase.com/docs/views"
+      target="_blank"
+      rel="noopener noreferrer">create a view</Link
+    >.
+  </span>
 </ConfirmDialog>
 
 <style>
+  .public-guidance :global(.spectrum-Link) {
+    font-size: inherit;
+    line-height: inherit;
+  }
   .access-control {
     display: inline-flex;
     align-items: center;
