@@ -21,7 +21,6 @@
     flex-wrap: wrap;
     gap: var(--spacing-m);
     padding: var(--spacing-m) var(--spacing-l);
-    border-bottom: 1px solid var(--spectrum-global-color-orange-500);
     background: var(--spectrum-global-color-orange-100);
     color: var(--spectrum-global-color-orange-900);
     font-size: 14px;
