@@ -251,8 +251,8 @@
     <Link
       href="https://docs.budibase.com/docs/using-public-tables"
       target="_blank"
-      rel="noopener noreferrer">Using public tables</Link
-    > guide
+      rel="noopener noreferrer">using public tables guide</Link
+    >
   </span>
 </ConfirmDialog>
 

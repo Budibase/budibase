@@ -89,10 +89,10 @@ describe("table public access warnings", () => {
       "Making this table public gives everyone access to read and write to its rows, regardless of how its used in an app."
     )
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Learn how to avoid public table access in our Using public tables guide"
+      "Learn how to avoid public table access in our using public tables guide"
     )
     expect(
-      screen.getByRole("link", { name: "Using public tables" })
+      screen.getByRole("link", { name: "using public tables guide" })
     ).toHaveAttribute(
       "href",
       "https://docs.budibase.com/docs/using-public-tables"
