@@ -22,9 +22,9 @@
     {/if}
   </div>
   <Link
-    href="https://docs.budibase.com/docs/using-public-tables"
+    href="https://docs.budibase.com/docs/using-public-permissions"
     target="_blank"
-    rel="noopener noreferrer">Using public tables guide ↗</Link
+    rel="noopener noreferrer">Using public permissions guide ↗</Link
   >
 </div>
 

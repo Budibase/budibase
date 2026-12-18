@@ -125,9 +125,9 @@
   <span class="public-guidance">
     Learn how to avoid public data access in our
     <Link
-      href="https://docs.budibase.com/docs/using-public-tables"
+      href="https://docs.budibase.com/docs/using-public-permissions"
       target="_blank"
-      rel="noopener noreferrer">using public tables guide</Link
+      rel="noopener noreferrer">using public permissions guide</Link
     >
   </span>
 </ConfirmDialog>
