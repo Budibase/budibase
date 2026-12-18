@@ -11,6 +11,7 @@
     dataAPI,
     deploymentStore,
     workspaceDeploymentStore,
+    permissions as permissionsStore,
   } from "@/stores/builder"
   import { themeStore, admin, aiStore } from "@/stores/portal"
   import { TableNames } from "@/constants"
@@ -33,7 +34,7 @@
   import GridDevWarning from "@/components/backend/DataTable/alert/grid/GridDevWarning.svelte"
   import PublicTableBanner from "@/components/backend/DataTable/alert/grid/PublicTableBanner.svelte"
   import ProductionBlankState from "@/components/backend/DataTable/blankstates/ProductionBlankState.svelte"
-  import { DB_TYPE_EXTERNAL } from "@/constants/backend"
+  import { DB_TYPE_EXTERNAL, Roles } from "@/constants/backend"
   import { getContext } from "svelte"
   import { onDestroy } from "svelte"
   import { productionAPI } from "@/api"
@@ -117,6 +118,9 @@
   $: canSwitchToProduction = isInternal
   $: isProductionMode =
     $dataEnvironmentStore.mode === DataEnvironmentMode.PRODUCTION
+  $: if (isProductionMode && id) {
+    loadProductionPublicStatus(id)
+  }
   $: isDeployed =
     isInternal && id ? $workspaceDeploymentStore.tables[id]?.published : false
   $: seedPending =
@@ -151,6 +155,20 @@
         data.viewId
       )
     },
+  }
+
+  const loadProductionPublicStatus = async (tableId: string) => {
+    try {
+      const response = await permissionsStore.forResourceDetailed(tableId)
+      if (id !== tableId || !isProductionMode) return
+      publicTableId = Object.values(response.permissions || {}).some(
+        permission => permission.role === Roles.PUBLIC
+      )
+        ? tableId
+        : null
+    } catch {
+      if (id === tableId && isProductionMode) publicTableId = null
+    }
   }
 
   const syncProductionRowSubscription = (
