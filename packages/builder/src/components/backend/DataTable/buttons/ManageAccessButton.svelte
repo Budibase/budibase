@@ -18,8 +18,7 @@
   import { Roles } from "@/constants/backend"
 
   export let resourceId
-  export let isTable = false
-  /** @type {string | null} */
+  export let warnAboutPublicUse = false
   export let publicTableId = null
 
   const inheritedRoleId = "inherited"
@@ -37,7 +36,7 @@
   $: roleMismatch = checkRoleMismatch(permissions)
   $: selectedRoleID = roleMismatch ? null : permissions?.[0]?.value
   $: publicTableId =
-    isTable &&
+    warnAboutPublicUse &&
     permissions?.some(permission => permission.value === Roles.PUBLIC)
       ? resourceId
       : null
@@ -159,7 +158,7 @@
     if (role === selectedRoleID) {
       return
     }
-    if (isTable && role === Roles.PUBLIC) {
+    if (warnAboutPublicUse && role === Roles.PUBLIC) {
       accessPopover?.hide()
       publicConfirmationDialog?.show()
       return

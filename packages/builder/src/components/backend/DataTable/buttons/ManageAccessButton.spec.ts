@@ -143,7 +143,7 @@ describe("table public access warnings", () => {
   it("leaves public views available without the table warning", async () => {
     render(ManageAccessButtonHarness, {
       resourceId: "view_1",
-      isTable: false,
+      warnAboutPublicUse: false,
     })
     await waitFor(() =>
       expect(

@@ -4,7 +4,6 @@
 
   const { datasource } = getContext("grid")
 
-  /** @type {string | null} */
   export let publicTableId = null
 
   $: ds = $datasource
@@ -13,6 +12,6 @@
 
 <ManageAccessButton
   {resourceId}
-  isTable={ds?.type === "table"}
+  warnAboutPublicUse={ds?.type === "table"}
   bind:publicTableId
 />

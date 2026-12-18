@@ -3,12 +3,12 @@
   import PublicTableBanner from "../alert/grid/PublicTableBanner.svelte"
 
   export let resourceId: string
-  export let isTable = true
+  export let warnAboutPublicUse = true
 
   let publicTableId: string | null = null
 </script>
 
-<ManageAccessButton {resourceId} {isTable} bind:publicTableId />
+<ManageAccessButton {resourceId} {warnAboutPublicUse} bind:publicTableId />
 {#if publicTableId === resourceId}
   <PublicTableBanner />
 {/if}
