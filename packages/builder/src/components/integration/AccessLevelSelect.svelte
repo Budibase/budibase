@@ -51,13 +51,13 @@
           resource: queryId,
         })
         if (query?._id === queryId) {
-          if (level === PermissionLevel.READ) {
-            roleId = role
-            isPublicQuery = role === Constants.Roles.PUBLIC || isPublicQuery
-          } else {
-            isPublicQuery = role === Constants.Roles.PUBLIC
-          }
+          roleId = role
+          // Keep the warning until both permission levels have been saved.
+          isPublicQuery = role === Constants.Roles.PUBLIC || isPublicQuery
         }
+      }
+      if (query?._id === queryId) {
+        isPublicQuery = role === Constants.Roles.PUBLIC
       }
     } catch (error) {
       notifications.error("Error updating role")
