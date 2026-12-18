@@ -2,19 +2,22 @@ import { writable } from "svelte/store"
 import { API, productionAPI } from "@/api"
 import { Roles } from "@/constants/backend"
 
-export const createPublicTableStatus = () => {
+export const createPublicResourceStatus = () => {
   const { subscribe, set } = writable(false)
   let latestRequestId = 0
 
-  const load = async (tableId: string | undefined, productionMode: boolean) => {
+  const load = async (
+    resourceId: string | undefined,
+    productionMode: boolean
+  ) => {
     const requestId = ++latestRequestId
     set(false)
-    if (!tableId) return
+    if (!resourceId) return
 
     try {
       const response = await (
         productionMode ? productionAPI : API
-      ).getPermissionForResource(tableId)
+      ).getPermissionForResource(resourceId)
       // Only the newest request may update the banner.
       if (requestId !== latestRequestId) return
       set(

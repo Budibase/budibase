@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Icon, Link } from "@budibase/bbui"
 
-  export let resource: "table" | "query"
+  export let resource: "table" | "view" | "query"
 </script>
 
 <div class="banner" role="status">
@@ -9,6 +9,9 @@
     <Icon name="warning" size="S" />
     {#if resource === "table"}
       <strong>This table is public.</strong>
+      <span>Anyone can read and change its rows, even outside your app.</span>
+    {:else if resource === "view"}
+      <strong>This view is public.</strong>
       <span>Anyone can read and change its rows, even outside your app.</span>
     {:else}
       <strong>This query is public.</strong>

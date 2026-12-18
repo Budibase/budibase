@@ -32,7 +32,7 @@
   import GridDevProdSwitcher from "@/components/backend/DataTable/buttons/grid/GridDevProdSwitcher.svelte"
   import GridDevWarning from "@/components/backend/DataTable/alert/grid/GridDevWarning.svelte"
   import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
-  import { createPublicTableStatus } from "@/helpers/publicTableStatus"
+  import { createPublicResourceStatus } from "@/helpers/publicResourceStatus"
   import ProductionBlankState from "@/components/backend/DataTable/blankstates/ProductionBlankState.svelte"
   import { DB_TYPE_EXTERNAL } from "@/constants/backend"
   import { getContext } from "svelte"
@@ -62,7 +62,7 @@
   let productionHasRows = true
   let productionRowUnsubscribe: (() => void) | null = null
   let highlightUsersAccessButton = false
-  const publicTableStatus = createPublicTableStatus()
+  const publicTableStatus = createPublicResourceStatus()
 
   const dataLayoutContext = getContext("data-layout") as {
     registerGridDispatch?: Function
