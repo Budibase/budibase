@@ -100,6 +100,7 @@ export enum BuilderSocketEvent {
   SelectApp = "SelectApp",
   TableChange = "TableChange",
   DatasourceChange = "DatasourceChange",
+  DatasourceInvalidated = "DatasourceInvalidated",
   LockTransfer = "LockTransfer",
   ScreenChange = "ScreenChange",
   AppMetadataChange = "AppMetadataChange",
