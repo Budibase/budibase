@@ -105,6 +105,7 @@
       <slot />
     </div>
   </Layout>
+  <slot name="banner" />
   {#key tableId}
     <div class="table-wrapper">
       <Table
