@@ -5,7 +5,6 @@ import type {
   AgentLogEnvironment,
   AgentLogRequestDetail,
   AgentLogSession,
-  AgentLogSessionIndexDoc,
   LiteLLMRequestDetail,
 } from "@budibase/types"
 import {
@@ -44,8 +43,17 @@ export async function oldestLogDate() {
   ).toISOString()
 }
 
-export function getExpectedEndUser(agentId: string): string {
-  return `bb-agent:${agentId}`
+export function getExpectedEndUser({
+  agentId,
+  workspaceId = context.getOrThrowWorkspaceId(),
+  tenantId = context.getTenantId(),
+}: {
+  agentId: string
+  workspaceId?: string
+  tenantId?: string
+}): string {
+  const ids = [tenantId, workspaceId, agentId].map(encodeURIComponent)
+  return `bb-agent-v2:${ids.join(":")}`
 }
 
 export function toContentString(content: unknown): string {
@@ -297,20 +305,47 @@ export function getWorkspaceDbForEnvironment(environment: AgentLogEnvironment) {
   throw new HTTPError("Invalid environment query", 400)
 }
 
-export function getLiteLLMRequestUser(
-  data: LiteLLMRequestDetail | AgentLogSessionIndexDoc
-): string | undefined {
-  if ("proxy_server_request" in data || "end_user" in data || "user" in data) {
-    return data.proxy_server_request?.user || data.end_user || data.user
+export function getLiteLLMRequestOwner({
+  agentId,
+  workspaceId,
+  sessionId,
+  requestId,
+  row,
+}: {
+  agentId: string
+  workspaceId?: string
+  sessionId: string
+  requestId?: string
+  row: LiteLLMRequestDetail
+}): string | null {
+  if (
+    row.session_id !== sessionId ||
+    !row.request_id ||
+    (requestId !== undefined && row.request_id !== requestId)
+  ) {
+    return null
   }
-  return undefined
-}
 
-export function validateLiteLLMRequestOwnership(
-  agentId: string,
-  data: LiteLLMRequestDetail
-) {
-  if (getLiteLLMRequestUser(data) !== getExpectedEndUser(agentId)) {
-    throw new HTTPError("Agent log detail not found", 404)
+  const requestUser = row.proxy_server_request?.user
+  if (requestUser && row.end_user && requestUser !== row.end_user) {
+    return null
   }
+
+  const user = requestUser || row.end_user || row.user
+  // Historical logs only recorded the agent ID.
+  if (user === `bb-agent:${agentId}`) {
+    return user
+  }
+
+  // Individual actions can be opened from either environment in the log UI.
+  const workspaceIds = workspaceId
+    ? [workspaceId]
+    : [context.getDevWorkspaceId(), context.getProdWorkspaceId()]
+
+  for (const id of workspaceIds) {
+    if (user === getExpectedEndUser({ agentId, workspaceId: id })) {
+      return user
+    }
+  }
+  return null
 }

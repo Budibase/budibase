@@ -11,14 +11,12 @@ import {
 import { upsertSessionIndexDoc } from "./sessionIndex"
 import {
   determineTrigger,
-  getExpectedEndUser,
-  getLiteLLMRequestUser,
+  getLiteLLMRequestOwner,
   isPreviewSession,
   maxDate,
   minDate,
   parseDateOrThrow,
   truncateText,
-  validateLiteLLMRequestOwnership,
 } from "./shared"
 
 interface AgentLogIndexJob extends IndexAgentLogOperationInput {
@@ -97,8 +95,13 @@ export async function addSessionLog(
   if (!uniqueRequestIds.length) {
     const { rows } = await fetchLiteLLMSessionRows(input.sessionId)
     uniqueRequestIds = rows
-      .filter(
-        row => getLiteLLMRequestUser(row) === getExpectedEndUser(input.agentId)
+      .filter(row =>
+        getLiteLLMRequestOwner({
+          agentId: input.agentId,
+          sessionId: input.sessionId,
+          workspaceId: context.getOrThrowWorkspaceId(),
+          row,
+        })
       )
       .map(row => row.request_id)
       .filter((requestId): requestId is string => !!requestId)
@@ -123,10 +126,18 @@ export async function addSessionLog(
           fallbackStartTime,
           fallbackEndTime
         )
-        if (!requestDetail) {
+        if (
+          !requestDetail ||
+          !getLiteLLMRequestOwner({
+            agentId: input.agentId,
+            sessionId: input.sessionId,
+            workspaceId: context.getOrThrowWorkspaceId(),
+            row: requestDetail,
+            requestId,
+          })
+        ) {
           return null
         }
-        validateLiteLLMRequestOwnership(input.agentId, requestDetail)
         return {
           requestId,
           detail: requestDetail,

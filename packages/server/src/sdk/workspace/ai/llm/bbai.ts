@@ -18,6 +18,7 @@ import environment from "../../../../environment"
 import { Readable } from "stream"
 import { blob } from "stream/consumers"
 import { unwrapLiteLLMFileId } from "./litellm"
+import { getExpectedEndUser } from "../agentLogs/shared"
 
 // The OpenAI client resolves its API key lazily, so an undefined key would
 // otherwise surface later as a misleading "OpenAI API key is missing" error.
@@ -93,6 +94,10 @@ const createBBAIFetch = (
   ) => {
     let modifiedInit = init
 
+    if (agentId && typeof init?.body !== "string") {
+      throw new Error("Agent request body must be JSON")
+    }
+
     if (typeof init?.body === "string") {
       try {
         const body = JSON.parse(init.body)
@@ -119,9 +124,7 @@ const createBBAIFetch = (
             ...body.metadata,
             agent_id: agentId,
           }
-          if (!body.user) {
-            body.user = `bb-agent:${agentId}`
-          }
+          body.user = getExpectedEndUser({ agentId })
         }
 
         body.metadata = {
@@ -141,8 +144,11 @@ const createBBAIFetch = (
         }
 
         modifiedInit = { ...init, body: JSON.stringify(body) }
-      } catch {
-        // Not JSON, pass through
+      } catch (error) {
+        if (agentId) {
+          throw error
+        }
+        // Not JSON, pass through for non-agent requests
       }
     }
 

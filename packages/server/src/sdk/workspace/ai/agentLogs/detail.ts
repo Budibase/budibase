@@ -7,21 +7,15 @@ import type {
   LiteLLMRequestDetail,
   LiteLLMRequestRecord,
 } from "@budibase/types"
-import { HTTPError } from "@budibase/backend-core"
 import { utils } from "@budibase/shared-core"
 import { getAvailableTools, getOrThrow, getToolDisplayNames } from "../agents"
-import {
-  fetchLiteLLMRequestRaw,
-  fetchLiteLLMRequestRawFromSummary,
-  fetchLiteLLMSessionRows,
-} from "./liteLLM"
+import { fetchLiteLLMRequestRaw, fetchLiteLLMSessionRows } from "./liteLLM"
 import { getSessionSummary } from "./sessionIndex"
 import {
   determineStatus,
   determineTrigger,
   extractError,
-  getExpectedEndUser,
-  getLiteLLMRequestUser,
+  getLiteLLMRequestOwner,
   getWorkspaceDbForEnvironment,
   isPreviewSession,
   mapRequestModel,
@@ -39,9 +33,16 @@ async function fetchSessionData(
   rows: LiteLLMRequestRecord[]
 }> {
   const sessionSummaryDb = getWorkspaceDbForEnvironment(environment)
-  const { rows: sessionRows, total } = await fetchLiteLLMSessionRows(sessionId)
+  const { rows: sessionRows } = await fetchLiteLLMSessionRows(sessionId)
   const rows = sessionRows
-    .filter(row => getLiteLLMRequestUser(row) === getExpectedEndUser(agentId))
+    .filter(row =>
+      getLiteLLMRequestOwner({
+        agentId,
+        sessionId,
+        workspaceId: sessionSummaryDb.name,
+        row,
+      })
+    )
     .sort((a, b) => {
       const aTime = new Date(a.startTime || 0).getTime()
       const bTime = new Date(b.startTime || 0).getTime()
@@ -80,11 +81,7 @@ async function fetchSessionData(
       trigger: sessionSummary?.trigger || determineTrigger(sessionId),
       isPreview: sessionSummary?.isPreview ?? isPreviewSession(sessionId),
       startTime: liveEntries[0]?.startTime || sessionSummary?.startTime || "",
-      operations: Math.max(
-        sessionSummary?.operations || 0,
-        total,
-        liveEntries.length
-      ),
+      operations: Math.max(sessionSummary?.operations || 0, liveEntries.length),
       status: determineStatus(liveEntries),
       entries: liveEntries,
     },
@@ -197,10 +194,11 @@ export async function fetchRequestDetail({
   sessionId: string
   requestId: string
 }): Promise<AgentLogRequestDetail> {
-  const data = await fetchLiteLLMRequestRaw(agentId, requestId)
-  if (data.session_id !== sessionId) {
-    throw new HTTPError("Agent log detail not found", 404)
-  }
+  const data = await fetchLiteLLMRequestRaw({
+    agentId,
+    sessionId,
+    requestId,
+  })
   return mapRequestDetail(
     data,
     requestId,
@@ -229,9 +227,10 @@ export async function exportSession(
     rows.entries(),
     async ([index, row]) => {
       const requestId = row.request_id || ""
-      const data = await fetchLiteLLMRequestRawFromSummary({
+      const data = await fetchLiteLLMRequestRaw({
         agentId,
         sessionId,
+        requestId,
         summary: row,
       })
       actions[index] = {
