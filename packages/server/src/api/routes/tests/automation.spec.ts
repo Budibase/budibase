@@ -34,7 +34,7 @@ import {
 } from "../../../automations/tests/utilities"
 import { createAutomationBuilder } from "../../../automations/tests/utilities/AutomationTestBuilder"
 import sdk from "../../../sdk"
-import { withEnv } from "../../../environment"
+import { setEnv, withEnv } from "../../../environment"
 import { basicTable } from "../../../tests/utilities/structures"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import * as setup from "./utilities"
@@ -81,6 +81,10 @@ const {
 
 describe("/automations", () => {
   const config = new TestConfiguration()
+  const bashDisabled = {
+    status: 400,
+    body: { message: "Invalid body - Bash automation steps are disabled" },
+  }
 
   afterAll(() => {
     config.end()
@@ -142,12 +146,7 @@ describe("/automations", () => {
         .build()
 
       await withEnv({ DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: undefined }, () =>
-        config.api.automation.post(automation, {
-          status: 400,
-          body: {
-            message: "Invalid body - Bash automation steps are disabled",
-          },
-        })
+        config.api.automation.post(automation, bashDisabled)
       )
     })
 
@@ -168,12 +167,7 @@ describe("/automations", () => {
         .build()
 
       await withEnv({ DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: undefined }, () =>
-        config.api.automation.post(automation, {
-          status: 400,
-          body: {
-            message: "Invalid body - Bash automation steps are disabled",
-          },
-        })
+        config.api.automation.post(automation, bashDisabled)
       )
     })
 
@@ -945,6 +939,111 @@ describe("/automations", () => {
   })
 
   describe("update", () => {
+    describe("when Bash is disabled", () => {
+      let restoreEnv: () => void
+
+      beforeAll(() => {
+        restoreEnv = setEnv({ DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: undefined })
+      })
+
+      afterAll(() => restoreEnv())
+
+      const saveWithBash = async () => {
+        const automation = createAutomationBuilder(config)
+          .onAppAction()
+          .serverLog({ text: "Before" })
+          .bash({ command: "echo" })
+          .bash({ command: "echo", args: ["hello"] })
+          .build({ disabled: false })
+
+        return withEnv(
+          { SELF_HOSTED: "1", DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: "true" },
+          () => config.api.automation.post(automation)
+        )
+      }
+
+      it("stops an automation with multiple saved Bash steps", async () => {
+        const { automation } = await saveWithBash()
+        await config.api.automation.update({ ...automation, disabled: true })
+
+        const saved = await config.api.automation.get(automation._id!)
+        expect(saved.disabled).toBe(true)
+        expect(saved.definition.steps).toEqual(automation.definition.steps)
+      })
+
+      it("saves edits to other steps through POST", async () => {
+        const { automation } = await saveWithBash()
+        automation.definition.steps[0].inputs = { text: "After" }
+        const { automation: saved } =
+          await config.api.automation.post(automation)
+
+        expect(saved.definition.steps).toEqual(automation.definition.steps)
+      })
+
+      it("removes saved Bash steps one at a time", async () => {
+        const { automation } = await saveWithBash()
+        const [log, , bash] = automation.definition.steps
+        automation.definition.steps = [log, bash]
+        const { automation: saved } =
+          await config.api.automation.update(automation)
+
+        expect(saved.definition.steps).toEqual([log, bash])
+      })
+
+      it("rejects a duplicate Bash step even with the same ID", async () => {
+        const { automation } = await saveWithBash()
+        automation.definition.steps.push(automation.definition.steps[1])
+
+        await config.api.automation.update(automation, bashDisabled)
+      })
+
+      it("restores a deleted automation but blocks its Bash steps at runtime", async () => {
+        const { automation } = await saveWithBash()
+        await config.api.automation.delete(automation)
+        const { automation: restored } = await config.api.automation.update({
+          ...automation,
+          _rev: undefined,
+        })
+
+        const result = await config.api.automation.test(restored._id!, {
+          fields: {},
+        })
+        expect(restored.definition.steps).toEqual(automation.definition.steps)
+        expect(result).toHaveProperty(
+          "steps[2].outputs.error",
+          "Error: Bash automation steps are disabled"
+        )
+      })
+
+      it.each([{ command: "date" }, { command: "echo", args: ["changed"] }])(
+        "saves changes to existing Bash inputs %j",
+        async inputs => {
+          const { automation } = await saveWithBash()
+          automation.definition.steps[1].inputs = inputs
+
+          await config.api.automation.update(automation)
+
+          const saved = await config.api.automation.get(automation._id!)
+          expect(saved.definition.steps[1].inputs).toEqual(inputs)
+        }
+      )
+
+      it("rejects replacing a saved Bash step with a new one inside a loop", async () => {
+        const { automation } = await saveWithBash()
+        const loop = createAutomationBuilder(config)
+          .onAppAction()
+          .loopV2({
+            option: LoopStepType.ARRAY,
+            binding: [1],
+            steps: builder => builder.bash({ command: "echo" }),
+          })
+          .build()
+        automation.definition.steps.splice(1, 1, ...loop.definition.steps)
+
+        await config.api.automation.update(automation, bashDisabled)
+      })
+    })
+
     it("updates a automations name", async () => {
       const { automation } = await config.api.automation.post(basicAutomation())
       automation.name = "Updated Name 1"
