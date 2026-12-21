@@ -3,19 +3,17 @@
   import { bb } from "@/stores/bb"
   import type { MatchedRoute } from "@/types/routing"
 
-  export let matched: MatchedRoute | undefined
-  export let locked: string | undefined
-  export let resolveTitle: (
-    title: string | ((path: string | undefined) => string) | undefined,
-    path: string | undefined
-  ) => string | undefined
-  export let resolvePathParams: (
-    path: string | undefined,
-    params: Record<string, string>
-  ) => string | undefined
+  import { resolvePathParams, resolveTitle } from "../routeHelpers"
 
-  $: route = matched?.entry
-  $: params = matched?.params || {}
+  interface Props {
+    matched: MatchedRoute | undefined
+    locked: string | undefined
+  }
+
+  let { matched, locked }: Props = $props()
+
+  const route = $derived(matched?.entry)
+  const params = $derived(matched?.params || {})
 </script>
 
 <Breadcrumbs>

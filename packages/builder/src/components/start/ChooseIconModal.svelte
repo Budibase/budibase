@@ -8,10 +8,14 @@
   } from "@budibase/bbui"
   import { createEventDispatcher } from "svelte"
 
-  export let name: string
-  export let color: string
+  interface Props {
+    name: string
+    color: string
+  }
 
-  const dispatch = createEventDispatcher()
+  let { name = $bindable(), color = $bindable() }: Props = $props()
+
+  const dispatch = createEventDispatcher<{ change: Props }>()
   const iconsList = [
     "dots-nine",
     "pencil-ruler",
@@ -39,16 +43,13 @@
     "users-three",
   ]
 
-  $: phosphorIcon = Helpers.getPhosphorIcon(name)
+  const phosphorIcon = $derived(Helpers.getPhosphorIcon(name))
 
   const save = async () => {
     dispatch("change", { color, name })
-    return
   }
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 <ModalContent title="Edit Icon" confirmText="Save" onConfirm={save}>
   <div class="scrollable-icons">
     <div class="title-spacing">
@@ -56,10 +57,13 @@
     </div>
     <div class="grid">
       {#each iconsList as item}
-        <div
+        <button
+          type="button"
+          aria-label={item}
+          aria-pressed={item === phosphorIcon}
           class="icon-item"
           class:selected={item === phosphorIcon}
-          on:click={() => (name = item)}
+          onclick={() => (name = item)}
         >
           <Icon
             name={item}
@@ -67,7 +71,7 @@
             hoverable
             hoverColor={"var(--spectrum-global-color-blue-600)"}
           />
-        </div>
+        </button>
       {/each}
     </div>
   </div>
@@ -107,6 +111,11 @@
   }
 
   .icon-item {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    text-align: left;
     cursor: pointer;
   }
   .icon-item.selected {

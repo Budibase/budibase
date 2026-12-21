@@ -1,6 +1,7 @@
 import { DefaultNewAppFontFamily } from "@budibase/shared-core"
 import {
   Ctx,
+  DocumentType,
   FetchWorkspaceAppResponse,
   FindWorkspaceAppResponse,
   InsertWorkspaceAppRequest,
@@ -13,6 +14,7 @@ import {
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { defaultAppNavigator } from "../../constants/definitions"
+import { assertDocumentIdType } from "../../utilities/documentId"
 import { projectAssignmentResult } from "../../utilities/projects"
 
 function toWorkspaceAppResponse(
@@ -119,6 +121,8 @@ async function editUnlocked(
 ) {
   const { body } = ctx.request
 
+  assertDocumentIdType(body._id, DocumentType.WORKSPACE_APP)
+
   if (ctx.params.id !== body._id) {
     ctx.throw(400, "Path and body ids do not match")
   }
@@ -170,6 +174,8 @@ export async function edit(
 
 export async function remove(ctx: Ctx<void, void>) {
   const { id, rev } = ctx.params
+
+  assertDocumentIdType(id, DocumentType.WORKSPACE_APP)
 
   await sdk.workspaceApps.remove(id, rev)
   ctx.status = 204

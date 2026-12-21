@@ -1,14 +1,18 @@
-<script>
+<script lang="ts">
   import { Input, Modal, notifications, ModalContent } from "@budibase/bbui"
   import { workspaceStore, initialise } from "@/stores/builder"
   import { API } from "@/api"
+  import { getErrorMessage } from "@/helpers/errors"
 
-  export let onComplete = () => {}
+  interface Props {
+    onComplete?: () => void
+  }
 
-  let revertModal
-  let appName
+  let { onComplete = () => {} }: Props = $props()
 
-  $: appId = $workspaceStore.appId
+  let revertModal: Modal
+  let appName = $state<string>()
+  const appId = $derived($workspaceStore.appId)
 
   const revert = async () => {
     try {
@@ -20,7 +24,7 @@
       notifications.info("Changes reverted successfully")
       onComplete()
     } catch (error) {
-      notifications.error(`Error reverting changes: ${error.message}`)
+      notifications.error(`Error reverting changes: ${getErrorMessage(error)}`)
     }
   }
 

@@ -38,10 +38,11 @@ vi.mock("@/stores/portal/auth", async () => {
 import ActionsRenderer from "./ActionsRenderer.svelte"
 
 describe("ActionsRenderer", () => {
-  it("dispatches the entered backup name through the restore flow", async () => {
+  it("passes the entered backup name through the restore flow", async () => {
     const onRestore = vi.fn()
     render(ActionsRenderer, {
       props: {
+        schema: { onAction: onRestore },
         row: {
           _id: "backup_1",
           appId: "app_1",
@@ -51,7 +52,6 @@ describe("ActionsRenderer", () => {
           type: BackupType.BACKUP,
         },
       },
-      events: { buttonclick: onRestore },
     })
 
     await fireEvent.click(screen.getByText("Restore"))
@@ -61,14 +61,10 @@ describe("ActionsRenderer", () => {
     })
     await fireEvent.click(screen.getByText("Confirm Restore"))
 
-    expect(onRestore).toHaveBeenCalledWith(
-      expect.objectContaining({
-        detail: {
-          type: "backupRestore",
-          backupId: "backup_1",
-          restoreBackupName: "Before restore",
-        },
-      })
-    )
+    expect(onRestore).toHaveBeenCalledWith({
+      type: "backupRestore",
+      backupId: "backup_1",
+      restoreBackupName: "Before restore",
+    })
   })
 })
