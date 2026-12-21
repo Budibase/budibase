@@ -7,7 +7,7 @@ import type {
   LiteLLMRequestRecord,
 } from "@budibase/types"
 import env from "../../../../environment"
-import { getLiteLLMRequestOwnership, parseDate } from "./shared"
+import { getLiteLLMRequestOwner, parseDate } from "./shared"
 
 const liteLLMUrl = env.LITELLM_URL
 const liteLLMAuthorizationHeader = `Bearer ${env.LITELLM_MASTER_KEY}`
@@ -163,7 +163,7 @@ export async function fetchLiteLLMRequestRaw({
   summary?: LiteLLMRequestRecord
 }): Promise<LiteLLMRequestDetail> {
   const row = summary ?? (await fetchLiteLLMRequestSummaryById(scope.requestId))
-  const owner = row && getLiteLLMRequestOwnership({ ...scope, row })
+  const owner = row && getLiteLLMRequestOwner({ ...scope, row })
   if (!owner) {
     throw new HTTPError("Agent log detail not found", 404)
   }

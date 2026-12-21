@@ -305,7 +305,7 @@ export function getWorkspaceDbForEnvironment(environment: AgentLogEnvironment) {
   throw new HTTPError("Invalid environment query", 400)
 }
 
-export function getLiteLLMRequestOwnership({
+export function getLiteLLMRequestOwner({
   agentId,
   workspaceId,
   sessionId,

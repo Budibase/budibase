@@ -15,7 +15,7 @@ import {
   determineStatus,
   determineTrigger,
   extractError,
-  getLiteLLMRequestOwnership,
+  getLiteLLMRequestOwner,
   getWorkspaceDbForEnvironment,
   isPreviewSession,
   mapRequestModel,
@@ -36,7 +36,7 @@ async function fetchSessionData(
   const { rows: sessionRows } = await fetchLiteLLMSessionRows(sessionId)
   const rows = sessionRows
     .filter(row =>
-      getLiteLLMRequestOwnership({
+      getLiteLLMRequestOwner({
         agentId,
         sessionId,
         workspaceId: sessionSummaryDb.name,

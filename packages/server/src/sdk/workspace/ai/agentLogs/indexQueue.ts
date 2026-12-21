@@ -11,7 +11,7 @@ import {
 import { upsertSessionIndexDoc } from "./sessionIndex"
 import {
   determineTrigger,
-  getLiteLLMRequestOwnership,
+  getLiteLLMRequestOwner,
   isPreviewSession,
   maxDate,
   minDate,
@@ -96,7 +96,7 @@ export async function addSessionLog(
     const { rows } = await fetchLiteLLMSessionRows(input.sessionId)
     uniqueRequestIds = rows
       .filter(row =>
-        getLiteLLMRequestOwnership({
+        getLiteLLMRequestOwner({
           agentId: input.agentId,
           sessionId: input.sessionId,
           workspaceId: context.getOrThrowWorkspaceId(),
@@ -128,7 +128,7 @@ export async function addSessionLog(
         )
         if (
           !requestDetail ||
-          !getLiteLLMRequestOwnership({
+          !getLiteLLMRequestOwner({
             agentId: input.agentId,
             sessionId: input.sessionId,
             workspaceId: context.getOrThrowWorkspaceId(),
