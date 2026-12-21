@@ -78,7 +78,7 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
     !isPublicWebhookEndpoint(ctx) &&
     !users.isAdminOrBuilder(effectiveUser, requestWorkspaceId)
   ) {
-    if (isBrowser(ctx) && !isApiKey(ctx)) {
+    if (isBrowser(ctx) && !isApiKey(ctx) && !ctx.path.startsWith("/api/")) {
       return ctx.redirect("/")
     }
     return ctx.throw(403, "Builder access required")
