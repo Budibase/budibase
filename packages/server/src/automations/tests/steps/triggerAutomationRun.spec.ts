@@ -60,6 +60,29 @@ describe("Test triggering an automation from another automation", () => {
     )
   })
 
+  it("preserves child step positions without exposing the trigger payload or inputs", async () => {
+    const { automation } = await createAutomationBuilder(config)
+      .onAppAction()
+      .serverLog({ text: "Hello World" })
+      .save()
+
+    const result = await createAutomationBuilder(config)
+      .onAppAction()
+      .triggerAutomationRun({
+        automation: { automationId: automation._id! },
+      })
+      .test({ fields: {} })
+
+    const childSteps = result.steps[0].outputs.value
+    expect(childSteps).toHaveLength(2)
+    expect(childSteps[0]).toStrictEqual({
+      id: expect.any(String),
+      stepId: expect.any(String),
+    })
+    expect(childSteps[1].outputs.message).toContain("Hello World")
+    expect(childSteps[1]).not.toHaveProperty("inputs")
+  })
+
   it("attributes the child run to the parent automation, even in a test run", async () => {
     const { automation: child } = await createAutomationBuilder(config)
       .onAppAction()
