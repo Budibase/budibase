@@ -26,6 +26,17 @@ describe("formatBytes", () => {
     expect(formatBytes(1024 * 1024 * 1024, " ")).toBe("1.0 GB")
   })
 
+  it("moves to the next unit when rounding reaches it", () => {
+    expect(formatBytes(1024 * 1024 - 1)).toBe("1.0MB")
+    expect(formatBytes(1024 * 1024 * 1024 - 1)).toBe("1.0GB")
+    expect(formatBytes(1024 * 1024 - 600)).toBe("1023KB")
+  })
+
+  it("drops the decimal when rounding reaches 10", () => {
+    expect(formatBytes(10 * 1024 - 1)).toBe("10KB")
+    expect(formatBytes(9.9 * 1024)).toBe("9.9KB")
+  })
+
   it("caps at the largest unit", () => {
     const yottabyte = 1024 ** 8
     expect(formatBytes(yottabyte)).toBe("1.0YB")
