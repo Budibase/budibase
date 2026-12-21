@@ -21,6 +21,7 @@ import {
 import Joi, { CustomValidator } from "joi"
 import { ValidSnippetNameRegex, helpers } from "@budibase/shared-core"
 import sdk from "../../../sdk"
+import env from "../../../environment"
 
 const { isRequired } = helpers.schema
 
@@ -373,7 +374,19 @@ function generateStepSchema(allowStepTypes: string[]) {
   })
 
   return Joi.object({
-    stepId: Joi.string().required(),
+    stepId: Joi.string()
+      .required()
+      .custom((stepId, helpers) => {
+        if (
+          stepId === AutomationActionStepId.EXECUTE_BASH &&
+          !env.isBashAutomationEnabled()
+        ) {
+          return helpers.message({
+            custom: "Bash automation steps are disabled",
+          })
+        }
+        return stepId
+      }),
     id: Joi.string().required(),
     description: Joi.string().required(),
     name: Joi.string().required(),
@@ -388,7 +401,13 @@ function generateStepSchema(allowStepTypes: string[]) {
           .pattern(Joi.string(), Joi.array().items(Joi.link("#step")))
           .required(),
       }).required(),
-      otherwise: Joi.object(),
+      otherwise: Joi.when("stepId", {
+        is: AutomationActionStepId.LOOP_V2,
+        then: Joi.object({
+          children: Joi.array().items(Joi.link("#step")),
+        }).unknown(true),
+        otherwise: Joi.object(),
+      }),
     }),
 
     args: Joi.object(),

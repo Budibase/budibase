@@ -240,6 +240,10 @@ export async function run({
   inputs: BashStepInputs
   context: object
 }): Promise<BashStepOutputs> {
+  if (!environment.isBashAutomationEnabled()) {
+    throw new Error("Bash automation steps are disabled")
+  }
+
   if (inputs.command == null) {
     return {
       success: false,

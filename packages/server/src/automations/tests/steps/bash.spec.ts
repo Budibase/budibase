@@ -8,9 +8,11 @@ import * as automation from "../../index"
 import { Table } from "@budibase/types"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { basicTable } from "../../../tests/utilities/structures"
+import { setEnv, withEnv } from "../../../environment"
 
 describe("Execute Bash Automations", () => {
   const config = new TestConfiguration()
+  let restoreEnv: () => void
   let table: Table
   const writeFileScript =
     "require('fs').writeFileSync(process.argv[1], 'initial content')"
@@ -21,6 +23,7 @@ describe("Execute Bash Automations", () => {
     "process.stdout.write(String(Number(process.argv[1]) + 5) + '\\n')"
 
   beforeAll(async () => {
+    restoreEnv = setEnv({ DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: "true" })
     await automation.init()
     await config.init()
     table = await config.api.table.save(basicTable())
@@ -34,6 +37,7 @@ describe("Execute Bash Automations", () => {
   afterAll(() => {
     automation.shutdown()
     config.end()
+    restoreEnv()
   })
 
   afterEach(() => {
@@ -41,6 +45,22 @@ describe("Execute Bash Automations", () => {
     if (fs.existsSync(injectedPath)) {
       fs.unlinkSync(injectedPath)
     }
+  })
+
+  it("reports a step error when Bash is disabled after saving", async () => {
+    const saved = await createAutomationBuilder(config)
+      .onAppAction()
+      .bash({ command: "echo", args: ["hello"] })
+      .save()
+
+    const result = await withEnv(
+      { DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: undefined },
+      () => saved.test({ fields: {} })
+    )
+    expect(result.steps[0].outputs).toMatchObject({
+      success: false,
+      error: "Error: Bash automation steps are disabled",
+    })
   })
 
   it("should use trigger data in bash command and pass output to subsequent steps", async () => {

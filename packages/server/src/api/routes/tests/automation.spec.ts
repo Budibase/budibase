@@ -11,6 +11,7 @@ import {
   EmailTriggerInputs,
   FieldType,
   FilterCondition,
+  LoopStepType,
   PermissionLevel,
   RowActionTriggerInputs,
   RowCreatedTriggerInputs,
@@ -33,6 +34,7 @@ import {
 } from "../../../automations/tests/utilities"
 import { createAutomationBuilder } from "../../../automations/tests/utilities/AutomationTestBuilder"
 import sdk from "../../../sdk"
+import { withEnv } from "../../../environment"
 import { basicTable } from "../../../tests/utilities/structures"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import * as setup from "./utilities"
@@ -133,6 +135,48 @@ describe("/automations", () => {
   })
 
   describe("create", () => {
+    it("rejects Bash steps when the flag is unset", async () => {
+      const automation = createAutomationBuilder(config)
+        .onAppAction()
+        .bash({ command: "echo" })
+        .build()
+
+      await withEnv({ DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: undefined }, () =>
+        config.api.automation.post(automation, {
+          status: 400,
+          body: {
+            message: "Invalid body - Bash automation steps are disabled",
+          },
+        })
+      )
+    })
+
+    it("rejects Bash steps inside a loop in a branch when the flag is unset", async () => {
+      const automation = createAutomationBuilder(config)
+        .onAppAction()
+        .branch({
+          activeBranch: {
+            steps: builder =>
+              builder.loopV2({
+                option: LoopStepType.ARRAY,
+                binding: [1],
+                steps: loop => loop.bash({ command: "echo" }),
+              }),
+            condition: {},
+          },
+        })
+        .build()
+
+      await withEnv({ DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: undefined }, () =>
+        config.api.automation.post(automation, {
+          status: 400,
+          body: {
+            message: "Invalid body - Bash automation steps are disabled",
+          },
+        })
+      )
+    })
+
     it("creates an automation with no steps", async () => {
       const automationRequest = newAutomation({ steps: [] })
       const { message, automation } =
