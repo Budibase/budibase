@@ -2692,6 +2692,7 @@ if (descriptions.length) {
                   attachment: initialAttachment,
                 }
               )
+              await config.publish()
 
               // Switch to a non-creator user context (use admin role but not creator)
               await config.loginAsRole(
@@ -2733,6 +2734,7 @@ if (descriptions.length) {
                   },
                 })
               )
+              await config.publish()
 
               // Switch to a non-creator user context
               await config.loginAsRole("ADMIN", async () => {

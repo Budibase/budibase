@@ -296,14 +296,26 @@ describe("Current workspace middleware", () => {
       expect(config.next).not.toHaveBeenCalled()
     })
 
-    it("redirects a BASIC browser user", async () => {
+    it("redirects a BASIC user navigating to a development page", async () => {
+      mockWorkspaceRequest()
+      config.setUser()
+      config.ctx.path = "/builder/workspace/app_dev_test/home"
+      config.ctx.userAgent = { browser: "Chrome" }
+
+      await config.executeMiddleware()
+
+      expect(config.ctx.redirect).toHaveBeenCalledWith("/")
+      expect(config.next).not.toHaveBeenCalled()
+    })
+
+    it("denies a BASIC browser API request with 403", async () => {
       mockWorkspaceRequest()
       config.setUser()
       config.ctx.userAgent = { browser: "Chrome" }
 
       await config.executeMiddleware()
 
-      expect(config.ctx.redirect).toHaveBeenCalledWith("/")
+      expect(config.throw).toHaveBeenCalledWith(403, "Builder access required")
       expect(config.next).not.toHaveBeenCalled()
     })
 

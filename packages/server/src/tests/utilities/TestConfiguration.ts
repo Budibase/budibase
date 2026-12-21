@@ -11,6 +11,7 @@ import {
   roles,
   sessions,
   tenancy,
+  users,
   utils,
 } from "@budibase/backend-core"
 import * as pro from "@budibase/pro"
@@ -503,10 +504,14 @@ export default class TestConfiguration {
 
   defaultHeaders(
     extras: Record<string, string | string[]> = {},
-    prodApp = false
+    prodApp?: boolean
   ) {
     const tenantId = this.getTenantId()
     const user = this.getUser()
+    const useProdApp =
+      prodApp ??
+      (this.devWorkspaceId !== undefined &&
+        !users.isAdminOrBuilder(user, this.devWorkspaceId))
     const authObj: AuthToken = {
       userId: user._id!,
       sessionId: this.sessionIdForUser(user._id!),
@@ -542,7 +547,7 @@ export default class TestConfiguration {
       ...extras,
     }
 
-    if (prodApp) {
+    if (useProdApp) {
       headers[constants.Header.WORKSPACE_ID] = this.prodWorkspaceId
     } else if (this.devWorkspaceId) {
       headers[constants.Header.WORKSPACE_ID] = this.devWorkspaceId
