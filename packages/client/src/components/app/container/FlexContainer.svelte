@@ -1,3 +1,14 @@
+<script module>
+  export const getCustomGapStyles = ({ styles, gap }) => ({
+    ...styles,
+    normal: {
+      ...styles?.normal,
+      "--custom-column-gap": gap.column || "0",
+      "--custom-row-gap": gap.row || "0",
+    },
+  })
+</script>
+
 <script>
   import { getContext } from "svelte"
 
@@ -16,14 +27,22 @@
   $: hAlignClass = hAlign ? `hAlign-${hAlign}` : ""
   $: vAlignClass = vAlign ? `vAlign-${vAlign}` : ""
   $: sizeClass = size ? `size-${size}` : ""
-  $: gapClass = gap ? `gap-${gap}` : ""
+  $: isCustomGap = gap && typeof gap === "object"
+  $: gapClass = gap && !isCustomGap ? `gap-${gap}` : ""
   $: classNames = [
     directionClass,
     hAlignClass,
     vAlignClass,
     sizeClass,
     gapClass,
-  ].join(" ")
+    isCustomGap ? "custom-gap" : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+
+  $: gapStyles = isCustomGap
+    ? getCustomGapStyles({ styles: $component.styles, gap })
+    : $component.styles
 </script>
 
 <!-- svelte-ignore a11y-no-static-element-interactions -->
@@ -31,7 +50,7 @@
 <div
   class={classNames}
   class:clickable={!!onClick}
-  use:styleable={$component.styles}
+  use:styleable={gapStyles}
   class:wrap
   on:click={onClick}
 >
@@ -112,6 +131,11 @@
   }
   .gap-L {
     gap: 32px;
+  }
+
+  .custom-gap {
+    column-gap: var(--custom-column-gap, 0);
+    row-gap: var(--custom-row-gap, 0);
   }
 
   .wrap {
