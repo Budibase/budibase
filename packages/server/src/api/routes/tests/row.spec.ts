@@ -4923,6 +4923,7 @@ if (descriptions.length) {
               resourceId: InternalTables.USER_METADATA,
               level: PermissionLevel.READ,
             })
+            await config.publish()
             await config.loginAsRole("BASIC", async () => {
               const { rows } = await config.api.row.search(
                 InternalTables.USER_METADATA,
@@ -4939,6 +4940,7 @@ if (descriptions.length) {
               resourceId: InternalTables.USER_METADATA,
               level: PermissionLevel.READ,
             })
+            await config.publish()
             await config.loginAsRole("POWER", async () => {
               const { rows } = await config.api.row.search(
                 InternalTables.USER_METADATA,
