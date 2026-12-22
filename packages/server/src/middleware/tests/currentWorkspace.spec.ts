@@ -1,4 +1,5 @@
 import * as db from "../../db"
+import type { ContextUser, User } from "@budibase/types"
 
 db.init()
 mockAuthWithNoCookie()
@@ -95,6 +96,44 @@ function mockAuthWithCookie() {
   })
 }
 
+function mockWorkspaceRequest({
+  workspaceId = "app_dev_test",
+  user = { _id: "us_uuid1", roleId: "BASIC" },
+  groupBuilderAppIds = [],
+}: {
+  workspaceId?: string
+  user?: Partial<User & ContextUser>
+  groupBuilderAppIds?: string[]
+} = {}) {
+  jest.resetModules()
+  jest.doMock("@budibase/backend-core", () => {
+    const core = jest.requireActual("@budibase/backend-core")
+    return {
+      ...core,
+      db: {
+        ...core.db,
+        dbExists: () => true,
+      },
+      cache: {
+        user: {
+          getUser: async () => user,
+        },
+      },
+      utils: {
+        ...core.utils,
+        getWorkspaceIdFromCtx: () => workspaceId,
+      },
+    }
+  })
+  jest.doMock("@budibase/pro", () => ({
+    groups: {
+      getBulk: async () => [],
+      getGroupBuilderAppIds: async () => groupBuilderAppIds,
+      getGroupRoleId: async () => "BASIC",
+    },
+  }))
+}
+
 class TestConfiguration {
   next: jest.MockedFunction<any>
   throw: jest.MockedFunction<any>
@@ -108,6 +147,7 @@ class TestConfiguration {
       state: {},
       next: this.next,
       throw: this.throw,
+      redirect: jest.fn(),
       request: {
         body: {},
         headers: {},
@@ -238,6 +278,133 @@ describe("Current workspace middleware", () => {
         }
       })
       await checkExpected()
+    })
+  })
+
+  describe("development workspace access", () => {
+    beforeEach(() => {
+      config.ctx.path = "/api/queries/query_test"
+    })
+
+    it("denies a BASIC user without a browser User-Agent", async () => {
+      mockWorkspaceRequest()
+      config.setUser()
+
+      await config.executeMiddleware()
+
+      expect(config.throw).toHaveBeenCalledWith(403, "Builder access required")
+      expect(config.next).not.toHaveBeenCalled()
+    })
+
+    it("redirects a BASIC user navigating to a development page", async () => {
+      mockWorkspaceRequest()
+      config.setUser()
+      config.ctx.path = "/builder/workspace/app_dev_test/home"
+      config.ctx.userAgent = { browser: "Chrome" }
+
+      await config.executeMiddleware()
+
+      expect(config.ctx.redirect).toHaveBeenCalledWith("/")
+      expect(config.next).not.toHaveBeenCalled()
+    })
+
+    it("denies a BASIC browser API request with 403", async () => {
+      mockWorkspaceRequest()
+      config.setUser()
+      config.ctx.userAgent = { browser: "Chrome" }
+
+      await config.executeMiddleware()
+
+      expect(config.throw).toHaveBeenCalledWith(403, "Builder access required")
+      expect(config.next).not.toHaveBeenCalled()
+    })
+
+    it("denies an anonymous API request", async () => {
+      mockWorkspaceRequest()
+
+      await config.executeMiddleware()
+
+      expect(config.throw).toHaveBeenCalledWith(403, "Builder access required")
+      expect(config.next).not.toHaveBeenCalled()
+    })
+
+    it("allows a direct workspace builder", async () => {
+      mockWorkspaceRequest({
+        user: {
+          _id: "us_uuid1",
+          roleId: "BASIC",
+          builder: { apps: ["app_test"] },
+        },
+      })
+      config.setUser()
+
+      await config.executeMiddleware()
+
+      expect(config.next).toHaveBeenCalled()
+    })
+
+    it("allows a builder grant from a group", async () => {
+      mockWorkspaceRequest({
+        user: {
+          _id: "us_uuid1",
+          userGroups: ["group_test"],
+          roles: { app_test: "BASIC" },
+        },
+        groupBuilderAppIds: ["app_test"],
+      })
+      config.setUser()
+
+      await config.executeMiddleware()
+
+      expect(config.next).toHaveBeenCalled()
+    })
+
+    it("allows a global builder", async () => {
+      mockWorkspaceRequest({
+        user: {
+          _id: "us_uuid1",
+          roleId: "BASIC",
+          builder: { global: true },
+        },
+      })
+      config.setUser()
+
+      await config.executeMiddleware()
+
+      expect(config.next).toHaveBeenCalled()
+    })
+
+    it("allows a global admin", async () => {
+      mockWorkspaceRequest({
+        user: {
+          _id: "us_uuid1",
+          roleId: "BASIC",
+          admin: { global: true },
+        },
+      })
+      config.setUser()
+
+      await config.executeMiddleware()
+
+      expect(config.next).toHaveBeenCalled()
+    })
+
+    it("preserves the public webhook exception", async () => {
+      mockWorkspaceRequest()
+      config.ctx.path = "/api/webhooks/trigger/test"
+
+      await config.executeMiddleware()
+
+      expect(config.next).toHaveBeenCalled()
+    })
+
+    it("leaves published workspace requests available to BASIC users", async () => {
+      mockWorkspaceRequest({ workspaceId: "app_test" })
+      config.setUser()
+
+      await config.executeMiddleware()
+
+      expect(config.next).toHaveBeenCalled()
     })
   })
 })

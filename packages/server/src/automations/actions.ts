@@ -44,11 +44,14 @@ import {
 import sdk from "../sdk"
 import { getAutomationPlugin } from "../utilities/fileSystem"
 
-type ActionImplType = ActionImplementations<
-  typeof env.SELF_HOSTED extends "true" ? Hosting.SELF : Hosting.CLOUD
->
+type ActionImplType = ActionImplementations<Hosting.CLOUD> & {
+  readonly EXECUTE_BASH?: typeof bash.run
+}
 
 const ACTION_IMPLS: ActionImplType = {
+  get EXECUTE_BASH() {
+    return env.isBashAutomationEnabled() ? bash.run : undefined
+  },
   SEND_EMAIL_SMTP: sendSmtpEmail.run,
   CREATE_ROW: createRow.run,
   GET_ROW: getRow.run,
@@ -118,18 +121,9 @@ export const BUILTIN_ACTION_DEFINITIONS: Record<
   n8n: automations.steps.n8n.definition,
 }
 
-// don't add the bash script/definitions unless in self host
-// the fact this isn't included in any definitions means it cannot be
-// ran at all
-if (env.SELF_HOSTED) {
-  // @ts-expect-error
-  ACTION_IMPLS["EXECUTE_BASH"] = bash.run
-  BUILTIN_ACTION_DEFINITIONS["EXECUTE_BASH"] = automations.steps.bash.definition
-
-  if (env.isTest()) {
-    BUILTIN_ACTION_DEFINITIONS["OPENAI"] = automations.steps.openai.definition
-    BUILTIN_ACTION_DEFINITIONS["AGENT"] = automations.steps.agent.definition
-  }
+if (env.SELF_HOSTED && env.isTest()) {
+  BUILTIN_ACTION_DEFINITIONS["OPENAI"] = automations.steps.openai.definition
+  BUILTIN_ACTION_DEFINITIONS["AGENT"] = automations.steps.agent.definition
 }
 
 export async function getActionDefinitions(): Promise<
@@ -138,6 +132,10 @@ export async function getActionDefinitions(): Promise<
   // Create a shallow copy here to avoid mutating shared object
   const actionDefinitions: Record<string, AutomationStepDefinition> = {
     ...BUILTIN_ACTION_DEFINITIONS,
+  }
+
+  if (env.isBashAutomationEnabled()) {
+    actionDefinitions.EXECUTE_BASH = automations.steps.bash.definition
   }
 
   if (env.SELF_HOSTED) {
@@ -153,6 +151,9 @@ export async function getActionDefinitions(): Promise<
     const plugins = await sdk.plugins.fetch(PluginType.AUTOMATION)
     for (let plugin of plugins) {
       const schema = plugin.schema.schema as AutomationStepDefinition
+      if (schema.stepId === AutomationActionStepId.EXECUTE_BASH) {
+        continue
+      }
       actionDefinitions[schema.stepId] = {
         ...schema,
         custom: true,
@@ -168,10 +169,11 @@ export async function getAction<
   TInputs = AutomationStepInputs<TStep>,
   TOutputs = AutomationStepOutputs<TStep>,
 >(stepId: TStep): Promise<ActionImplementation<TInputs, TOutputs> | undefined> {
-  if (ACTION_IMPLS[stepId as keyof ActionImplType] != null) {
-    return ACTION_IMPLS[
-      stepId as keyof ActionImplType
-    ] as unknown as ActionImplementation<TInputs, TOutputs>
+  // A disabled built-in must never fall through to a plugin with the same ID.
+  if (Object.hasOwn(ACTION_IMPLS, stepId)) {
+    return ACTION_IMPLS[stepId as keyof ActionImplType] as
+      | ActionImplementation<TInputs, TOutputs>
+      | undefined
   }
 
   // must be a plugin

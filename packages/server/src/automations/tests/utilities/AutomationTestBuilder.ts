@@ -91,7 +91,10 @@ class BranchStepBuilder<TStep extends AutomationTriggerStepId> {
       inputs: AutomationStepInputs<TStep>,
       opts?: { stepName?: string; stepId?: string }
     ) => {
-      const schema = BUILTIN_ACTION_DEFINITIONS[stepId]
+      const schema =
+        stepId === AutomationActionStepId.EXECUTE_BASH
+          ? automations.steps.bash.definition
+          : BUILTIN_ACTION_DEFINITIONS[stepId]
       const id = opts?.stepId || uuidv4()
       this.steps.push({
         ...schema,

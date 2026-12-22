@@ -12,6 +12,7 @@ import {
   EmailAttachment,
   AutomationResults,
   AutomationStepResult,
+  AutomationTriggerResult,
   SupportedFileType,
 } from "./automation"
 import { AutomationStep } from "./schema"
@@ -400,8 +401,11 @@ export type TriggerAutomationStepInputs = {
   continueOnError?: boolean
 }
 
+type ChildTriggerResult = Pick<AutomationTriggerResult, "id" | "stepId">
+type ChildActionResult = Pick<AutomationStepResult, "id" | "stepId" | "outputs">
+
 export type TriggerAutomationStepOutputs = BaseAutomationOutputs & {
-  value?: AutomationResults["steps"]
+  value?: [ChildTriggerResult, ...ChildActionResult[]]
   status: AutomationResults["status"]
 }
 

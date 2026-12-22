@@ -79,7 +79,7 @@ describe("Cloud datasource tenant IP allowlist", () => {
     const connect = mockConnect()
 
     await otherTenant.withHeaders(
-      { [Header.WORKSPACE_ID]: allowedTenant.getDevWorkspaceId() },
+      { [Header.WORKSPACE_ID]: allowedTenant.getProdWorkspaceId() },
       () =>
         otherTenant.api.datasource.verify(
           { datasource },
@@ -96,7 +96,7 @@ describe("Cloud datasource tenant IP allowlist", () => {
     await otherTenant.withHeaders(
       {
         [Header.TENANT_ID]: allowedTenant.getTenantId(),
-        [Header.WORKSPACE_ID]: allowedTenant.getDevWorkspaceId(),
+        [Header.WORKSPACE_ID]: allowedTenant.getProdWorkspaceId(),
       },
       () =>
         otherTenant.api.datasource.verify(

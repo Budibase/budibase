@@ -11,6 +11,7 @@ import {
   roles,
   sessions,
   tenancy,
+  users,
   utils,
 } from "@budibase/backend-core"
 import * as pro from "@budibase/pro"
@@ -70,6 +71,7 @@ import supertest from "supertest"
 import { generateUserMetadataID } from "../../db/utils"
 import { startup } from "../../startup"
 import { cleanup } from "../../utilities/fileSystem"
+import { processUser } from "../../utilities/global"
 
 import { Server } from "http"
 import jwt, { Secret } from "jsonwebtoken"
@@ -259,7 +261,13 @@ export default class TestConfiguration {
 
   async withUser<T>(user: User, f: () => Promise<T>): Promise<T> {
     const oldUser = this.user
-    this.user = user
+    const effectiveUser =
+      user.userGroups?.length && this.devWorkspaceId
+        ? await this.doInTenant(() =>
+            processUser(user, { appId: this.devWorkspaceId })
+          )
+        : user
+    this.user = { ...user, builder: effectiveUser.builder }
     try {
       return await f()
     } finally {
@@ -503,10 +511,14 @@ export default class TestConfiguration {
 
   defaultHeaders(
     extras: Record<string, string | string[]> = {},
-    prodApp = false
+    prodApp?: boolean
   ) {
     const tenantId = this.getTenantId()
     const user = this.getUser()
+    const useProdApp =
+      prodApp ??
+      (this.devWorkspaceId !== undefined &&
+        !users.isAdminOrBuilder(user, this.devWorkspaceId))
     const authObj: AuthToken = {
       userId: user._id!,
       sessionId: this.sessionIdForUser(user._id!),
@@ -542,7 +554,7 @@ export default class TestConfiguration {
       ...extras,
     }
 
-    if (prodApp) {
+    if (useProdApp) {
       headers[constants.Header.WORKSPACE_ID] = this.prodWorkspaceId
     } else if (this.devWorkspaceId) {
       headers[constants.Header.WORKSPACE_ID] = this.devWorkspaceId

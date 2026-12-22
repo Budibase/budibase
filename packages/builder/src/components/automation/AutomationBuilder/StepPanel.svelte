@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     ActionButton,
+    Banner,
     Button,
     Divider,
     Icon,
@@ -401,6 +402,13 @@
         <PropField label="Role" fullWidth>
           <RoleSelect bind:value={role} />
         </PropField>
+      {/if}
+      {#if $memoBlock?.stepId === AutomationActionStepId.EXECUTE_BASH}
+        <Banner type="warning" icon="warning" showCloseButton={false}>
+          Bash steps execute commands on the server and can access its resources
+          and credentials. Only trusted users should write Bash steps, and only
+          trusted inputs should reach their commands or arguments.
+        </Banner>
       {/if}
       <span class="props">
         {#if $memoBlock?.stepId !== AutomationActionStepId.LOOP_V2}

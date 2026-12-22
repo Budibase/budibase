@@ -1,4 +1,5 @@
 import { quotas } from "@budibase/pro"
+import { context } from "@budibase/backend-core"
 import {
   mockChatGPTResponse,
   mockChatGPTStreamResponse,
@@ -70,6 +71,41 @@ describe("createBBAIClient", () => {
 
     expect(incrementCreditsMock).toHaveBeenCalledTimes(1)
     expect(incrementCreditsMock).toHaveBeenCalledWith(7)
+  })
+
+  it("binds an agent request to its tenant and workspace", async () => {
+    let requestBody: object | undefined
+    mockChatGPTResponse("hello world", {
+      onRequest: body => {
+        requestBody = body
+      },
+    })
+
+    const workspaceId = "app_dev_test-tenant_1"
+    await context.doInWorkspaceContext(workspaceId, async () => {
+      await withEnv({ BBAI_LITELLM_KEY: "sk-test-key" }, async () => {
+        const { chat } = await createBBAIClient(
+          "budibase/v1",
+          "chat-preview:session-id",
+          undefined,
+          undefined,
+          "agent-1"
+        )
+        await chat.doGenerate({
+          providerOptions: { openai: { user: "caller-supplied" } },
+          prompt: [
+            {
+              role: "user",
+              content: [{ type: "text", text: "hello" }],
+            },
+          ],
+        })
+      })
+
+      expect(requestBody).toMatchObject({
+        user: `bb-agent-v2:${context.getTenantId()}:${workspaceId}:agent-1`,
+      })
+    })
   })
 
   it("increments credits for generate calls", async () => {
