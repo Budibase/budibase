@@ -1,5 +1,7 @@
 import { context, db as dbCore, objectStore } from "@budibase/backend-core"
 import {
+  Database,
+  DocumentType,
   FieldType,
   RenameColumn,
   Row,
@@ -7,12 +9,26 @@ import {
   Table,
 } from "@budibase/types"
 import { ObjectStoreBuckets } from "../../constants"
+import { pageAllDocs } from "../../db/pageAllDocs"
 import { isWorkspaceAttachmentKey } from "./attachmentKey"
+
+const isAttachmentColumn = (type: FieldType) =>
+  type === FieldType.ATTACHMENTS ||
+  type === FieldType.ATTACHMENT_SINGLE ||
+  type === FieldType.SIGNATURE_SINGLE
+
+const isAttachmentKey = (key: unknown): key is string =>
+  typeof key === "string" && key.length > 0
 
 export class AttachmentCleanup {
   static async coreCleanup(
     fileListFn: () => string[] | Promise<string[]>,
-    opts: { tableId?: string; schema?: Table["schema"]; rowId?: string } = {}
+    opts: {
+      tableId?: string
+      schema?: Table["schema"]
+      rowId?: string
+      rowIdsToIgnore?: string[]
+    } = {}
   ): Promise<void> {
     let files = await Promise.resolve(fileListFn())
     files = files.filter(isWorkspaceAttachmentKey)
@@ -21,6 +37,9 @@ export class AttachmentCleanup {
     }
 
     const appId = context.getWorkspaceId()
+    if (!appId) {
+      return
+    }
     if (!dbCore.isProdWorkspaceID(appId)) {
       const prodAppId = dbCore.getProdWorkspaceID(appId!)
       const exists = await dbCore.dbExists(prodAppId)
@@ -40,7 +59,78 @@ export class AttachmentCleanup {
       }
     }
 
+    files = await AttachmentCleanup.excludeFilesReferencedByRows(files, appId, {
+      rowIdsToIgnore: opts.rowIdsToIgnore,
+    })
+    if (files.length === 0) {
+      return
+    }
+
     await objectStore.deleteFiles(ObjectStoreBuckets.APPS, files)
+  }
+
+  /**
+   * The same file key can be shared by several rows, for example when an
+   * attachment is copied between rows or tables. Only the keys no remaining
+   * row references may be deleted from the object store.
+   */
+  private static async excludeFilesReferencedByRows(
+    files: string[],
+    appId: string,
+    opts: { rowIdsToIgnore?: string[] } = {}
+  ): Promise<string[]> {
+    const db = dbCore.getDB(appId)
+    const attachmentColumns = await AttachmentCleanup.getAttachmentColumns(db)
+    if (attachmentColumns.size === 0) {
+      return files
+    }
+
+    const ignoredRowIds = new Set(opts.rowIdsToIgnore || [])
+    const referencedFiles = new Set(files)
+    for (const [tableId, columns] of attachmentColumns) {
+      for await (const rows of pageAllDocs<Row>({
+        db,
+        params: dbCore.getRowParams(tableId, null, {}),
+      })) {
+        for (const row of rows) {
+          if (row._id && ignoredRowIds.has(row._id)) {
+            continue
+          }
+          for (const [columnName, columnType] of columns) {
+            const rowKeys = AttachmentCleanup.extractAttachmentKeys(
+              columnType,
+              row[columnName]
+            )
+            rowKeys.forEach(key => referencedFiles.delete(key))
+          }
+        }
+        if (referencedFiles.size === 0) {
+          return []
+        }
+      }
+    }
+
+    return files.filter(file => referencedFiles.has(file))
+  }
+
+  private static async getAttachmentColumns(
+    db: Database
+  ): Promise<Map<string, [string, FieldType][]>> {
+    const attachmentColumns = new Map<string, [string, FieldType][]>()
+    for await (const tables of pageAllDocs<Table>({
+      db,
+      params: dbCore.getDocParams(DocumentType.TABLE, null, {}),
+    })) {
+      for (const table of tables) {
+        const columns = Object.entries(table.schema || {})
+          .filter(([, column]) => isAttachmentColumn(column.type))
+          .map(([name, column]) => [name, column.type] as [string, FieldType])
+        if (table._id && columns.length > 0) {
+          attachmentColumns.set(table._id, columns)
+        }
+      }
+    }
+    return attachmentColumns
   }
 
   private static async excludeFilesUsedInProd(
@@ -134,6 +224,7 @@ export class AttachmentCleanup {
       {
         tableId: table._id,
         schema: tableSchema,
+        rowIdsToIgnore: rows.map(row => row._id).filter(isAttachmentKey),
       }
     )
   }
@@ -175,6 +266,7 @@ export class AttachmentCleanup {
           tableId: table._id,
           schema: table.schema,
           rowId: row._id,
+          rowIdsToIgnore: row._id ? [row._id] : [],
         }
       )
     }
@@ -212,6 +304,7 @@ export class AttachmentCleanup {
         tableId: table._id,
         schema: table.schema,
         rowId: opts.row._id,
+        rowIdsToIgnore: opts.row._id ? [opts.row._id] : [],
       }
     )
   }
