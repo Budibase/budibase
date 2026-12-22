@@ -303,7 +303,7 @@ export async function getSMTPConfig(
     return {
       port: env.SMTP_PORT,
       host: env.SMTP_HOST!,
-      secure: false,
+      secure: env.SMTP_PORT === 465,
       from: env.SMTP_FROM_ADDRESS!,
       auth: {
         user: env.SMTP_USER!,
