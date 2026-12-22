@@ -90,7 +90,7 @@ describe("workspace home navigation", () => {
     const homeUrl = buildProjectSetupHomeUrl({
       workspaceId: "app_1",
       projectId: "project_1",
-      search: "?type=agent&q=support&project=old_project",
+      search: "?type=agent&q=support&project=old_project&imported=old_project",
     })
     const agentUrl = withWorkspaceHomeReturn(
       "/builder/workspace/app_1/agent/agent_1/config",
@@ -106,10 +106,27 @@ describe("workspace home navigation", () => {
         ),
       })
     ).toEqual({
+      mode: "setup",
       projectId: "project_1",
       url: "/builder/workspace/app_1/home?type=agent&q=support&project=project_1&setup=project_1",
       cleanUrl:
         "/builder/workspace/app_1/home?type=agent&q=support&project=project_1",
+    })
+  })
+
+  it("replaces a previous setup request when opening an imported project", () => {
+    const workspaceId = "app_1"
+    const homeUrl = buildProjectSetupHomeUrl({
+      workspaceId,
+      projectId: "project_1",
+      mode: "imported",
+      search: "?setup=old_project",
+    })
+    expect(getProjectSetupRequest({ workspaceId, homeUrl })).toEqual({
+      projectId: "project_1",
+      mode: "imported",
+      url: "/builder/workspace/app_1/home?project=project_1&imported=project_1",
+      cleanUrl: "/builder/workspace/app_1/home?project=project_1",
     })
   })
 
@@ -121,6 +138,7 @@ describe("workspace home navigation", () => {
     })
 
     expect(request).toEqual({
+      mode: "setup",
       projectId: "project_1",
       url: "/builder/workspace/app_1/home?project=project_1&setup=project_1",
       cleanUrl: "/builder/workspace/app_1/home?project=project_1",
@@ -160,6 +178,7 @@ describe("workspace home navigation", () => {
           ),
         })
       ).toEqual({
+        mode: "setup",
         projectId: "project_1",
         url: "/builder/workspace/app_1/home?project=project_1&setup=project_1",
         cleanUrl: "/builder/workspace/app_1/home?project=project_1",
@@ -176,6 +195,7 @@ describe("workspace home navigation", () => {
     "/builder/workspace/app_1/home?setup=project_1",
     "/builder/workspace/app_1/home?project=project_1",
     "/builder/workspace/app_1/home?project=project_1&setup=project_2",
+    "/builder/workspace/app_1/home?project=project_1&imported=project_2",
   ])("rejects an invalid project setup return context: %s", homeUrl => {
     expect(
       getProjectSetupRequest({ workspaceId: "app_1", homeUrl })

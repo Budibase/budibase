@@ -4,15 +4,18 @@ const buildHomePath = (workspaceId: string) =>
 export const buildProjectSetupHomeUrl = ({
   workspaceId,
   projectId,
+  mode = "setup",
   search = window.location.search,
 }: {
   workspaceId: string
   projectId: string
+  mode?: "setup" | "imported"
   search?: string
 }) => {
   const params = new URLSearchParams(search)
+  params.delete(mode === "imported" ? "setup" : "imported")
   params.set("project", projectId)
-  params.set("setup", projectId)
+  params.set(mode, projectId)
   return `${buildHomePath(workspaceId)}?${params}`
 }
 
@@ -30,18 +33,20 @@ export const getProjectSetupRequest = ({
   try {
     const home = new URL(homeUrl, window.location.origin)
     const projectId = home.searchParams.get("project")
+    const mode = home.searchParams.has("imported") ? "imported" : "setup"
     if (
       home.origin !== window.location.origin ||
       home.pathname !== buildHomePath(workspaceId) ||
       !projectId ||
-      home.searchParams.get("setup") !== projectId
+      home.searchParams.get(mode) !== projectId
     ) {
       return
     }
 
     const url = `${home.pathname}${home.search}`
-    home.searchParams.delete("setup")
+    home.searchParams.delete(mode)
     return {
+      mode,
       projectId,
       url,
       cleanUrl: `${home.pathname}${home.search}`,

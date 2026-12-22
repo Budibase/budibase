@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => {
   return {
     createStore,
     renderTemplateFlow: vi.fn(),
+    goto: vi.fn(),
     apps,
     projects: createStore<ProjectResponse[]>([]),
     workspace: createStore({ appId: "app_dev_test", name: "Team workspace" }),
@@ -145,7 +146,7 @@ vi.mock("@budibase/bbui", () => ({
 }))
 
 vi.mock("@roxi/routify", () => ({
-  goto: mocks.createStore(vi.fn()),
+  goto: mocks.createStore(mocks.goto),
   url: mocks.createStore((route: string) => route),
 }))
 
@@ -753,6 +754,54 @@ describe("workspace home import completion", () => {
     ).toBeInTheDocument()
     expect(mocks.refreshWorkspace).toHaveBeenCalledOnce()
     expect(notifications.warning).not.toHaveBeenCalled()
+  })
+
+  it("targets the imported Project without caching the import response", async () => {
+    render(WorkspaceHome)
+    const [, props] = mocks.renderTemplateFlow.mock.lastCall!
+    await props.onImported({ workspaceId: "app_dev_other", response })
+    expect(mocks.goto).toHaveBeenCalledWith(
+      "/builder/workspace/app_dev_other/home?project=project_imported&imported=project_imported"
+    )
+    expect(mocks.refreshWorkspace).not.toHaveBeenCalled()
+  })
+
+  it("uses the destination Project setup without reloading the workspace", async () => {
+    const { project, ...importSetup } = response
+    const destination = { ...project, importSetup }
+    mocks.hasFetchedProjects.mockReturnValue(false)
+    const pending = Promise.withResolvers<ProjectResponse[]>()
+    mocks.ensureFetched.mockReturnValueOnce(pending.promise)
+    history.replaceState(
+      {},
+      "",
+      "/builder/workspace/app_dev_test/home?project=project_imported&imported=project_imported"
+    )
+
+    render(WorkspaceHome)
+    mocks.projects.set([destination])
+    pending.resolve([destination])
+
+    expect(
+      await screen.findByRole("button", { name: "Configure Imported agent" })
+    ).toBeInTheDocument()
+    expect(window.location.search).toBe("?project=project_imported")
+    expect(mocks.refreshWorkspace).not.toHaveBeenCalled()
+    expect(mocks.fetchProjects).not.toHaveBeenCalled()
+  })
+
+  it("leaves another selected Project alone after an interrupted import", async () => {
+    history.replaceState(
+      {},
+      "",
+      "/builder/workspace/app_dev_test/home?project=project_imported&imported=project_other"
+    )
+    render(WorkspaceHome)
+    await tick()
+    expect(mocks.ensureFetched).not.toHaveBeenCalled()
+    expect(new URLSearchParams(window.location.search).get("project")).toBe(
+      "project_imported"
+    )
   })
 
   it("shows setup when a newer refresh takes over in the same workspace", async () => {

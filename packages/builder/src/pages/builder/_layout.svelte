@@ -19,6 +19,7 @@
     popNumSessionsInvalidated,
     invalidationMessage,
   } from "@budibase/frontend-core"
+  import { createBuilderInitialiser } from "@/helpers/projectTemplateIntent"
   import { PingSource } from "@budibase/types"
   import { API } from "@/api"
   import Branding from "./Branding.svelte"
@@ -64,7 +65,7 @@
   $effect(() => {
     const isAuthenticated = !!$auth.user
     if (isAuthenticated && !hasAuthenticated) {
-      initPromise = initBuilder()
+      initPromise = initialiseBuilder()
     }
     hasAuthenticated = isAuthenticated
   })
@@ -335,9 +336,11 @@
     bb.settings("/connections/apis")
   }
 
+  const initialiseBuilder = createBuilderInitialiser(initBuilder)
+
   onMount(() => {
     handleSharePointConnectionRedirect()
-    initPromise = initBuilder()
+    initPromise = initialiseBuilder()
     hasAuthenticated = !!$auth.user
   })
 </script>
@@ -385,10 +388,10 @@
       <Button
         secondary
         on:click={() => {
-          $goto("/")
+          initPromise = initialiseBuilder()
         }}
       >
-        Reload
+        Try again
       </Button>
     </Layout>
   </div>
