@@ -1,15 +1,25 @@
-import { context, db, objectStore, queue, utils } from "@budibase/backend-core"
+import {
+  context,
+  db,
+  docIds,
+  objectStore,
+  queue,
+  utils,
+} from "@budibase/backend-core"
 import { utils as testUtils } from "@budibase/backend-core/tests"
 import {
   BackupStatus,
   BackupTrigger,
   BackupType,
+  type Database,
+  type LiteLLMKeyConfig,
   WorkspaceBackup,
 } from "@budibase/types"
 import tk from "timekeeper"
 import { Readable } from "stream"
 import { default as backups } from "../"
 import { DBTestConfiguration, mocks } from "../../../../tests"
+import { init as initTestDb } from "../../../../tests/db"
 
 let mockOldestRetentionDate = new Date(0).toISOString()
 
@@ -281,6 +291,68 @@ describe("backups", () => {
         db.getDevWorkspaceID(config.workspaceId)
       )
     })
+  })
+
+  describe("LiteLLM key preservation", () => {
+    // In-memory replication cannot see the key written to CouchDB by getWorkspaceDB().
+    beforeAll(() => db.init())
+    afterAll(initTestDb)
+
+    it.each(["missing", "stale"])(
+      "keeps the live LiteLLM key across repeated restores with a %s backup key",
+      async backupKey => {
+        await config.doInTenant(async () => {
+          const backup = await createBackup()
+          const liveKey = {
+            _id: docIds.getLiteLLMKeyID(),
+            keyId: "live-key",
+            secretKey: "live-secret",
+            teamId: "tenant-team",
+          }
+          const generateKey = jest.fn(async () => {
+            await context.getWorkspaceDB().put({ ...liveKey })
+          })
+          importWorkspaceFn.mockImplementation(
+            async (_id: string, tempDb: Database) => {
+              if (backupKey === "stale") {
+                await tempDb.put({
+                  ...liveKey,
+                  keyId: "old-key",
+                  secretKey: "old-secret",
+                })
+              }
+              // Reconciliation runs in the live workspace, not the staging database.
+              if (!(await context.getWorkspaceDB().tryGet(liveKey._id))) {
+                await generateKey()
+              }
+            }
+          )
+
+          const restore = async () => {
+            const response = await backups.triggerWorkspaceRestore(
+              config.workspaceId,
+              backup._id,
+              "restore",
+              USER_ID
+            )
+            await waitForQueue()
+            return (await backups.getWorkspaceBackup(response!.restoreId))
+              .status
+          }
+          const statuses = [await restore(), await restore()]
+
+          const restored = await db
+            .getDB(db.getDevWorkspaceID(config.workspaceId))
+            .tryGet<LiteLLMKeyConfig>(liveKey._id)
+          expect(statuses).toEqual([
+            BackupStatus.COMPLETE,
+            BackupStatus.COMPLETE,
+          ])
+          expect(restored).toMatchObject(liveKey)
+          expect(generateKey).toHaveBeenCalledTimes(1)
+        })
+      }
+    )
   })
 
   it("should overwrite existing target object store files during restore", async () => {
