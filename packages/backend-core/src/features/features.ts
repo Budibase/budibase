@@ -259,6 +259,7 @@ const featureFlagDefaults: Record<FeatureFlag, boolean> = {
   [FeatureFlag.AI_TESTS]: env.SELF_HOSTED,
   [FeatureFlag.FRONT_COMPANION]: false,
   [FeatureFlag.FEATURE_FLAG_OVERRIDES]: env.isDev(),
+  [FeatureFlag.TEMPLATES]: false,
   [FeatureFlag.DEV_USE_CLIENT_FROM_STORAGE]: false,
   [FeatureFlag.AI_AGENT_ACTIVITY]: env.SELF_HOSTED,
   [FeatureFlag.PLATFORM_ACTIONS]: env.SELF_HOSTED,
