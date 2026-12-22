@@ -2815,6 +2815,7 @@ __metadata:
     atrament: "npm:^4.3.0"
     dayjs: "npm:^1.10.8"
     easymde: "npm:^2.16.1"
+    jsdom: "npm:^21.1.1"
     nanoid: "npm:6.0.2"
     sanitize-html: "npm:^2.13.0"
     svelte: "catalog:"
