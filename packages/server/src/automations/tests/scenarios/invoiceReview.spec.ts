@@ -8,16 +8,6 @@ import { basicTable } from "../../../tests/utilities/structures"
 import * as automation from "../../index"
 import { createAutomationBuilder } from "../utilities/AutomationTestBuilder"
 
-async function uploadTestFile(filename: string, content: string) {
-  const bucket = objectStore.ObjectStoreBuckets.APPS
-  await objectStore.upload({
-    bucket,
-    filename,
-    body: Buffer.from(content),
-  })
-  return filename
-}
-
 describe("Invoice review automations", () => {
   const config = new TestConfiguration()
   let resetEnv: (() => void) | undefined
@@ -47,9 +37,14 @@ describe("Invoice review automations", () => {
 
   it("extracts an invoice from an attachment and records a review row", async () => {
     const table = await config.api.table.save(basicTable())
-    const filename = await uploadTestFile("invoice.png", "image-data")
+    const key = `${config.getProdWorkspaceId()}/attachments/invoice.png`
+    await objectStore.upload({
+      bucket: objectStore.ObjectStoreBuckets.APPS,
+      filename: key,
+      body: Buffer.from("image-data"),
+    })
     const attachment = {
-      key: filename,
+      key,
       name: "invoice.png",
       extension: SupportedFileType.PNG,
       size: 10,

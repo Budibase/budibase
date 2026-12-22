@@ -10,6 +10,7 @@ import {
 } from "@budibase/types"
 import { tracer } from "dd-trace"
 import sdk from "../.."
+import { assertTableId } from "../../../utilities/documentId"
 import { getRowParams, getTableParams, InternalTables } from "../../../db/utils"
 import {
   breakExternalTableId,
@@ -217,6 +218,7 @@ export async function getExternalTable(
 }
 
 export async function getTable(tableId: string): Promise<Table> {
+  assertTableId(tableId)
   return await tracer.trace("getTable", async span => {
     const db = context.getWorkspaceDB()
     span.addTags({ tableId, db: db.name })
@@ -280,6 +282,9 @@ export async function getExternalTablesInDatasource(
 }
 
 export async function getTables(tableIds: string[]): Promise<Table[]> {
+  for (const tableId of tableIds) {
+    assertTableId(tableId)
+  }
   return tracer.trace("getTables", async span => {
     span.addTags({ numTableIds: tableIds.length })
     const externalTableIds = tableIds.filter(tableId =>

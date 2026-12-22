@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     Body,
     Button,
@@ -13,35 +13,36 @@
   import { auth } from "@/stores/portal/auth"
   import ActionsBreakdownModal from "./ActionsBreakdownModal.svelte"
 
-  export let usage
-  export let warnWhenFull = false
-  export let breakdown = null
-  export let showPurchaseCreditsLink = false
-
-  let percentage
-  let unlimited = false
-  let showWarning = false
-  let breakdownModal
-
-  $: accountPortalAccess = $auth?.user?.accountPortalAccess
-  const { accountPortalUpgradeUrl, accountPortalBillingUrl } = helpers
-
-  const getPercentage = () => {
-    if (!usage?.total || usage.total <= 0) {
-      return 0
-    }
-    return (usage.used / usage.total) * 100
+  interface Props {
+    usage: { name: string; used: number; total: number }
+    warnWhenFull?: boolean
+    breakdown?: Array<{ name: string; used: number }> | null
+    showPurchaseCreditsLink?: boolean
   }
+  let {
+    usage,
+    warnWhenFull = false,
+    breakdown,
+    showPurchaseCreditsLink = false,
+  }: Props = $props()
+  let breakdownModal = $state<Modal>()
 
-  $: upgradeUrl = accountPortalUpgradeUrl($admin.accountPortalUrl)
-  $: purchaseCreditsUrl = accountPortalBillingUrl($admin.accountPortalUrl, {
-    tenantId: $auth.tenantId,
-    purchasePrepaidAiCredits: true,
+  const accountPortalAccess = $derived($auth.user?.accountPortalAccess)
+  const { accountPortalUpgradeUrl, accountPortalBillingUrl } = helpers
+  const upgradeUrl = $derived(accountPortalUpgradeUrl($admin.accountPortalUrl))
+  const purchaseCreditsUrl = $derived(
+    accountPortalBillingUrl($admin.accountPortalUrl, {
+      tenantId: $auth.tenantId,
+      purchasePrepaidAiCredits: true,
+    })
+  )
+
+  const unlimited = $derived(usage.total === -1)
+  const percentage = $derived.by(() => {
+    if (unlimited) return 100
+    return usage.total > 0 ? (usage.used / usage.total) * 100 : 0
   })
-
-  $: unlimited = usage?.total === -1
-  $: percentage = unlimited ? 100 : getPercentage()
-  $: showWarning = warnWhenFull && !unlimited && percentage >= 100
+  const showWarning = $derived(warnWhenFull && !unlimited && percentage >= 100)
 </script>
 
 <div class="usage">
@@ -58,7 +59,7 @@
       {#if breakdown}
         <button
           class="info-btn"
-          on:click={() => breakdownModal.show()}
+          onclick={() => breakdownModal?.show()}
           aria-label="View breakdown"
         >
           <Icon name="InfoOutline" size="S" />
@@ -77,16 +78,10 @@
   </div>
   <div class="usage-bar">
     {#if unlimited}
-      <ProgressBar
-        showPercentage={false}
-        width={"100%"}
-        duration={1}
-        value={100}
-      />
+      <ProgressBar width={"100%"} duration={1} value={100} />
     {:else}
       <ProgressBar
         color={showWarning ? "red" : "green"}
-        showPercentage={false}
         width={"100%"}
         duration={1}
         value={percentage}

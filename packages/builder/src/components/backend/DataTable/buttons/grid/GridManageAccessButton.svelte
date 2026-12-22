@@ -8,4 +8,9 @@
   $: resourceId = ds?.type === "table" ? ds.tableId : ds?.id
 </script>
 
-<ManageAccessButton {resourceId} />
+<ManageAccessButton
+  {resourceId}
+  warnAboutPublicUse={ds?.type === "table" || ds?.type === "viewV2"}
+  publicResourceType={ds?.type === "viewV2" ? "view" : "table"}
+  on:permissionsChanged
+/>

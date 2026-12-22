@@ -41,6 +41,7 @@
       width: "minmax(240px, 3fr)",
     },
     translation: {
+      onChange: handleTranslationChange,
       width: "minmax(320px, 4fr)",
     },
     category: {
@@ -144,7 +145,7 @@
     }))
   )
 
-  const handleTranslationChange = (detail: { key: string; value: string }) => {
+  function handleTranslationChange(detail: TranslationDetail) {
     const { key, value } = detail
     const trimmed = (value || "").trim()
     overrides = { ...overrides }
@@ -178,9 +179,6 @@
     } finally {
       saving = false
     }
-  }
-  const onButtonClick = (event: CustomEvent<TranslationDetail>) => {
-    handleTranslationChange(event.detail)
   }
 </script>
 
@@ -222,7 +220,6 @@
         allowSelectRows={false}
         {customRenderers}
         placeholderText="No translations found"
-        on:buttonclick={onButtonClick}
       />
       <div class="actions">
         <RouteActions>

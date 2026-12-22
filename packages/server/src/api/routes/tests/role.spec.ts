@@ -52,7 +52,7 @@ describe("/roles", () => {
       })
     })
 
-    it.each(Object.values(BUILTIN_ROLE_IDS))(
+    it.each([...Object.values(BUILTIN_ROLE_IDS), "BUILDER"])(
       "rejects creation with the built-in role name %s",
       async builtin => {
         await config.api.roles.save(
@@ -97,7 +97,7 @@ describe("/roles", () => {
   })
 
   describe("update", () => {
-    it.each(Object.values(BUILTIN_ROLE_IDS))(
+    it.each([...Object.values(BUILTIN_ROLE_IDS), "BUILDER"])(
       "rejects a prefixed built-in role ID for %s",
       async builtin => {
         const db = dbCore.getDB(config.getDevWorkspaceId())
@@ -316,6 +316,7 @@ describe("/roles", () => {
     })
 
     it("should be able to get the role with a permission added", async () => {
+      await setWorkspaceCreationVersion("2.0.0")
       const table = await config.createTable()
       await config.api.permission.add({
         roleId: BUILTIN_ROLE_IDS.POWER,

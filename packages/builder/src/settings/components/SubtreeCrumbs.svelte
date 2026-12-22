@@ -3,16 +3,14 @@
   import { bb } from "@/stores/bb"
   import type { MatchedRoute } from "@/types/routing"
 
-  export let stack: MatchedRoute[]
-  export let currentRoute: MatchedRoute | undefined
-  export let resolveTitle: (
-    title: string | ((path: string | undefined) => string) | undefined,
-    path: string | undefined
-  ) => string | undefined
-  export let resolvePathParams: (
-    path: string | undefined,
-    params: Record<string, string>
-  ) => string | undefined
+  import { resolvePathParams, resolveTitle } from "../routeHelpers"
+
+  interface Props {
+    stack: MatchedRoute[]
+    currentRoute: MatchedRoute | undefined
+  }
+
+  let { stack, currentRoute }: Props = $props()
 </script>
 
 <Breadcrumbs>

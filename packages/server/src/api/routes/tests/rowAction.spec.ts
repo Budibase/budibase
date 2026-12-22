@@ -123,7 +123,7 @@ describe("/rowsActions", () => {
     })
 
     it("rejects (404) for a non-existing table", async () => {
-      await createRowAction(generator.guid(), createRowActionRequest(), {
+      await createRowAction("ta_unknown", createRowActionRequest(), {
         status: 404,
       })
     })
@@ -485,7 +485,7 @@ describe("/rowsActions", () => {
     ])(
       "cannot update permission for unexisting tables (%s)",
       async (__, delegateTest) => {
-        const tableId = generator.guid()
+        const tableId = "ta_unknown"
         await delegateTest(tableId, actionId1, {
           status: 404,
         })

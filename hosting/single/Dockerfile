@@ -113,6 +113,7 @@ RUN npm install --global pm2
 
 # Setup nginx
 COPY hosting/single/nginx/nginx.conf /etc/nginx
+COPY hosting/proxy/signed-file-types.conf /etc/nginx/signed-file-types.conf.template
 COPY hosting/single/nginx/nginx-default-site.conf /etc/nginx/sites-enabled/default
 RUN mkdir -p /var/log/nginx && \
     touch /var/log/nginx/error.log && \
