@@ -13,7 +13,7 @@ import type { Middleware, Next } from "koa"
 import { generateUserMetadataID, isDevWorkspaceID } from "../db/utils"
 import env from "../environment"
 import { getCachedSelf } from "../utilities/global"
-import { isApiKey, isBrowser, isPublicWebhookEndpoint } from "./utils"
+import { isApiKey, isBrowserNavigation, isPublicWebhookEndpoint } from "./utils"
 
 export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
   // try to get the workspaceID from the request
@@ -33,25 +33,16 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
     span?.setTag("appId", requestWorkspaceId)
   }
 
-  // deny access to application preview
-  if (isBrowser(ctx) && !isApiKey(ctx)) {
-    if (
-      isDevWorkspaceID(requestWorkspaceId) &&
-      !isPublicWebhookEndpoint(ctx) &&
-      !users.isBuilder(ctx.user, requestWorkspaceId)
-    ) {
-      return ctx.redirect("/")
-    }
-  }
-
   let workspaceId: string | undefined,
     roleId = roles.BUILTIN_ROLE_IDS.PUBLIC
+  let effectiveUser = ctx.user
   if (!ctx.user?._id) {
     // not logged in, try to set a cookie for public apps
     workspaceId = requestWorkspaceId
   } else if (requestWorkspaceId != null) {
     // Different Workspace ID means cookie needs reset, or if the same public user has logged in
     const globalUser = await getCachedSelf(ctx, requestWorkspaceId)
+    effectiveUser = globalUser
     workspaceId = requestWorkspaceId
     // retrieving global user gets the right role
     roleId = globalUser.roleId || roleId
@@ -77,6 +68,21 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
       // Delete admin and builder flags so that the specified role is honoured
       ctx.user = users.removePortalUserPermissions(ctx.user) as ContextUser
     }
+  }
+
+  // To access a dev workspace, the user must be a builder or admin
+  // unless it's a public webhook endpoint, in which case we allow
+  // it to be accessed by anyone
+  const canAccessWorkspace =
+    !isDevWorkspaceID(requestWorkspaceId) ||
+    isPublicWebhookEndpoint(ctx) ||
+    users.isAdminOrBuilder(effectiveUser, requestWorkspaceId)
+
+  if (!canAccessWorkspace) {
+    if (isBrowserNavigation(ctx)) {
+      return ctx.redirect("/")
+    }
+    return ctx.throw(403, "Builder access required")
   }
 
   // nothing more to do

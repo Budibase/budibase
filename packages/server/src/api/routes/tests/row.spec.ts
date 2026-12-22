@@ -2692,6 +2692,7 @@ if (descriptions.length) {
                   attachment: initialAttachment,
                 }
               )
+              await config.publish()
 
               // Switch to a non-creator user context (use admin role but not creator)
               await config.loginAsRole(
@@ -2733,6 +2734,7 @@ if (descriptions.length) {
                   },
                 })
               )
+              await config.publish()
 
               // Switch to a non-creator user context
               await config.loginAsRole("ADMIN", async () => {
@@ -4921,6 +4923,7 @@ if (descriptions.length) {
               resourceId: InternalTables.USER_METADATA,
               level: PermissionLevel.READ,
             })
+            await config.publish()
             await config.loginAsRole("BASIC", async () => {
               const { rows } = await config.api.row.search(
                 InternalTables.USER_METADATA,
@@ -4937,6 +4940,7 @@ if (descriptions.length) {
               resourceId: InternalTables.USER_METADATA,
               level: PermissionLevel.READ,
             })
+            await config.publish()
             await config.loginAsRole("POWER", async () => {
               const { rows } = await config.api.row.search(
                 InternalTables.USER_METADATA,

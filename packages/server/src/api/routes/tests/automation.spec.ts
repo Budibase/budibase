@@ -428,7 +428,7 @@ describe("/automations", () => {
         caller: "anonymous with public execution",
         publicExecute: true,
         anonymous: true,
-        status: 401,
+        status: 403,
       },
     ])("$caller", ({ publicExecute, anonymous, status }) => {
       it.each([
@@ -543,7 +543,7 @@ describe("/automations", () => {
           {
             status: 403,
             body: {
-              message: "Not Authorized",
+              message: "Builder access required",
             },
           }
         )
