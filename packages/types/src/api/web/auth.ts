@@ -13,12 +13,20 @@ export interface LogoutResponse {
   message: string
 }
 
-export interface SetInitInfoRequest extends Record<string, any> {}
+export interface ProjectTemplateIntent {
+  templateKey: string
+}
+
+export type SetInitInfoRequest =
+  | { projectTemplate?: ProjectTemplateIntent; clearProjectTemplate?: never }
+  | { clearProjectTemplate: ProjectTemplateIntent; projectTemplate?: never }
 export interface SetInitInfoResponse {
   message: string
 }
 
-export interface GetInitInfoResponse extends Record<string, any> {}
+export interface GetInitInfoResponse {
+  projectTemplate?: ProjectTemplateIntent
+}
 
 export interface PasswordResetRequest {
   email: string

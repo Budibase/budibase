@@ -86,10 +86,9 @@ export type APICallConfig<RequestT, ResponseT> = {
   parseResponse?: (response: Response) => Promise<ResponseT> | ResponseT
 }
 
-export type APICallParams<
-  RequestT = null,
-  ResponseT = void,
-> = RequestT extends null
+export type APICallParams<RequestT = null, ResponseT = void> = [
+  RequestT,
+] extends [null]
   ? Pick<APICallConfig<RequestT, ResponseT>, "url"> &
       Partial<APICallConfig<RequestT, ResponseT>>
   : Pick<APICallConfig<RequestT, ResponseT>, "url" | "body"> &
