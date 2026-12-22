@@ -155,6 +155,7 @@ export const createAPIClient = (config: APIClientConfig = {}): APIClient => {
       parseResponse,
       suppressErrors,
       signal,
+      workspaceId,
     } = callConfig
 
     // Ensure we don't do JSON processing if sending a GET request
@@ -175,6 +176,9 @@ export const createAPIClient = (config: APIClientConfig = {}): APIClient => {
         method,
         workspaceId: callConfig.workspaceId,
       })
+    }
+    if (workspaceId) {
+      headers[Header.WORKSPACE_ID] = workspaceId
     }
 
     // Build request body
