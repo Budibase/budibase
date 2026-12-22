@@ -169,7 +169,7 @@ describe("/webhooks", () => {
           a: 1,
         })
         .expect("Content-Type", /json/)
-        .expect(401)
+        .expect(403)
     })
 
     it("allows public schema builds with the webhook schema token", async () => {
