@@ -13,7 +13,7 @@ import type { Middleware, Next } from "koa"
 import { generateUserMetadataID, isDevWorkspaceID } from "../db/utils"
 import env from "../environment"
 import { getCachedSelf } from "../utilities/global"
-import { isApiKey, isBrowser, isPublicWebhookEndpoint } from "./utils"
+import { isApiKey, isBrowserNavigation, isPublicWebhookEndpoint } from "./utils"
 
 export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
   // try to get the workspaceID from the request
@@ -73,12 +73,13 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
   // To access a dev workspace, the user must be a builder or admin
   // unless it's a public webhook endpoint, in which case we allow
   // it to be accessed by anyone
-  if (
-    isDevWorkspaceID(requestWorkspaceId) &&
-    !isPublicWebhookEndpoint(ctx) &&
-    !users.isAdminOrBuilder(effectiveUser, requestWorkspaceId)
-  ) {
-    if (isBrowser(ctx) && !isApiKey(ctx) && !ctx.path.startsWith("/api/")) {
+  const canAccessWorkspace =
+    !isDevWorkspaceID(requestWorkspaceId) ||
+    isPublicWebhookEndpoint(ctx) ||
+    users.isAdminOrBuilder(effectiveUser, requestWorkspaceId)
+
+  if (!canAccessWorkspace) {
+    if (isBrowserNavigation(ctx)) {
       return ctx.redirect("/")
     }
     return ctx.throw(403, "Builder access required")
