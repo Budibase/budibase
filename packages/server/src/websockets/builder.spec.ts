@@ -3,6 +3,7 @@ import jwt, { Secret } from "jsonwebtoken"
 import { constants, env as coreEnv, utils } from "@budibase/backend-core"
 import { generator } from "@budibase/backend-core/tests"
 import { BuilderSocketEvent } from "@budibase/shared-core"
+import { Ctx, Datasource, SourceName } from "@budibase/types"
 import TestConfiguration from "../tests/utilities/TestConfiguration"
 import BuilderSocket from "./builder"
 
@@ -64,6 +65,32 @@ describe("BuilderSocket - SelectApp authorization", () => {
     }
     return { fakeSocket, handlers }
   }
+
+  it("broadcasts datasource changes without the datasource configuration", () => {
+    const socketInstance = Object.create(
+      BuilderSocket.prototype
+    ) as BuilderSocket
+    const emitToRoom = jest.fn()
+    socketInstance.emitToRoom = emitToRoom
+    const ctx = Object.create(new Koa().context) as Ctx
+    ctx.appId = "app_workspace"
+    const datasource = {
+      _id: "datasource_example",
+      type: "datasource",
+      name: "Example",
+      source: SourceName.REST,
+      config: { defaultHeaders: { Authorization: "example-secret" } },
+    } as Datasource
+
+    socketInstance.emitDatasourceUpdate(ctx, datasource)
+
+    expect(emitToRoom).toHaveBeenCalledWith(
+      ctx,
+      "app_workspace",
+      BuilderSocketEvent.DatasourceInvalidated,
+      { id: datasource._id }
+    )
+  })
 
   it("does not let a builder of one workspace join another workspace's room via SelectApp", async () => {
     // Instantiated without going through `new BuilderSocket(app, server)`

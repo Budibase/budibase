@@ -1,4 +1,6 @@
 import {
+  BadRequestError,
+  tarExtraction,
   db as dbCore,
   docIds,
   encryption,
@@ -24,7 +26,6 @@ import {
 import fs from "fs"
 import fsp from "fs/promises"
 import { join } from "path"
-import * as tar from "tar"
 import { v4 as uuid } from "uuid"
 import sdk from "../.."
 import { ObjectStoreBuckets } from "../../../constants"
@@ -151,10 +152,7 @@ export async function untarFile(file: { path: string }) {
   const tmpPath = join(budibaseTempDir(), uuid())
   await fsp.mkdir(tmpPath)
   // extract the tarball
-  await tar.extract({
-    cwd: tmpPath,
-    file: file.path,
-  })
+  await tarExtraction.extract({ file: file.path, cwd: tmpPath })
   return tmpPath
 }
 
@@ -184,9 +182,16 @@ export async function decryptFiles(
     }
 
     await processDirectory(path)
-  } catch (err: any) {
-    if (err.message === "incorrect header check") {
-      throw new Error("File cannot be imported")
+  } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      err.code === "Z_DATA_ERROR"
+    ) {
+      throw new BadRequestError(
+        "Workspace could not be decrypted. Check your password and try again."
+      )
     }
     throw err
   }
@@ -297,7 +302,9 @@ export const importApp: ImportWorkspaceFn = async (
     const contents = await fsp.readdir(tmpPath)
     const stillEncrypted = !!contents.find(name => name.endsWith(".enc"))
     if (stillEncrypted) {
-      throw new Error("Files are encrypted but no password has been supplied.")
+      throw new BadRequestError(
+        "Files are encrypted but no password has been supplied."
+      )
     }
     const isPlugin = !!contents.find(name => name === "plugin.min.js")
     if (isPlugin) {

@@ -71,6 +71,16 @@ tests:
           path: spec.template.spec.containers[0].ports[0].containerPort
           value: 10000
 
+  - it: should use the configured plugin bucket for signed plugin scripts
+    set:
+      services.objectStore.pluginBucketName: "custom.plugins"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PLUGIN_BUCKET_NAME
+            value: "custom.plugins"
+
   - it: should set correct replica count
     set:
       services.proxy.replicaCount: 2

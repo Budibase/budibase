@@ -14,6 +14,7 @@ import { mocks, structures } from "@budibase/backend-core/tests"
 import { quotas } from "@budibase/pro"
 import { encodeJSBinding } from "@budibase/string-templates"
 import {
+  type PWAManifest,
   type Workspace,
   AppFontFamily,
   BuiltinPermissionID,
@@ -451,6 +452,40 @@ describe("/applications", () => {
       )
     })
 
+    it("rejects an incorrect workspace export password", async () => {
+      await config.api.workspace.createFromImport(
+        {
+          name: generateAppName(),
+          fileToImport: path.join(__dirname, "data", "old-export.enc.tar.gz"),
+          encryptionPassword: "wrong-password",
+        },
+        {
+          status: 400,
+          body: {
+            message:
+              "Workspace could not be decrypted. Check your password and try again.",
+          },
+        }
+      )
+      expect(events.app.created).not.toHaveBeenCalled()
+    })
+
+    it("requires a password for an encrypted workspace export", async () => {
+      await config.api.workspace.createFromImport(
+        {
+          name: generateAppName(),
+          fileToImport: path.join(__dirname, "data", "old-export.enc.tar.gz"),
+        },
+        {
+          status: 400,
+          body: {
+            message: "Files are encrypted but no password has been supplied.",
+          },
+        }
+      )
+      expect(events.app.created).not.toHaveBeenCalled()
+    })
+
     it("creates app from a old import", async () => {
       const newApp = await config.api.workspace.createFromImport({
         name: generateAppName(),
@@ -715,6 +750,40 @@ describe("/applications", () => {
         status: WorkspaceStatus.DEV,
       })
       expect(apps.length).toBeGreaterThan(0)
+    })
+
+    it("does not expose Embed SSO configuration to app members", async () => {
+      mocks.licenses.useEmbedAuth()
+      await config.api.workspace.update(workspace.appId, {
+        embedSSO: {
+          enabled: true,
+          algorithm: "HS256",
+          key: "example-signing-key",
+          audience: "example.com",
+        },
+      })
+      await config.publish()
+      await config.withProdApp(async () => {
+        const publishedApp = await sdk.workspaces.metadata.get()
+        expect(publishedApp.embedSSO?.enabled).toBe(true)
+      })
+
+      const user = await config.createUser({
+        builder: { global: false },
+        admin: { global: false },
+      })
+      const appMember = await config.globalUser({
+        ...user,
+        roles: {
+          [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
+        },
+      })
+
+      await config.withUser(appMember, async () => {
+        const apps = await config.api.workspace.fetch()
+        expect(apps).toHaveLength(1)
+        expect(apps[0].embedSSO).toBeUndefined()
+      })
     })
   })
 
@@ -1014,7 +1083,7 @@ describe("/applications", () => {
 
       await config.withHeaders({ [Header.WORKSPACE_ID]: workspace.appId }, () =>
         config.api.workspace.getDefinition(workspace.appId, {
-          status: 401,
+          status: 403,
         })
       )
     })
@@ -1052,7 +1121,7 @@ describe("/applications", () => {
           },
           () =>
             config.api.workspace.getAppPackage(appId, {
-              expectations: { status: 401 },
+              expectations: { status: published ? 401 : 403 },
             })
         )
       }
@@ -1568,6 +1637,19 @@ describe("/applications", () => {
       expect(events.app.updated).toHaveBeenCalledTimes(1)
     })
 
+    const pwaManifest = (sources: string[]): PWAManifest => ({
+      name: "Test App",
+      short_name: "TestApp",
+      description: "Test app description",
+      background_color: "#FFFFFF",
+      theme_color: "#4285F4",
+      display: "standalone",
+      start_url: "/",
+      scope: "/",
+      screenshots: [],
+      icons: sources.map(src => ({ src, sizes: "192x192", type: "image/png" })),
+    })
+
     it("should delete removed pwa icons from object storage", async () => {
       const appId = config.getProdWorkspaceId()
       const iconOne = `${appId}/pwa/icon-one.png`
@@ -1575,76 +1657,77 @@ describe("/applications", () => {
       const foreignIcon = `app_prod_foreign/pwa/icon-foreign.png`
 
       await objectStore.upload({
-        bucket: "apps",
+        bucket: ObjectStoreBuckets.APPS,
         filename: iconOne,
         body: Buffer.from("icon-one"),
         type: "image/png",
       })
 
       await objectStore.upload({
-        bucket: "apps",
+        bucket: ObjectStoreBuckets.APPS,
         filename: iconTwo,
         body: Buffer.from("icon-two"),
         type: "image/png",
       })
 
       await objectStore.upload({
-        bucket: "apps",
+        bucket: ObjectStoreBuckets.APPS,
         filename: foreignIcon,
         body: Buffer.from("icon-foreign"),
         type: "image/png",
       })
 
       await config.api.workspace.update(workspace.appId, {
-        pwa: {
-          name: "Test App",
-          short_name: "TestApp",
-          description: "Test app description",
-          background_color: "#FFFFFF",
-          theme_color: "#4285F4",
-          display: "standalone",
-          start_url: "/",
-          scope: "/",
-          screenshots: [],
-          icons: [
-            {
-              src: iconOne,
-              sizes: "192x192",
-              type: "image/png",
-            },
-            {
-              src: iconTwo,
-              sizes: "512x512",
-              type: "image/png",
-            },
-            {
-              src: foreignIcon,
-              sizes: "256x256",
-              type: "image/png",
-            },
-          ],
-        },
+        pwa: pwaManifest([iconOne, iconTwo]),
       })
 
       await config.api.workspace.update(workspace.appId, {
-        pwa: {
-          name: "Test App",
-          short_name: "TestApp",
-          description: "Test app description",
-          background_color: "#FFFFFF",
-          theme_color: "#4285F4",
-          display: "standalone",
-          start_url: "/",
-          scope: "/",
-          screenshots: [],
-          icons: [],
-        },
+        pwa: pwaManifest([]),
       })
 
       const fileEtags = await getAppObjectStorageEtags(appId)
       expect(fileEtags[`pwa/icon-one.png`]).toBeUndefined()
       expect(fileEtags[`pwa/icon-two.png`]).toBeUndefined()
-      expect(await objectStore.objectExists("apps", foreignIcon)).toBe(true)
+      expect(
+        await objectStore.objectExists(ObjectStoreBuckets.APPS, foreignIcon)
+      ).toBe(true)
+    })
+
+    it("rejects a PWA icon from another workspace", async () => {
+      await config.api.workspace.update(
+        workspace.appId,
+        { pwa: pwaManifest(["app_prod_foreign/pwa/private.png"]) },
+        { status: 400 }
+      )
+    })
+
+    it("rejects a PWA icon outside the current workspace's PWA folder", async () => {
+      const src = `${config.getProdWorkspaceId()}/attachments/private.png`
+      await config.api.workspace.update(
+        workspace.appId,
+        { pwa: pwaManifest([src]) },
+        { status: 400 }
+      )
+    })
+
+    it("saves signed PWA icons after filtering invalid legacy sources", async () => {
+      const icon = `${config.getProdWorkspaceId()}/pwa/icon.png`
+      await config.doInContext(workspace.appId, async () => {
+        const metadata = await sdk.workspaces.metadata.get()
+        await context.getWorkspaceDB().put({
+          ...metadata,
+          pwa: pwaManifest(["app_prod_foreign/pwa/private.png", icon]),
+        })
+      })
+
+      const { application } = await config.api.workspace.getAppPackage(
+        workspace.appId
+      )
+      const saved = await config.api.workspace.update(workspace.appId, {
+        pwa: application.pwa,
+      })
+
+      expect(saved.pwa?.icons).toEqual(pwaManifest([icon]).icons)
     })
 
     it("trims workspace name before saving when updating", async () => {
@@ -2248,6 +2331,81 @@ describe("/applications", () => {
   })
 
   describe("POST /api/applications/:appId/duplicate", () => {
+    const createBuilder = (apps: string[]) =>
+      config.createUser({
+        admin: { global: false },
+        builder: { global: false, apps },
+      })
+
+    it("duplicates the selected workspace for a builder of both workspaces", async () => {
+      const selected = await config.api.workspace.create({
+        name: generateAppName(),
+      })
+      const builder = await createBuilder([
+        db.getProdWorkspaceID(workspace.appId),
+        db.getProdWorkspaceID(selected.appId),
+      ])
+
+      const result = await config.withUser(builder, () =>
+        config.api.workspace.duplicateWorkspace(selected.appId, {
+          name: generateAppName(),
+        })
+      )
+
+      expect(result.sourceAppId).toBe(selected.appId)
+    })
+
+    it.each(["matching", "missing"])(
+      "rejects a builder of only the other workspace with a %s header",
+      async header => {
+        const builder = await createBuilder([config.getProdWorkspaceId()])
+        const selected = await config.api.workspace.create({
+          name: generateAppName(),
+        })
+
+        await config.withUser(builder, async () => {
+          const headers = await config.api.workspace.getHeaders()
+          delete headers[Header.WORKSPACE_ID]
+          await config.api.workspace.request
+            .post(`/api/applications/${selected.appId}/duplicate`)
+            .set(headers)
+            .set(
+              header === "matching"
+                ? { [Header.WORKSPACE_ID]: selected.appId }
+                : {}
+            )
+            .send({ name: generateAppName() })
+            .expect(403)
+        })
+
+        expect(events.app.duplicated).not.toHaveBeenCalled()
+      }
+    )
+
+    it("rejects a workspace header that conflicts with the duplication source", async () => {
+      const selected = await config.api.workspace.create({
+        name: generateAppName(),
+      })
+      await config.api.workspace.request
+        .post(`/api/applications/${selected.appId}/duplicate`)
+        .set(await config.api.workspace.getHeaders())
+        .set(Header.WORKSPACE_ID, workspace.appId)
+        .send({ name: generateAppName() })
+        .expect(403, { message: "App id conflict", status: 403 })
+
+      expect(events.app.duplicated).not.toHaveBeenCalled()
+    })
+
+    it("rejects duplication across tenants", async () => {
+      await config.newTenant()
+      await config.api.workspace.duplicateWorkspace(
+        workspace.appId,
+        { name: generateAppName() },
+        { status: 401 }
+      )
+      expect(events.app.duplicated).not.toHaveBeenCalled()
+    })
+
     it("should duplicate an existing app", async () => {
       const resp = await config.api.workspace.duplicateWorkspace(
         workspace.appId,

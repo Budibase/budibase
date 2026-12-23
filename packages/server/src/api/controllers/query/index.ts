@@ -16,6 +16,7 @@ import {
   CreateDatasourceRequest,
   Datasource,
   DeleteQueryResponse,
+  DocumentType,
   ExecuteQueryRequest,
   ExecuteV1QueryResponse,
   ExecuteV2QueryResponse,
@@ -49,6 +50,7 @@ import sdk from "../../../sdk"
 import { Thread, ThreadType } from "../../../threads"
 import { QueryEvent, QueryEventParameters } from "../../../threads/definitions"
 import { invalidateCachedVariable } from "../../../threads/utils"
+import { assertDocumentIdType } from "../../../utilities/documentId"
 import { save as saveDatasource } from "../datasource"
 import {
   projectAssignmentResult,
@@ -90,7 +92,7 @@ function containsHandlebarsBinding(value: unknown): boolean {
 
 function validateQueryInputs(parameters: QueryEventParameters) {
   for (const [key, value] of Object.entries(parameters)) {
-    if (containsHandlebarsBinding(value)) {
+    if (containsHandlebarsBinding(key) || containsHandlebarsBinding(value)) {
       throw new Error(
         `Parameter '${key}' input contains a handlebars binding - this is not allowed.`
       )
@@ -155,7 +157,7 @@ const _import = async (
     datasourceId = body.datasourceId
   }
 
-  const importResult = await sdk.projects.doWithProjectAssignmentsLockIfEnabled(
+  const importResult = await sdk.projects.doWithProjectAssignmentsLock(
     async () => {
       const importQueries = async (
         staticVariables?: Record<string, string>
@@ -198,18 +200,19 @@ const _import = async (
             const result = await importQueries(
               datasource.config?.staticVariables
             )
+            let response
             try {
-              const response = await context
+              response = await context
                 .getWorkspaceDB()
                 .put(sdk.tables.populateExternalTableSchemas(datasource))
-              datasource._rev = response.rev
-              await events.datasource.updated(datasource)
-              builderSocket?.emitDatasourceUpdate(ctx, datasource)
-              return result
             } catch (error) {
               await importer.rollbackQueries(result.queries)
               throw error
             }
+            datasource._rev = response.rev
+            await events.datasource.updated(datasource)
+            builderSocket?.emitDatasourceUpdate(ctx, datasource)
+            return result
           },
         })
       } else {
@@ -274,6 +277,10 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
   const db = context.getWorkspaceDB()
   const query: Query = withoutProjectAssignmentResult(ctx.request.body)
   delete query.projectIds
+
+  if (query._id) {
+    assertDocumentIdType(query._id, DocumentType.QUERY)
+  }
 
   // Validate query name
   if (!query?.name.match(ValidQueryNameRegex)) {
@@ -357,9 +364,7 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
 }
 
 export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    saveUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => saveUnlocked(ctx))
 }
 
 export async function find(ctx: UserCtx<void, FindQueryResponse>) {
@@ -705,6 +710,7 @@ const removeDynamicVariables = async (queryId: string) => {
 export async function destroy(ctx: UserCtx<void, DeleteQueryResponse>) {
   const db = context.getWorkspaceDB()
   const queryId = ctx.params.queryId as string
+  assertDocumentIdType(queryId, DocumentType.QUERY)
   await removeDynamicVariables(queryId)
   const query = await db.get<Query>(queryId)
   const datasource = await sdk.datasources.get(query.datasourceId)

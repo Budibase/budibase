@@ -21,7 +21,6 @@ import {
   Row,
   RowAttachment,
   Table,
-  User,
   ViewV2,
 } from "@budibase/types"
 import { cloneDeep } from "lodash/fp"
@@ -143,7 +142,13 @@ export async function processAutoColumn(
 }
 
 export async function processDefaultValues(table: Table, row: Row) {
-  type UserDefaultsContext = User & { fullName?: string }
+  type UserDefaultsContext = {
+    _id: string
+    email: string
+    firstName?: string
+    lastName?: string
+    fullName?: string
+  }
   const ctx: {
     ["Current User"]?: UserDefaultsContext
     user?: UserDefaultsContext
@@ -154,14 +159,16 @@ export async function processDefaultValues(table: Table, row: Row) {
     const user = await cache.user.getUser({
       userId: identity._id,
     })
-    delete user.password
-    const userWithFullName: UserDefaultsContext = {
-      ...user,
+    const safeUser: UserDefaultsContext = {
+      _id: user._id!,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
       fullName: getUserFullName(user),
     }
 
-    ctx["Current User"] = userWithFullName
-    ctx.user = userWithFullName
+    ctx["Current User"] = safeUser
+    ctx.user = safeUser
   }
 
   for (const [key, schema] of Object.entries(table.schema)) {

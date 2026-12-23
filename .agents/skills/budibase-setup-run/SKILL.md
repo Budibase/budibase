@@ -29,7 +29,8 @@ Use the Node.js version pinned in the repository root's `.nvmrc`. The root `pack
 3. Install Yarn if needed:
 
 ```bash
-npm install -g yarn
+npm install -g corepack@0.37.0
+corepack enable
 yarn -v
 ```
 

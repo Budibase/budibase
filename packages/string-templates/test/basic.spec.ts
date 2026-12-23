@@ -7,7 +7,6 @@ import {
   encodeJSBinding,
   doesContainString,
   disableEscaping,
-  findHBSBlocks,
   processJsonStringSync,
 } from "../src/index"
 
@@ -418,19 +417,6 @@ describe("check that disabling escaping function works", () => {
 
   it("should treat expression characters literally", () => {
     expect(disableEscaping("{{ (a+)+ }}")).toEqual("{{{ (a+)+ }}}")
-  })
-})
-
-describe("check find hbs blocks function", () => {
-  it("should find none", () => {
-    expect(findHBSBlocks("hello there")).toEqual([])
-  })
-
-  it("should find two", () => {
-    expect(findHBSBlocks("{{ hello }} there {{{ name }}}")).toEqual([
-      "{{ hello }}",
-      "{{{ name }}}",
-    ])
   })
 })
 

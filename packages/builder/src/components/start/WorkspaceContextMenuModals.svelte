@@ -6,11 +6,15 @@
   import ExportWorkspaceModal from "./ExportWorkspaceModal.svelte"
   import type { EnrichedWorkspace } from "@/types"
 
-  export let app: EnrichedWorkspace
+  interface Props {
+    app: EnrichedWorkspace
+  }
 
-  let exportPublishedVersion = false
+  let { app }: Props = $props()
 
-  let deleteModal: DeleteModal
+  let exportPublishedVersion = $state(false)
+
+  let deleteModal = $state<DeleteModal>()
   let exportModal: Modal
   let duplicateModal: Modal
 
@@ -29,18 +33,20 @@
   }
 
   export const showDeleteModal = () => {
-    deleteModal.show()
+    deleteModal?.show()
   }
 </script>
 
-<DeleteModal
-  bind:this={deleteModal}
-  appId={app?.devId}
-  appName={app?.name}
-  onDeleteSuccess={async () => {
-    await licensing.init()
-  }}
-/>
+{#if app.devId}
+  <DeleteModal
+    bind:this={deleteModal}
+    appId={app.devId}
+    appName={app.name}
+    onDeleteSuccess={async () => {
+      await licensing.init()
+    }}
+  />
+{/if}
 
 <Modal bind:this={exportModal}>
   <ExportWorkspaceModal
@@ -52,7 +58,7 @@
 <Modal bind:this={duplicateModal}>
   <DuplicateWorkspaceModal
     appId={app.devId || ""}
-    appName={app?.name}
+    appName={app.name}
     onDuplicateSuccess={async () => {
       await licensing.init()
     }}

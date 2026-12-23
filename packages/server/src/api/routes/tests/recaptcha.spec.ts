@@ -129,7 +129,9 @@ describe("/recaptcha", () => {
 
   describe("GET /api/recaptcha/check", () => {
     it("should return false when no cookie present", async () => {
-      const res = await config.api.recaptcha.check("", { status: 200 })
+      const res = await config.withProdApp(() =>
+        config.api.recaptcha.check("", { status: 200 })
+      )
       expect(res.verified).toBe(false)
     })
 
@@ -147,7 +149,9 @@ describe("/recaptcha", () => {
       expect(cookie).toBeDefined()
 
       // Pass cookie to check request
-      const checkRes = await config.api.recaptcha.check(cookie, { status: 200 })
+      const checkRes = await config.withProdApp(() =>
+        config.api.recaptcha.check(cookie, { status: 200 })
+      )
       expect(checkRes.verified).toBe(true)
     })
   })

@@ -4,14 +4,15 @@
   import NewPill from "@/components/common/NewPill.svelte"
   import SubtreeCrumbs from "./components/SubtreeCrumbs.svelte"
   import RouteCrumbs from "./components/RouteCrumbs.svelte"
+  import { resolveTitle } from "./routeHelpers"
 
-  $: matched = $bb.settings.route
-  $: route = matched?.entry
-  $: locked = $bb.settings.locked
-  $: hardLocked = locked === "self"
-  $: subtreeStack = $bb.settings.subtreeStack
+  const matched = $derived($bb.settings.route)
+  const route = $derived(matched?.entry)
+  const locked = $derived($bb.settings.locked)
+  const hardLocked = $derived(locked === "self")
+  const subtreeStack = $derived($bb.settings.subtreeStack)
 
-  $: handleSectionClick = () => {
+  const handleSectionClick = () => {
     if (route?.crumbs?.length) {
       const firstCrumb = route.crumbs[0]
       if (firstCrumb?.path) {
@@ -19,35 +20,15 @@
       }
     }
   }
-
-  const resolvePathParams = (
-    path: string | undefined,
-    params: Record<string, string>
-  ) => {
-    if (!path) {
-      return path
-    }
-    return path.replace(/:([^/]+)/g, (_match, key) => params[key] ?? `:${key}`)
-  }
-
-  const resolveTitle = (
-    title: string | ((path: string | undefined) => string) | undefined,
-    path: string | undefined
-  ) => {
-    if (typeof title === "function") {
-      return title(path)
-    }
-    return title
-  }
 </script>
 
 <div class="route-header">
   {#if route?.nav?.length}
-    <!-- svelte-ignore a11y-click-events-have-key-events -->
-    <!-- svelte-ignore a11y-no-static-element-interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="section-header"
-      on:click={hardLocked ? undefined : handleSectionClick}
+      onclick={hardLocked ? undefined : handleSectionClick}
     >
       {route?.section || ""}
     </div>
@@ -55,13 +36,13 @@
     <div class="page-heading">
       <div class="nav">
         {#each route?.nav as nav}
-          <!-- svelte-ignore a11y-click-events-have-key-events -->
-          <!-- svelte-ignore a11y-no-static-element-interactions -->
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
             class="nav-tab"
             class:match={nav.path === route.path}
             class:error={nav.error?.()}
-            on:click={hardLocked ? undefined : () => bb.settings(nav.path)}
+            onclick={hardLocked ? undefined : () => bb.settings(nav.path)}
           >
             {resolveTitle(nav.title, nav.path)}
             {#if nav.error?.()}
@@ -85,19 +66,9 @@
       <div class="page-heading">
         <div class="crumbs">
           {#if locked === "subtree"}
-            <SubtreeCrumbs
-              stack={subtreeStack || []}
-              currentRoute={matched}
-              {resolveTitle}
-              {resolvePathParams}
-            />
+            <SubtreeCrumbs stack={subtreeStack || []} currentRoute={matched} />
           {:else}
-            <RouteCrumbs
-              {matched}
-              {locked}
-              {resolveTitle}
-              {resolvePathParams}
-            />
+            <RouteCrumbs {matched} {locked} />
           {/if}
         </div>
         <!-- Registered on the page itself -->

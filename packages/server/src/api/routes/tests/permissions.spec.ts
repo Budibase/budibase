@@ -334,6 +334,7 @@ describe("/permission", () => {
         level: PermissionLevel.READ,
         resourceId: table2._id!,
       })
+      await config.publish()
     })
 
     it("should be unable to search for table 2 using role 1", async () => {
@@ -355,6 +356,7 @@ describe("/permission", () => {
         permissionId: BuiltinPermissionID.WRITE,
         inherits: [role1._id!, role2._id!],
       })
+      await config.publish()
 
       await config.loginAsRole(role3._id!, async () => {
         const response1 = await config.api.row.search(

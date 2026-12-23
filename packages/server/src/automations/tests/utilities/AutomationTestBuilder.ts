@@ -91,7 +91,10 @@ class BranchStepBuilder<TStep extends AutomationTriggerStepId> {
       inputs: AutomationStepInputs<TStep>,
       opts?: { stepName?: string; stepId?: string }
     ) => {
-      const schema = BUILTIN_ACTION_DEFINITIONS[stepId]
+      const schema =
+        stepId === AutomationActionStepId.EXECUTE_BASH
+          ? automations.steps.bash.definition
+          : BUILTIN_ACTION_DEFINITIONS[stepId]
       const id = opts?.stepId || uuidv4()
       this.steps.push({
         ...schema,
@@ -135,7 +138,6 @@ class BranchStepBuilder<TStep extends AutomationTriggerStepId> {
   translate = this.step(AutomationActionStepId.TRANSLATE)
   summarise = this.step(AutomationActionStepId.SUMMARISE)
   generateText = this.step(AutomationActionStepId.GENERATE_TEXT)
-  outgoingWebhook = this.step(AutomationActionStepId.OUTGOING_WEBHOOK)
   n8n = this.step(AutomationActionStepId.n8n)
   make = this.step(AutomationActionStepId.integromat)
   discord = this.step(AutomationActionStepId.discord)

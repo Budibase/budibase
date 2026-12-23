@@ -13,7 +13,10 @@ import {
   SSOAuthDetails,
   SSOUser,
   User,
+  UserStatus,
 } from "@budibase/types"
+
+class InactiveUserError extends Error {}
 
 // no-op function for user save
 // - this allows datasource auth and access token refresh to work correctly
@@ -118,6 +121,9 @@ export async function authenticate(
       })
     }
   } catch (err: any) {
+    if (err instanceof InactiveUserError) {
+      return authError(done, "Invalid credentials")
+    }
     return authError(done, "Error saving user", err)
   }
 
@@ -135,6 +141,10 @@ async function syncAndSaveUser({
   saveUserFn: SaveSSOUserFunction
   isNewUser: boolean
 }): Promise<SSOUser> {
+  if (user.status === UserStatus.INACTIVE) {
+    throw new InactiveUserError()
+  }
+
   const ssoUser = await syncUser(user, details)
   // never prompt for password reset
   ssoUser.forceResetPassword = false

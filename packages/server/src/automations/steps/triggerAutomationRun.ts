@@ -68,9 +68,17 @@ export async function run({
         const isSuccessStatus =
           response.status === AutomationStatus.SUCCESS ||
           response.status === AutomationStatus.STOPPED
+        const [trigger, ...actionSteps] = response.steps
         return {
           success: isSuccessStatus,
-          value: response.steps,
+          value: [
+            { id: trigger.id, stepId: trigger.stepId },
+            ...actionSteps.map(({ id, stepId, outputs }) => ({
+              id,
+              stepId,
+              outputs,
+            })),
+          ],
           status: response.status,
         }
       } else {

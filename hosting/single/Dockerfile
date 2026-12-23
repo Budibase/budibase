@@ -2,17 +2,28 @@
 ARG BASEIMG=budibase/database:2.1.0
 FROM budibase/minio:final AS minio
 
-FROM node:26.13.1-bookworm-slim AS build
+FROM node:26.15.0-bookworm-slim AS yarn
+RUN npm install --global corepack@0.37.0 && corepack enable
+
+FROM yarn AS lockfile
+WORKDIR /app
+COPY package.json yarn.lock .yarnrc.yml ./
+COPY --parents packages/*/package.json ./
+
+# Validate the full workspace lockfile before pruning the production manifests.
+ARG TARGETPLATFORM
+RUN --mount=type=cache,id=budibase-yarn4-${TARGETPLATFORM},target=/var/cache/yarn,sharing=locked \
+    YARN_GLOBAL_FOLDER=/var/cache/yarn yarn install --immutable --mode=skip-build
+
+FROM yarn AS build
 
 # Install node-gyp dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 jq
-RUN npm install --global yarn@1.22.22
 
 # Copy and install dependencies
 WORKDIR /app
-COPY package.json .
-COPY yarn.lock .
-COPY .yarnrc .
+COPY package.json .yarnrc.yml ./
+COPY --from=lockfile /app/yarn.lock .
 
 COPY packages/server/package.json packages/server/package.json
 COPY packages/worker/package.json packages/worker/package.json
@@ -26,7 +37,8 @@ RUN ./scripts/removeWorkspaceDependencies.sh packages/worker/package.json
 RUN jq 'del(.scripts.postinstall)' package.json > temp.json && mv temp.json package.json
 RUN ./scripts/removeWorkspaceDependencies.sh package.json
 ARG TARGETPLATFORM
-RUN --mount=type=cache,target=/root/.yarn/${TARGETPLATFORM} YARN_CACHE_FOLDER=/root/.yarn/${TARGETPLATFORM} yarn install --production --frozen-lockfile
+RUN --mount=type=cache,id=budibase-yarn4-${TARGETPLATFORM},target=/var/cache/yarn,sharing=locked \
+    YARN_GLOBAL_FOLDER=/var/cache/yarn yarn workspaces focus --all --production
 
 # Copy the actual code
 COPY packages/server/dist packages/server/dist
@@ -41,6 +53,7 @@ FROM $BASEIMG AS runner
 ARG TARGETARCH
 ENV TARGETARCH=$TARGETARCH
 ENV COUCHDB_USER="" COUCHDB_PASSWORD=""
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 #TARGETBUILD can be set to single (for single docker image) or aas (for azure app service)
 # e.g. docker build --build-arg TARGETBUILD=aas ....
 ARG TARGETBUILD=single
@@ -100,6 +113,7 @@ RUN npm install --global pm2
 
 # Setup nginx
 COPY hosting/single/nginx/nginx.conf /etc/nginx
+COPY hosting/proxy/signed-file-types.conf /etc/nginx/signed-file-types.conf.template
 COPY hosting/single/nginx/nginx-default-site.conf /etc/nginx/sites-enabled/default
 RUN mkdir -p /var/log/nginx && \
     touch /var/log/nginx/error.log && \

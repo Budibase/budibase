@@ -1,3 +1,4 @@
+import { context, objectStore } from "@budibase/backend-core"
 import { DocumentSourceType, SupportedFileType } from "@budibase/types"
 import { MockLanguageModelV4 } from "ai/test"
 import sdk from "../../../../sdk"
@@ -5,6 +6,16 @@ import { PDFParse } from "pdf-parse"
 import { Readable } from "stream"
 import { run } from "../../../steps/ai/extract"
 import { fetchWithBlacklist } from "../../../steps/utils"
+
+jest.mock("@budibase/backend-core", () => {
+  const actual = jest.requireActual<typeof import("@budibase/backend-core")>(
+    "@budibase/backend-core"
+  )
+  return {
+    ...actual,
+    objectStore: { ...actual.objectStore, getReadStream: jest.fn() },
+  }
+})
 
 jest.mock("pdf-parse", () => ({
   PDFParse: jest.fn(),
@@ -55,10 +66,159 @@ describe("extract file data step unit tests", () => {
     typeof fetchWithBlacklist
   >
   const PDFParseMock = PDFParse as jest.MockedClass<typeof PDFParse>
+  const getReadStreamMock = jest.mocked(objectStore.getReadStream)
 
   beforeEach(() => {
     jest.clearAllMocks()
   })
+
+  it.each([
+    "app_other/attachments/private.pdf",
+    "app_current/attachments/%2e%2e",
+    null,
+    undefined,
+  ])(
+    "rejects an unowned or invalid attachment key before reading: %s",
+    async key => {
+      getDefaultLLMMock.mockResolvedValue({
+        chat: createExtractMockLanguageModel([{ value: "secret" }]),
+        providerOptions: undefined,
+        uploadFile: jest.fn(),
+      })
+
+      const result = await context.doInWorkspaceContext("app_current", () =>
+        run({
+          inputs: {
+            source: DocumentSourceType.ATTACHMENT,
+            file: JSON.stringify({
+              key,
+              name: "private.pdf",
+              extension: "pdf",
+            }),
+            schema: { value: "string" },
+          },
+        })
+      )
+
+      expect(result.success).toBe(false)
+      expect(result.response).toContain("Attachment not found")
+      expect(getReadStreamMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    "application/pdf",
+    "application/x-pdf",
+    "application/octet-stream",
+    "binary/octet-stream",
+    undefined,
+  ])(
+    "uses the stored key type with MIME metadata %s instead of the supplied extension",
+    async contentType => {
+      const uploadFile = jest.fn().mockResolvedValue("file-123")
+      getReadStreamMock.mockResolvedValue({
+        stream: Readable.from(Buffer.from("fake pdf bytes")),
+        contentType,
+      })
+      getDefaultLLMMock.mockResolvedValue({
+        chat: createExtractMockLanguageModel([{ value: "document" }]),
+        providerOptions: undefined,
+        uploadFile,
+      })
+
+      const result = await context.doInWorkspaceContext("app_current", () =>
+        run({
+          inputs: {
+            source: DocumentSourceType.ATTACHMENT,
+            file: {
+              key: "app_current/attachments/document.pdf",
+              name: "document.png",
+              extension: "png",
+              size: 14,
+            },
+            schema: { value: "string" },
+          },
+        })
+      )
+
+      expect(result.success).toBe(true)
+      expect(getReadStreamMock).toHaveBeenCalledWith(
+        objectStore.ObjectStoreBuckets.APPS,
+        "app_current/attachments/document.pdf"
+      )
+      expect(uploadFile).toHaveBeenCalledWith(
+        expect.any(Readable),
+        "document.pdf",
+        SupportedFileType.PDF
+      )
+    }
+  )
+
+  it.each(["jpg", "jpeg"])(
+    "accepts image/jpg for .%s attachments",
+    async extension => {
+      const uploadFile = jest.fn()
+      getReadStreamMock.mockResolvedValue({
+        stream: Readable.from(Buffer.from([0xff, 0xd8, 0xff, 0xd9])),
+        contentType: "Image/JPG; charset=binary",
+      })
+      getDefaultLLMMock.mockResolvedValue({
+        chat: createExtractMockLanguageModel([{ value: "photo" }]),
+        providerOptions: undefined,
+        uploadFile,
+      })
+
+      const result = await context.doInWorkspaceContext("app_current", () =>
+        run({
+          inputs: {
+            source: DocumentSourceType.ATTACHMENT,
+            file: JSON.stringify({
+              key: `app_current/attachments/photo.${extension}`,
+            }),
+            schema: { value: "string" },
+          },
+        })
+      )
+
+      expect(result.success).toBe(true)
+      expect(uploadFile).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(["text/plain", "image/jpg"])(
+    "rejects a PDF with conflicting MIME type %s",
+    async contentType => {
+      const uploadFile = jest.fn()
+      getReadStreamMock.mockResolvedValue({
+        stream: Readable.from(Buffer.from("plain text")),
+        contentType,
+      })
+      getDefaultLLMMock.mockResolvedValue({
+        chat: createExtractMockLanguageModel([{ value: "secret" }]),
+        providerOptions: undefined,
+        uploadFile,
+      })
+
+      const result = await context.doInWorkspaceContext("app_current", () =>
+        run({
+          inputs: {
+            source: DocumentSourceType.ATTACHMENT,
+            file: {
+              key: "app_current/attachments/document.pdf",
+              name: "document.pdf",
+              extension: "pdf",
+              size: 10,
+            },
+            schema: { value: "string" },
+          },
+        })
+      )
+
+      expect(result.success).toBe(false)
+      expect(result.response).toContain("Unsupported attachment type")
+      expect(uploadFile).not.toHaveBeenCalled()
+    }
+  )
 
   it("streams pdf uploads and avoids buffering when upload succeeds", async () => {
     const fileStream = Readable.from(Buffer.from("fake pdf bytes"))
