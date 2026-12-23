@@ -8,19 +8,15 @@
     notifications,
   } from "@budibase/bbui"
   import GlobalRoleSelect from "@/components/common/GlobalRoleSelect.svelte"
-  import { API } from "@/api"
+  import { createWorkspaceRoles } from "./workspaceRoles.svelte"
   import { groups } from "@/stores/portal/groups"
   import { Constants } from "@budibase/frontend-core"
+  import { workspaceRoleOptions } from "../../users/workspaceAccess"
   import type { StoreWorkspace } from "@/types"
-  import type { Role } from "@budibase/types"
 
   interface Workspace extends StoreWorkspace {
     prodAppId: string
     role?: string
-  }
-
-  interface IdentifiedRole extends Role {
-    _id: string
   }
 
   interface Props {
@@ -31,62 +27,18 @@
 
   let { groupId, workspace, openToken = 0 }: Props = $props()
 
-  const workspaceRoleOptions = Constants.BudibaseRoleOptions.filter(
-    option =>
-      option.value === Constants.BudibaseRoles.Creator ||
-      option.value === Constants.BudibaseRoles.AppUser
-  )
-  const builtInEndUserRoles = [Constants.Roles.BASIC, Constants.Roles.ADMIN]
-  const excludedRoleIds = [
-    ...builtInEndUserRoles,
-    Constants.Roles.PUBLIC,
-    Constants.Roles.CREATOR,
-    Constants.Roles.GROUP,
-  ]
-
   let selectedRole = $state(Constants.BudibaseRoles.AppUser)
   let selectedEndUserRole = $state(Constants.Roles.BASIC)
-  let workspaceRoles = $state<Role[]>([])
-  let workspaceRolesLoaded = $state(false)
-  let roleRequestId = 0
-
+  const workspaceRoles = createWorkspaceRoles()
   const workspaceId = $derived(workspace?.prodAppId)
-  const roleColorLookup = $derived(
-    workspaceRoles.reduce<Record<string, string | undefined>>((acc, role) => {
-      if (role._id) acc[role._id] = role.uiMetadata?.color
-      return acc
-    }, {})
-  )
-  const customEndUserRoleOptions = $derived(
-    workspaceRoles
-      .filter(
-        (role): role is IdentifiedRole =>
-          !!role._id && !excludedRoleIds.includes(role._id)
+  const unavailableRole = $derived(
+    selectedRole === Constants.BudibaseRoles.AppUser &&
+      !workspaceRoles.options.some(
+        option => option.value === selectedEndUserRole
       )
-      .map(role => ({
-        label: role.uiMetadata?.displayName || role.name || "Custom role",
-        value: role._id,
-        color:
-          role.uiMetadata?.color ||
-          "var(--spectrum-global-color-static-magenta-400)",
-      }))
   )
-  const endUserRoleOptions = $derived([
-    {
-      label: "Basic user",
-      value: Constants.Roles.BASIC,
-      color: roleColorLookup[Constants.Roles.BASIC],
-    },
-    {
-      label: "Admin user",
-      value: Constants.Roles.ADMIN,
-      color: roleColorLookup[Constants.Roles.ADMIN],
-    },
-    ...customEndUserRoleOptions,
-  ])
   const confirmDisabled = $derived(
-    !workspaceId ||
-      (selectedRole === Constants.BudibaseRoles.AppUser && !selectedEndUserRole)
+    !workspaceId || workspaceRoles.status !== "ready" || unavailableRole
   )
 
   function setInitialRoleValues() {
@@ -96,57 +48,20 @@
       return
     }
     selectedRole = Constants.BudibaseRoles.AppUser
-    selectedEndUserRole = workspace?.role || Constants.Roles.BASIC
-  }
-
-  const fetchWorkspaceRoles = async (appId: string) => {
-    const requestId = ++roleRequestId
-    try {
-      const response = await API.getRolesForApp(appId)
-      if (requestId !== roleRequestId) {
-        return
-      }
-      workspaceRoles = response?.roles || []
-    } catch (error) {
-      if (requestId !== roleRequestId) {
-        return
-      }
-      workspaceRoles = []
-      notifications.error("Error loading workspace roles")
-    } finally {
-      if (requestId === roleRequestId) {
-        workspaceRolesLoaded = true
-      }
-    }
+    selectedEndUserRole = workspace?.role || ""
   }
 
   $effect(() => {
-    if (!workspaceId) {
-      workspaceRoles = []
-      return
-    }
-    if (openToken) {
-      workspaceRolesLoaded = false
-      setInitialRoleValues()
-      fetchWorkspaceRoles(workspaceId)
-    }
-  })
-
-  $effect(() => {
-    if (
-      workspaceRolesLoaded &&
-      selectedRole === Constants.BudibaseRoles.AppUser &&
-      !endUserRoleOptions.find(option => option.value === selectedEndUserRole)
-    ) {
-      selectedEndUserRole = Constants.Roles.BASIC
-    }
+    if (!workspaceId || !openToken) return
+    setInitialRoleValues()
+    return workspaceRoles.load(workspaceId)
   })
 
   const getWorkspaceRole = () => {
     if (selectedRole === Constants.BudibaseRoles.Creator) {
       return Constants.Roles.CREATOR
     }
-    return selectedEndUserRole || Constants.Roles.BASIC
+    return selectedEndUserRole
   }
 
   const onConfirm = async () => {
@@ -172,19 +87,33 @@
   <Layout noPadding gap="S">
     <Body><b>{workspace?.name}</b></Body>
     <GlobalRoleSelect
+      label="Workspace access"
+      disabled={workspaceRoles.status !== "ready"}
       bind:value={selectedRole}
       options={workspaceRoleOptions}
     />
     {#if selectedRole === Constants.BudibaseRoles.AppUser}
       <Select
-        label="Select end user role"
+        label="App role"
+        disabled={workspaceRoles.status !== "ready"}
         bind:value={selectedEndUserRole}
-        options={endUserRoleOptions}
+        options={workspaceRoles.options}
         getOptionLabel={option => option.label}
         getOptionValue={option => option.value}
         getOptionColour={option => option.color}
         placeholder={false}
       />
+    {/if}
+    {#if workspaceRoles.status === "loading"}
+      <Body>Loading workspace roles…</Body>
+    {:else if workspaceRoles.status === "failed"}
+      <Body
+        >Couldn't load workspace roles. Reopen this dialog to try again.</Body
+      >
+    {:else if unavailableRole}
+      <Body
+        >The assigned app role is unavailable. Choose a replacement to save.</Body
+      >
     {/if}
   </Layout>
 </ModalContent>

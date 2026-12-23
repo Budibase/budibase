@@ -1329,6 +1329,108 @@ describe("/api/global/users", () => {
       expect(response.body.data[0].email).toBe(email)
     })
 
+    it("includes editors whose only assignment is in builder.apps", async () => {
+      const workspaceId = "app_editor_assignment"
+      const editor = await config.createUser({
+        builder: { creator: true, apps: [workspaceId] },
+      })
+      const other = await config.createUser({
+        builder: { creator: true, apps: ["app_other"] },
+      })
+      const response = await config.api.users.searchUsers({
+        workspaceId,
+        query: { oneOf: { _id: [editor._id, other._id] } },
+      })
+      expect(response.body.data.map((user: User) => user._id)).toEqual([
+        editor._id,
+      ])
+    })
+
+    it("matches group editors as Admin even with a direct Basic role", async () => {
+      const workspaceId = "app_editor_group"
+      featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
+      const group = await config.doInTenant(() =>
+        proSdk.groups.save({
+          ...structures.groups.UserGroup(),
+          builder: { apps: [workspaceId] },
+          roles: { [workspaceId]: "CREATOR" },
+        })
+      )
+      const member = await config.createUser({
+        userGroups: [group.id],
+        roles: { [workspaceId]: "BASIC" },
+      })
+      const response = await config.api.users.searchUsers({
+        workspaceId,
+        workspaceRoleId: "ADMIN",
+        query: { string: { email: member.email } },
+      })
+      expect(response.body.data.map((user: User) => user._id)).toEqual([
+        member._id,
+      ])
+    })
+
+    it("finds group-only editors and counts overlapping grants once", async () => {
+      const workspaceId = "app_group_only"
+      featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
+      const group = await config.doInTenant(() =>
+        proSdk.groups.save({
+          ...structures.groups.UserGroup(),
+          builder: { apps: [workspaceId] },
+          roles: {},
+        })
+      )
+      const member = await config.createUser({ userGroups: [group.id] })
+      const editor = await config.createUser({
+        userGroups: [group.id],
+        builder: { apps: [workspaceId] },
+        roles: { [workspaceId]: "CREATOR" },
+      })
+      const response = await config.api.users.searchUsers({
+        workspaceId: "app_dev_group_only",
+        workspaceRoleId: "ADMIN",
+        groupIds: [group.id],
+      })
+      const ids = response.body.data.map((user: User) => user._id)
+      expect(ids).toHaveLength(2)
+      expect(ids).toEqual(expect.arrayContaining([member._id, editor._id]))
+    })
+
+    it("reveals the inherited app role after removing a direct role", async () => {
+      const workspaceId = "app_inherited_role"
+      featureMocks.licenses.useUnlimited()
+      featureMocks.licenses.useGroups()
+      const group = await config.doInTenant(() =>
+        proSdk.groups.save({
+          ...structures.groups.UserGroup(),
+          roles: { [workspaceId]: "ADMIN" },
+        })
+      )
+      const member = await config.createUser({
+        userGroups: [group.id],
+        roles: { [workspaceId]: "BASIC" },
+      })
+      const search = () =>
+        config.api.users.searchUsers({
+          workspaceId,
+          workspaceRoleId: "ADMIN",
+          query: { string: { email: member.email } },
+        })
+
+      const before = await search()
+      await config.withApp(workspaceId, () =>
+        config.api.users.removeUserFromWorkspace(member._id!, member._rev!)
+      )
+      const after = await search()
+
+      expect(before.body.data).toHaveLength(0)
+      expect(after.body.data.map((user: User) => user._id)).toEqual([
+        member._id,
+      ])
+    })
+
     it("should exclude users without workspace access", async () => {
       const workspaceId = "app_workspace_filter_exclude"
       const email = structures.users.newEmail()
@@ -1892,6 +1994,74 @@ describe("/api/global/users", () => {
       expect(updatedUser.builder?.creator).toBe(true)
       expect(updatedUser.builder?.apps).toEqual([workspaceId])
     })
+
+    it("preserves unrelated editor assignments without a matching CREATOR entry", async () => {
+      const user = await config.createUser({
+        builder: { creator: true, apps: ["app_owned", "app_target"] },
+        roles: { app_target: "CREATOR" },
+      })
+      await config.withApp("app_target", () =>
+        config.api.users.addUserToWorkspace(user._id!, user._rev!, "BASIC")
+      )
+      const updated = await config.getUser(user.email)
+      expect(updated.builder?.apps).toEqual(["app_owned"])
+      expect(updated.roles.app_target).toEqual("BASIC")
+    })
+
+    it("does not restore editing grants from CREATOR roles in other workspaces", async () => {
+      const user = await config.createUser({
+        roles: { app_other: "CREATOR" },
+      })
+      const builder = await config.createUser({
+        builder: { apps: ["app_target"] },
+        admin: { global: false },
+      })
+      await config.login(builder)
+      await config.withUser(builder, () =>
+        config.withApp("app_target", () =>
+          config.api.users.addUserToWorkspace(user._id!, user._rev!, "BASIC")
+        )
+      )
+      const updated = await config.getUser(user.email)
+      expect(updated.roles).toEqual({
+        app_other: "CREATOR",
+        app_target: "BASIC",
+      })
+      expect(updated.builder?.creator).toBeUndefined()
+      expect(updated.builder?.apps).toBeUndefined()
+    })
+
+    it("removes only the target editor grant without enabling workspace creation", async () => {
+      const user = await config.createUser({
+        builder: { apps: ["app_owned", "app_target"] },
+      })
+      await config.withApp("app_target", () =>
+        config.api.users.removeUserFromWorkspace(user._id!, user._rev!)
+      )
+      const updated = await config.getUser(user.email)
+      expect(updated.builder?.apps).toEqual(["app_owned"])
+      expect(updated.builder?.creator).toBeUndefined()
+    })
+
+    it("rejects stale removals and keeps the newer workspace assignment", async () => {
+      const user = await config.createUser()
+      await config.withApp("app_target", async () => {
+        await config.api.users.addUserToWorkspace(
+          user._id!,
+          user._rev!,
+          "CREATOR"
+        )
+        await config.api.users.removeUserFromWorkspace(
+          user._id!,
+          user._rev!,
+          409
+        )
+      })
+      const updated = await config.getUser(user.email)
+      expect(updated.roles.app_target).toBe("CREATOR")
+      expect(updated.builder?.apps).toEqual(["app_target"])
+    })
+
     it("should keep builder creator flag when assigning non-CREATOR roles", async () => {
       const builderUser = await config.createUser({
         builder: {

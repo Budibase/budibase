@@ -22,7 +22,7 @@ class GroupStore extends BudiStore<UserGroup[]> {
     })
   }
 
-  async init() {
+  async init({ throwOnError = false } = {}) {
     // Only init if there is a groups license and the user is a builder or
     // admin - the endpoint 403s for end users
     const user = get(auth).user
@@ -34,6 +34,7 @@ class GroupStore extends BudiStore<UserGroup[]> {
         const groups = await API.getGroups()
         this.set(groups)
       } catch (error) {
+        if (throwOnError) throw error
         console.error("Error fetching user groups", error)
       }
     } else {

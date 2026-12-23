@@ -38,6 +38,7 @@
   import ActiveDirectoryInfo from "../_components/ActiveDirectoryInfo.svelte"
   import { bb } from "@/stores/bb"
   import type { User, UserGroup } from "@budibase/types"
+  import { getWorkspaceAssignments } from "./workspaceAccess"
 
   $goto
 
@@ -50,11 +51,16 @@
   // Override
   const appSchema = {
     name: {
-      width: "2fr",
+      width: "1fr",
+      displayName: "Workspace",
     },
     role: {
       width: "1fr",
-      displayName: "Access",
+      displayName: "Assignment",
+    },
+    source: {
+      width: "1fr",
+      displayName: "Source",
     },
   }
   const customGroupTableRenderers = [
@@ -92,58 +98,12 @@
   let roleUpdateTarget = $state<string | undefined>()
   let saving = $state(false)
 
-  const getApps = (user: User, appIds: string[]) => {
-    let availableApps = $workspacesStore.apps
-      .slice()
-      .filter(app =>
-        appIds.find(
-          id => id === workspacesStore.getProdWorkspaceID(app.devId || "")
-        )
-      )
-    return availableApps.map(app => {
-      const prodAppId = workspacesStore.getProdWorkspaceID(app.devId || "")
-      return {
-        name: app.name,
-        devId: app.devId,
-        icon: app.icon,
-        role: getRole(prodAppId, user),
-      }
-    })
-  }
-
   const getFilteredGroups = (groups: UserGroup[], search: string) => {
     if (!search) {
       return groups
     }
     search = search.toLowerCase()
     return groups.filter(group => group.name?.toLowerCase().includes(search))
-  }
-
-  const getRole = (prodAppId: string, user: User) => {
-    if (privileged) {
-      return Constants.Roles.ADMIN
-    }
-
-    if (user?.builder?.apps?.includes(prodAppId)) {
-      return Constants.Roles.CREATOR
-    }
-
-    if (user?.roles?.[prodAppId]) {
-      return user.roles[prodAppId]
-    }
-
-    // check if access via group for creator
-    const foundGroup = $groups?.find(
-      group =>
-        group.roles?.[prodAppId] || group.builder?.apps.includes(prodAppId)
-    )
-    if (foundGroup?.builder?.apps.includes(prodAppId)) {
-      return Constants.Roles.CREATOR
-    }
-    // can't tell how groups will control role
-    if (foundGroup?.roles?.[prodAppId]) {
-      return Constants.Roles.GROUP
-    }
   }
 
   const getNameLabel = (user: User | undefined) => {
@@ -177,11 +137,31 @@
   const filteredGroups = $derived(
     getFilteredGroups(internalGroups || [], searchTerm)
   )
-  const availableApps = $derived(
-    user ? getApps(user, sdk.users.userAppAccessList(user, $groups || [])) : []
+  const access = $derived(
+    user && getWorkspaceAssignments({ user, groups: $groups })
   )
-  const userGroups = $derived(
-    $groups.filter(group => group.users?.find(member => member._id === userId))
+  const userGroups = $derived(access?.memberGroups || [])
+  const availableApps = $derived(
+    $workspacesStore.apps.flatMap(app => {
+      const id = workspacesStore.getProdWorkspaceID(app.devId || "")
+      const grants = access?.assignments.get(id)
+      if (!grants) return []
+      const workspace = {
+        name: app.name,
+        devId: app.devId,
+        prodAppId: id,
+        icon: app.icon,
+      }
+      const rows = grants.groups.map(group => ({
+        ...workspace,
+        role: group.role,
+        source: `Group · ${group.name}`,
+      }))
+      if (grants.direct) {
+        rows.unshift({ ...workspace, role: grants.direct, source: "Direct" })
+      }
+      return rows
+    })
   )
   const globalRole = $derived(users.getUserRole(user))
   const isTenantOwner = $derived(
@@ -266,7 +246,7 @@
 
   async function fetchUser() {
     if (!userId) {
-      notifications.error("Need a valid userId buddy")
+      notifications.error("A user ID is required")
       return
     }
     user = (await users.get(userId)) ?? undefined
@@ -378,7 +358,7 @@
         {#if userId !== $auth.user?._id}
           <!-- Disabled if it's not admin, enabled for SCIM integration   -->
           <div class="field">
-            <Label size="L">Role</Label>
+            <Label size="L">Organisation role</Label>
             <Select
               placeholder={false}
               disabled={!sdk.users.isAdmin($auth.user) || isTenantOwner}
@@ -445,7 +425,11 @@
           }}
         >
           <div class="placeholder" slot="placeholder">
-            <Heading size="XS">This user is not in any groups</Heading>
+            <Heading size="XS"
+              >{access?.groupsMissing
+                ? "Group details unavailable"
+                : "This user is not in any groups"}</Heading
+            >
           </div>
         </Table>
       </Layout>
@@ -455,9 +439,19 @@
       <Heading size="S">Workspaces</Heading>
       {#if privileged}
         <Banner showCloseButton={false}>
-          This user's role grants admin access to all workspaces
+          This organisation role grants editing access to all workspaces.
         </Banner>
       {:else}
+        {#if access?.groupsMissing}
+          <Body size="S"
+            >Some group details are unavailable. This list may be incomplete.</Body
+          >
+        {:else if userGroups.length}
+          <Body size="S">
+            Direct app roles take precedence over group app roles. Groups can
+            still grant editing access.
+          </Body>
+        {/if}
         <Table
           schema={appSchema}
           data={availableApps}
@@ -468,9 +462,7 @@
           on:click={e => $goto(`/builder/workspace/${e.detail.devId}/home`)}
         >
           <div class="placeholder" slot="placeholder">
-            <Heading size="S">
-              This user doesn't have access to any workspace
-            </Heading>
+            <Heading size="S">No workspace assignments to show</Heading>
           </div>
         </Table>
       {/if}
@@ -492,7 +484,7 @@
   }
   .field {
     display: grid;
-    grid-template-columns: 120px 1fr;
+    grid-template-columns: 140px 1fr;
     align-items: center;
   }
   .title {

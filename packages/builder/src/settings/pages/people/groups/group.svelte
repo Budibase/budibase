@@ -246,6 +246,12 @@
 
   setContext("groupApps", {
     removeApp,
+    editRole: (workspaceId: string) => {
+      const workspace = groupApps.find(app => app.prodAppId === workspaceId)
+      if (workspace) {
+        openWorkspaceRoleModal(workspace)
+      }
+    },
     getReadonly: () => workspaceReadonly,
   })
 

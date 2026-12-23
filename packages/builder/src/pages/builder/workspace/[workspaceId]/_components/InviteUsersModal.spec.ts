@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { BulkUserCreated, Role, User, UserGroup } from "@budibase/types"
 
 interface SearchUser {
   _id: string
@@ -7,14 +8,6 @@ interface SearchUser {
   firstName: string
   lastName: string
 }
-
-vi.mock("svelte", async importOriginal => {
-  const actual = await importOriginal<typeof import("svelte")>()
-  return {
-    ...actual,
-    onMount: () => {},
-  }
-})
 
 const {
   workspaceStore,
@@ -25,7 +18,6 @@ const {
   licensingStore,
   usersMock,
   searchUsersMock,
-  assignExistingUsersToWorkspaceMock,
 } = vi.hoisted(() => {
   const createStore = <T>(initialValue: T) => {
     let value = initialValue
@@ -62,10 +54,14 @@ const {
   return {
     workspaceStore: createStore({ appId: "app_dev_123" }),
     rolesStore: {
-      ...createStore([] as any[]),
+      ...createStore<Role[]>([]),
       fetch: vi.fn(),
     },
-    groupsStore: createStore([] as any[]),
+    groupsStore: {
+      ...createStore<UserGroup[]>([]),
+      init: vi.fn(async () => {}),
+      addUser: vi.fn(),
+    },
     adminStore: createStore({
       loaded: true,
       cloud: true,
@@ -76,16 +72,17 @@ const {
     licensingStore,
     usersMock: {
       invite: vi.fn(async () => ({ successful: [], unsuccessful: [] })),
-      create: vi.fn(async () => ({ successful: [], unsuccessful: [] })),
-      fetch: vi.fn(async () => []),
+      create: vi.fn(
+        async (): Promise<BulkUserCreated> => ({
+          successful: [],
+          unsuccessful: [],
+        })
+      ),
+      fetch: vi.fn(async (): Promise<User[]> => []),
+      get: vi.fn(async () => ({ _rev: "1-rev" })),
+      addUserToWorkspace: vi.fn(),
     },
     searchUsersMock: vi.fn(async () => ({ data: [] as SearchUser[] })),
-    assignExistingUsersToWorkspaceMock: vi.fn(async (userData: any) => ({
-      usersToInvite: userData.users,
-      addedToWorkspaceEmails: [],
-      assignedCount: 0,
-      failedCount: 0,
-    })),
   }
 })
 
@@ -110,6 +107,7 @@ vi.mock("@budibase/bbui", async importOriginal => {
   return {
     keepOpen: Symbol("keepOpen"),
     ActionButton: MockBody,
+    Body: MockBody,
     Icon: MockBody,
     InputDropdown: MockInput,
     Label: MockBody,
@@ -193,6 +191,10 @@ vi.mock("@/stores/portal", () => ({
   users: usersMock,
 }))
 
+vi.mock("@/stores/portal/users", () => ({
+  users: usersMock,
+}))
+
 vi.mock("@budibase/shared-core", async importOriginal => {
   const actual = await importOriginal<typeof import("@budibase/shared-core")>()
   return {
@@ -208,22 +210,24 @@ vi.mock("@budibase/shared-core", async importOriginal => {
   }
 })
 
-vi.mock("@/settings/pages/people/users/workspaceInviteUtils", () => ({
-  assignCreatedUsersToWorkspace: vi.fn(async () => ({
-    addedToWorkspaceEmails: [],
-    assignedCount: 0,
-    failedCount: 0,
-  })),
-  assignExistingUsersToWorkspace: assignExistingUsersToWorkspaceMock,
-  buildWorkspaceInvitePayload: vi.fn(() => []),
-  dedupeUsersByEmail: vi.fn((userData: any) => userData),
-}))
-
-import { buildWorkspaceInvitePayload } from "@/settings/pages/people/users/workspaceInviteUtils"
+import AddUserModal from "@/settings/pages/people/users/_components/AddUserModal.svelte"
 import InviteUsersModal from "./InviteUsersModal.svelte"
 
 describe("InviteUsersModal", () => {
   const getEmailInput = () => screen.getByRole("textbox")
+  const defaultGroup: UserGroup = {
+    _id: "group_default",
+    name: "Finance",
+    isDefault: true,
+    color: "#000000",
+    icon: "bank",
+    roles: { app_123: "ADMIN" },
+  }
+  const submitEmails = async (emails: string) => {
+    await fireEvent.input(getEmailInput(), { target: { value: emails } })
+    await fireEvent.blur(getEmailInput())
+    await fireEvent.click(screen.getByRole("button", { name: "Invite users" }))
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -245,6 +249,17 @@ describe("InviteUsersModal", () => {
     licensingStore.usersLimitReached.mockReturnValue(false)
     licensingStore.usersLimitExceeded.mockReturnValue(false)
     searchUsersMock.mockResolvedValue({ data: [] })
+  })
+
+  it("stops the invite when group grants cannot be loaded", async () => {
+    groupsStore.init.mockRejectedValueOnce(new Error("Groups unavailable"))
+    const onHide = vi.fn()
+    render(InviteUsersModal, { props: { onHide } })
+
+    await waitFor(() => expect(onHide).toHaveBeenCalledOnce())
+    expect(groupsStore.init).toHaveBeenCalledWith({ throwOnError: true })
+    expect(usersMock.invite).not.toHaveBeenCalled()
+    expect(usersMock.create).not.toHaveBeenCalled()
   })
 
   it("keeps invite action disabled when no emails are entered", () => {
@@ -294,35 +309,116 @@ describe("InviteUsersModal", () => {
     })
   })
 
-  it("keeps the submitted workspace when selection changes during assignment", async () => {
-    assignExistingUsersToWorkspaceMock.mockImplementationOnce(
-      async userData => {
-        workspaceStore.set({ appId: "app_dev_456" })
-        return {
-          usersToInvite: userData.users,
-          addedToWorkspaceEmails: [],
-          assignedCount: 0,
-          failedCount: 0,
-        }
-      }
-    )
-    render(InviteUsersModal)
-    await fireEvent.input(getEmailInput(), {
-      target: { value: "new@example.com" },
+  it("keeps the submitted workspace and groups when selection changes during assignment", async () => {
+    usersMock.fetch.mockImplementationOnce(async () => {
+      workspaceStore.set({ appId: "app_dev_456" })
+      groupsStore.set([defaultGroup])
+      return []
     })
-    await fireEvent.blur(getEmailInput())
-    await fireEvent.click(screen.getByRole("button", { name: "Invite users" }))
+    render(InviteUsersModal)
+    await submitEmails("new@example.com")
 
     await waitFor(() => {
-      expect(buildWorkspaceInvitePayload).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({ email: "new@example.com" }),
-        ]),
-        [],
-        "app_123",
-        true
+      expect(usersMock.invite).toHaveBeenCalledWith([
+        expect.objectContaining({
+          email: "new@example.com",
+          apps: { app_123: "BASIC" },
+          groups: [],
+        }),
+      ])
+    })
+  })
+
+  it("shows the default role and assigns the group only to new accounts in a mixed invitation", async () => {
+    groupsStore.init.mockImplementationOnce(async () => {
+      groupsStore.set([defaultGroup])
+    })
+    usersMock.fetch.mockResolvedValueOnce([
+      {
+        _id: "user_existing",
+        _rev: "1-rev",
+        tenantId: "tenant_1",
+        email: "existing@example.com",
+        roles: {},
+      },
+    ])
+    render(InviteUsersModal)
+    expect(await screen.findByText("Finance")).toBeInTheDocument()
+    expect(screen.getByText("Admin", { selector: "b" })).toBeInTheDocument()
+    await submitEmails("existing@example.com,new@example.com")
+
+    await waitFor(() => {
+      expect(usersMock.invite).toHaveBeenCalledWith([
+        expect.objectContaining({
+          email: "new@example.com",
+          groups: ["group_default"],
+          apps: undefined,
+        }),
+      ])
+    })
+    expect(groupsStore.addUser).not.toHaveBeenCalled()
+    expect(usersMock.addUserToWorkspace).toHaveBeenCalledWith(
+      "user_existing",
+      "BASIC",
+      "1-rev",
+      "app_123"
+    )
+  })
+
+  it("keeps the group role when creating a new account with a password", async () => {
+    groupsStore.set([defaultGroup])
+    adminStore.set({
+      loaded: true,
+      cloud: false,
+      checklist: { smtp: { checked: false } },
+      passwordPolicy: { minLength: 12, maxLength: 512 },
+    })
+    usersMock.create.mockResolvedValueOnce({
+      successful: [{ _id: "user_new", email: "new@example.com" }],
+      unsuccessful: [],
+    })
+    render(InviteUsersModal)
+    await submitEmails("new@example.com")
+    await waitFor(() => {
+      expect(usersMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ groups: ["group_default"] })
       )
     })
+    expect(usersMock.addUserToWorkspace).not.toHaveBeenCalled()
+  })
+
+  it("excludes directory groups and hides the default notice after an explicit organisation group selection", async () => {
+    groupsStore.set([
+      defaultGroup,
+      { ...defaultGroup, _id: "group_sales", name: "Sales", isDefault: false },
+      {
+        ...defaultGroup,
+        _id: "group_synced",
+        name: "Directory",
+        isDefault: false,
+        scimInfo: { externalId: "directory_1", isSync: true },
+      },
+    ])
+    const submit = vi.fn()
+    render(AddUserModal, {
+      props: {
+        useWorkspaceInviteModal: true,
+        showGroupSelect: true,
+        showOnboardingTypeModal: submit,
+      },
+    })
+    expect(screen.queryByRole("option", { name: "Directory" })).toBeNull()
+    expect(screen.getByText("Finance", { selector: "b" })).toBeInTheDocument()
+    await fireEvent.change(screen.getByLabelText("Add to groups (optional)"), {
+      target: { value: "group_sales" },
+    })
+    expect(screen.queryByText("Finance", { selector: "b" })).toBeNull()
+    await submitEmails("new@example.com")
+
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ groups: ["group_sales"] }),
+      "email"
+    )
   })
 
   it("adds an existing user from the email suggestions", async () => {

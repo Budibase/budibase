@@ -9,6 +9,7 @@
 
   interface GroupAppsContext {
     removeApp: (workspaceId: string) => Promise<void>
+    editRole: (workspaceId: string) => void
     getReadonly?: () => boolean
   }
 
@@ -37,17 +38,33 @@
       <ProgressCircle size="S" />
     </div>
   {:else}
-    <ActionButton
-      disabled={groupAppsContext.getReadonly?.()}
-      size="S"
-      on:click={onClick}
-    >
-      Remove
-    </ActionButton>
+    <div class="actions">
+      <ActionButton
+        disabled={groupAppsContext.getReadonly?.()}
+        size="S"
+        on:click={event => {
+          event.stopPropagation()
+          groupAppsContext.editRole(value)
+        }}
+      >
+        Edit role
+      </ActionButton>
+      <ActionButton
+        disabled={groupAppsContext.getReadonly?.()}
+        size="S"
+        on:click={onClick}
+      >
+        Remove
+      </ActionButton>
+    </div>
   {/if}
 {/if}
 
 <style>
+  .actions {
+    display: flex;
+    gap: var(--spacing-s);
+  }
   .spinner-wrap {
     width: 72px;
     height: 28px;

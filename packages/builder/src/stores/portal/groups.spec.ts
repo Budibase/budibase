@@ -65,6 +65,16 @@ describe("portal groups store", () => {
     setUser()
   })
 
+  it("reports a failed group lookup when workspace access depends on it", async () => {
+    setUser({ admin: { global: true }, roles: {} } as GetGlobalSelfResponse)
+    setGroupsEnabled(true)
+    getGroups.mockRejectedValueOnce(new Error("Groups unavailable"))
+
+    await expect(groups.init({ throwOnError: true })).rejects.toThrow(
+      "Groups unavailable"
+    )
+  })
+
   it("does not fetch groups for non-builder users when groups are licensed", async () => {
     setUser({
       builder: { global: false },

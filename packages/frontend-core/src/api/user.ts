@@ -69,11 +69,13 @@ export interface UserEndpoints {
   addUserToWorkspace: (
     userId: string,
     role: string,
-    rev: string
+    rev: string,
+    workspaceId?: string
   ) => Promise<SaveUserResponse>
   removeUserFromWorkspace: (
     userId: string,
-    rev: string
+    rev: string,
+    workspaceId?: string
   ) => Promise<SaveUserResponse>
 }
 
@@ -194,17 +196,19 @@ export const buildUserEndpoints = (API: BaseAPIClient): UserEndpoints => ({
     })
   },
 
-  addUserToWorkspace: async (userId, role, rev) => {
+  addUserToWorkspace: async (userId, role, rev, workspaceId) => {
     return await API.post<EditUserPermissionsResponse, SaveUserResponse>({
       url: `/api/global/users/${userId}/permission/${role}`,
+      workspaceId,
       body: {
         _rev: rev,
       },
     })
   },
-  removeUserFromWorkspace: async (userId, rev) => {
+  removeUserFromWorkspace: async (userId, rev, workspaceId) => {
     return await API.delete<EditUserPermissionsResponse, SaveUserResponse>({
       url: `/api/global/users/${userId}/permission`,
+      workspaceId,
       body: {
         _rev: rev,
       },

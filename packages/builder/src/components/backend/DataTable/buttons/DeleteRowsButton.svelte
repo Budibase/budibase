@@ -12,6 +12,7 @@
   export let deleteRows: (rows: unknown[]) => void | Promise<void>
   export let item: string = "row"
   export let action: string = "Delete"
+  export let confirmationNote: string | undefined = undefined
   export let confirmationTitle: string | undefined
   export let confirmationButtonText: string | undefined
 
@@ -45,4 +46,7 @@
   Are you sure you want to {action.toLowerCase()}
   {selectedRows.length}
   {text}?
+  {#if confirmationNote}
+    <p>{confirmationNote}</p>
+  {/if}
 </ConfirmDialog>

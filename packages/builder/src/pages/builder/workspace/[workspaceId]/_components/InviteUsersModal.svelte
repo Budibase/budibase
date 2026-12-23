@@ -11,10 +11,12 @@
     assignExistingUsersToWorkspace,
     buildWorkspaceInvitePayload,
     dedupeUsersByEmail,
+    getEffectiveGroupIds,
     type UserData,
   } from "@/settings/pages/people/users/workspaceInviteUtils"
   import { workspaceStore, roles } from "@/stores/builder"
   import { users } from "@/stores/portal"
+  import { groups } from "@/stores/portal/groups"
   import { sdk } from "@budibase/shared-core"
 
   interface Props {
@@ -48,9 +50,11 @@
 
   const inviteUsers = async (userData: UserData) => {
     const currentWorkspaceId = workspaceId
+    const currentGroups = $groups
     const result = await assignExistingUsersToWorkspace(
       userData,
-      currentWorkspaceId
+      currentWorkspaceId,
+      currentGroups
     )
     const usersForInvite = result.usersToInvite
 
@@ -70,9 +74,10 @@
     const assignToWorkspace = userData.assignToWorkspace ?? true
     const payload = buildWorkspaceInvitePayload(
       usersForInvite,
-      userData.groups,
+      getEffectiveGroupIds(userData.groups, currentGroups),
       currentWorkspaceId,
-      assignToWorkspace
+      assignToWorkspace,
+      currentGroups
     )
 
     inviteUsersResponse = await users.invite(payload)
@@ -82,11 +87,17 @@
 
   const createUsers = async (userData: UserData) => {
     const currentWorkspaceId = workspaceId
+    const currentGroups = $groups
     const result = await assignExistingUsersToWorkspace(
       userData,
-      currentWorkspaceId
+      currentWorkspaceId,
+      currentGroups
     )
-    const usersForCreation = { ...userData, users: result.usersToInvite }
+    const usersForCreation = {
+      ...userData,
+      users: result.usersToInvite,
+      groups: getEffectiveGroupIds(userData.groups, currentGroups),
+    }
     createdUsers = usersForCreation.users
     addedToWorkspaceEmails = result.addedToWorkspaceEmails
 
@@ -117,7 +128,9 @@
       const assignmentResult = await assignCreatedUsersToWorkspace(
         createUsersResponse.successful,
         usersForCreation.users,
-        currentWorkspaceId
+        currentWorkspaceId,
+        usersForCreation.groups,
+        currentGroups
       )
       if (assignmentResult.failedCount) {
         notifications.error("Error adding some users to workspace")
@@ -176,9 +189,16 @@
     onHide()
   }
 
-  onMount(() => {
-    roles.fetch()
-    createUserModal.show()
+  onMount(async () => {
+    try {
+      await Promise.all([roles.fetch(), groups.init({ throwOnError: true })])
+      createUserModal?.show()
+    } catch {
+      notifications.error(
+        "Could not load workspace access. Reopen the invite to retry."
+      )
+      onHide()
+    }
   })
 </script>
 
@@ -190,6 +210,7 @@
 >
   <AddUserModal
     {showOnboardingTypeModal}
+    {workspaceId}
     workspaceOnly={true}
     useWorkspaceInviteModal={true}
     assignToWorkspace={true}
