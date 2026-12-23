@@ -2,98 +2,74 @@
   import { users, type UserRoleDetails } from "@/stores/portal/users"
   import { roles } from "@/stores/builder"
   import { Constants } from "@budibase/frontend-core"
-  import type { Role } from "@budibase/types"
+  import { workspaceRoleLabel, type WorkspaceAccess } from "../workspaceAccess"
 
   interface RoleRow extends UserRoleDetails {
-    workspaceRole?: string
-    workspaceRoleGroupRole?: string
+    workspaceAccess?: WorkspaceAccess
   }
 
-  interface Props {
-    row: RoleRow
-  }
+  let { row }: { row: RoleRow } = $props()
 
-  let { row }: Props = $props()
-
-  const getRoleFromWorkspaceRole = (workspaceRole?: string) => {
-    if (workspaceRole === Constants.Roles.CREATOR) {
-      return Constants.BudibaseRoles.Creator
-    }
-    if (workspaceRole) {
-      return Constants.BudibaseRoles.AppUser
-    }
-    return undefined
-  }
-
-  const canWorkspaceRoleOverrideGlobalRole = (globalRole: string) => {
-    return (
-      globalRole === Constants.BudibaseRoles.AppUser ||
-      globalRole === Constants.BudibaseRoles.Creator
-    )
-  }
-
-  const globalRoleValue = $derived(users.getUserRole(row))
-  const workspaceRoleValue = $derived(
-    getRoleFromWorkspaceRole(row?.workspaceRole)
-  )
-  const roleValue = $derived(
-    canWorkspaceRoleOverrideGlobalRole(globalRoleValue) && workspaceRoleValue
-      ? workspaceRoleValue
-      : globalRoleValue
-  )
   const role = $derived(
-    Constants.ExtendedBudibaseRoleOptions.find(x => x.value === roleValue)
+    Constants.ExtendedBudibaseRoleOptions.find(
+      option => option.value === users.getUserRole(row)
+    )
   )
-  const isBuiltInEndUserRole = (roleId: string) =>
-    roleId === Constants.Roles.BASIC || roleId === Constants.Roles.ADMIN
-  const getWorkspaceRoleLabel = (
-    roleId: string | undefined,
-    availableRoles: Role[]
-  ) => {
-    if (!roleId || roleId === Constants.Roles.BASIC) {
-      return "Basic"
+  const label = (roleId: string) =>
+    workspaceRoleLabel({ roleId, roles: $roles })
+  const summary = $derived.by(() => {
+    const access = row.workspaceAccess
+    if (!access) return role?.label || "Not available"
+    if (row.admin?.global || row.builder?.global) {
+      return `${role?.label} · All workspaces`
     }
-    if (roleId === Constants.Roles.ADMIN) {
-      return "Admin"
+    const { direct, groups } = access
+    const count = groups.length
+    const groupCount = `${count} ${count === 1 ? "group" : "groups"}`
+    const groupEdit = groups.some(
+      group => group.role === Constants.Roles.CREATOR
+    )
+    if (direct && direct !== Constants.Roles.CREATOR && groupEdit) {
+      return `Can edit via group · Direct ${label(direct)}`
     }
-    if (roleId === Constants.Roles.CREATOR) {
-      return "Can edit"
+    if (direct) {
+      return `${label(direct)} · Direct${count ? " + " + groupCount : ""}`
     }
-    const customRole = availableRoles.find(x => x._id === roleId)
-    return customRole?.uiMetadata?.displayName || customRole?.name || roleId
-  }
-  const value = $derived(
-    role?.value === Constants.BudibaseRoles.AppUser && row?.workspaceRole
-      ? isBuiltInEndUserRole(row.workspaceRole)
-        ? `${role.label}: ${getWorkspaceRoleLabel(row.workspaceRole, $roles)}`
-        : getWorkspaceRoleLabel(row.workspaceRole, $roles)
-      : role?.label || "Not available"
-  )
-  const groupUserValue = $derived(
-    row?.workspaceRoleGroupRole
-      ? `Group user: ${getWorkspaceRoleLabel(row.workspaceRoleGroupRole, $roles)}`
-      : "Group user"
-  )
+    if (count === 1) return `${label(groups[0].role)} · via ${groups[0].name}`
+    if (groupEdit) return `Can edit · ${groupCount}`
+    return count ? groupCount : "Assignment unavailable"
+  })
   const tooltip = $derived(
-    Constants.BudibaseRoleOptions.find(option => option.value === roleValue)
-      ?.subtitle || ""
+    row.workspaceAccess
+      ? [
+          summary,
+          ...row.workspaceAccess.groups.map(
+            group => `${group.name} · ${label(group.role)}`
+          ),
+        ].join("\n")
+      : Constants.BudibaseRoleOptions.find(
+          option => option.value === role?.value
+        )?.subtitle
   )
 </script>
 
-<!--
-  These stay as on: directives. bbui Table attaches its row click with on:, and an onclick
-  attribute is delegated to the root, so it would run after the row handler and could not stop it.
--->
-{#if row?.workspaceRole === Constants.Roles.GROUP}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div on:click|stopPropagation title={groupUserValue}>
-    {groupUserValue}
+{#if row.workspaceAccess}
+  <div class="access" title={tooltip}>
+    {summary}{row.workspaceAccess.groupsMissing
+      ? " · Group details incomplete"
+      : ""}
   </div>
 {:else}
+  <!-- bbui Table uses on:click, so stop propagation before row selection. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div on:click|stopPropagation title={tooltip}>
-    {value}
-  </div>
+  <div on:click|stopPropagation title={tooltip}>{summary}</div>
 {/if}
+
+<style>
+  .access {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

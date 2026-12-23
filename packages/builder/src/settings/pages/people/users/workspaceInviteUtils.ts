@@ -115,6 +115,9 @@ interface ShouldUseGroupWorkspaceRoleParams {
   useDefaultGroupFallback?: boolean
 }
 
+export const getDefaultGroup = (allGroups: UserGroup[]) =>
+  allGroups.find(group => group.isDefault && group._id)
+
 export const getEffectiveGroupIds = (
   selectedGroupIds: string[],
   allGroups: UserGroup[],
@@ -126,9 +129,20 @@ export const getEffectiveGroupIds = (
   if (!useDefaultGroupFallback) {
     return []
   }
-  const defaultGroupId = allGroups.find(group => group.isDefault)?._id
+  const defaultGroupId = getDefaultGroup(allGroups)?._id
   return defaultGroupId ? [defaultGroupId] : []
 }
+
+export const getGroupWorkspaceRole = ({
+  group,
+  workspaceId,
+}: {
+  group: UserGroup
+  workspaceId: string
+}) =>
+  group.builder?.apps?.includes(workspaceId)
+    ? Constants.Roles.CREATOR
+    : group.roles?.[workspaceId]
 
 export const shouldUseGroupWorkspaceRole = ({
   workspaceId,
@@ -159,11 +173,12 @@ export const shouldUseGroupWorkspaceRole = ({
     return false
   }
 
-  return effectiveGroupIds.some(groupId => {
-    return !!allGroups.find(group => {
-      return group._id === groupId && group.roles?.[workspaceId]
-    })
-  })
+  return allGroups.some(
+    group =>
+      group._id &&
+      effectiveGroupIds.includes(group._id) &&
+      getGroupWorkspaceRole({ group, workspaceId })
+  )
 }
 
 export const assignExistingUsersToWorkspace = async (
@@ -185,10 +200,8 @@ export const assignExistingUsersToWorkspace = async (
   const existingByEmail = new Map(
     existingUsers.map(user => [user.email.toLowerCase(), user])
   )
-  const effectiveGroupIds = getEffectiveGroupIds(
-    dedupedUserData.groups,
-    allGroups
-  )
+  // The default group applies at account creation, not workspace assignment.
+  const selectedGroupIds = dedupedUserData.groups
   const usersToInvite: UserInfo[] = []
   const groupManagedUsers: string[] = []
   const usersToAssign: {
@@ -206,17 +219,14 @@ export const assignExistingUsersToWorkspace = async (
       continue
     }
     const currentGroupIds = existingUser.userGroups || []
-    const groupIdsToAdd = effectiveGroupIds.filter(groupId => {
+    const groupIdsToAdd = selectedGroupIds.filter(groupId => {
       return !currentGroupIds.includes(groupId)
     })
-    const resultingGroupIds = [
-      ...new Set([...currentGroupIds, ...effectiveGroupIds]),
-    ]
     const useGroupWorkspaceRole = shouldUseGroupWorkspaceRole({
       workspaceId,
       role: user.role,
       appRole: user.appRole,
-      selectedGroupIds: resultingGroupIds,
+      selectedGroupIds: [...currentGroupIds, ...groupIdsToAdd],
       allGroups,
       useDefaultGroupFallback: false,
     })
@@ -283,7 +293,7 @@ export const assignExistingUsersToWorkspace = async (
         if (!user._id || !rev) {
           throw new Error("User ID or revision missing")
         }
-        await users.addUserToWorkspace(user._id, role, rev)
+        await users.addUserToWorkspace(user._id, role, rev, workspaceId)
         return email
       }
     )
@@ -396,7 +406,12 @@ export const assignCreatedUsersToWorkspace = async (
       if (!fullUser?._rev) {
         throw new Error("User revision missing")
       }
-      await users.addUserToWorkspace(createdUser._id, role, fullUser._rev)
+      await users.addUserToWorkspace(
+        createdUser._id,
+        role,
+        fullUser._rev,
+        workspaceId
+      )
       return createdUser.email
     })
   )

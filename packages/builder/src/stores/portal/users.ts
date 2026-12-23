@@ -119,12 +119,21 @@ class UserStore extends BudiStore<UserState> {
     return API.removeWorkspaceIdFromInvite(code)
   }
 
-  async addUserToWorkspace(userId: string, role: string, rev: string) {
-    return API.addUserToWorkspace(userId, role, rev)
+  async addUserToWorkspace(
+    userId: string,
+    role: string,
+    rev: string,
+    workspaceId: string
+  ) {
+    return API.addUserToWorkspace(userId, role, rev, workspaceId)
   }
 
-  async removeUserFromWorkspace(userId: string, rev: string) {
-    return API.removeUserFromWorkspace(userId, rev)
+  async removeUserFromWorkspace(
+    userId: string,
+    rev: string,
+    workspaceId: string
+  ) {
+    return API.removeUserFromWorkspace(userId, rev, workspaceId)
   }
 
   async getUserCountByWorkspace(workspaceId: string) {

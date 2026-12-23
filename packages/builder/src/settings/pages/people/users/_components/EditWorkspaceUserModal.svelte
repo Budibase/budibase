@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte"
   import {
+    Body,
     Input,
     Layout,
     ModalContent,
@@ -8,22 +10,17 @@
     notifications,
   } from "@budibase/bbui"
   import { Constants } from "@budibase/frontend-core"
-  import GlobalRoleSelect from "@/components/common/GlobalRoleSelect.svelte"
+  import type { User } from "@budibase/types"
   import { roles } from "@/stores/builder"
   import { auth, users } from "@/stores/portal"
-  import type { User } from "@budibase/types"
-  import { getRoleFlags } from "../roleUtils"
+  import {
+    getAppRoleOptions,
+    workspaceRoleLabel,
+    type WorkspaceAccess,
+  } from "../workspaceAccess"
 
-  interface UserDraft {
-    firstName: string
-    lastName: string
-    email: string
-    role: string
-    appRole: string
-  }
-
-  interface WorkspaceUser extends User {
-    workspaceRole?: string
+  interface WorkspaceUser extends Omit<User, "userGroups"> {
+    workspaceAccess?: WorkspaceAccess
   }
 
   interface Props {
@@ -42,273 +39,258 @@
     onsaved,
   }: Props = $props()
 
-  const builtInEndUserRoles = [Constants.Roles.BASIC, Constants.Roles.ADMIN]
-  const excludedRoleIds = [
-    ...builtInEndUserRoles,
-    Constants.Roles.PUBLIC,
-    Constants.Roles.CREATOR,
-    Constants.Roles.GROUP,
-  ]
-
-  const roleColorLookup = $derived(
-    ($roles || []).reduce<Record<string, string | undefined>>((acc, role) => {
-      acc[role._id] = role.uiMetadata?.color
-      return acc
-    }, {})
-  )
-
-  let draft = $state<UserDraft>({
-    firstName: "",
-    lastName: "",
-    email: "",
-    role: Constants.BudibaseRoles.AppUser,
-    appRole: Constants.Roles.BASIC,
-  })
-  let initialDraft = $state<UserDraft | null>(null)
-  let selectedUserId = $state<string | null>(null)
-
-  const customEndUserRoleOptions = $derived(
-    ($roles || [])
-      .filter(role => !excludedRoleIds.includes(role._id))
-      .map(role => ({
-        label: role.uiMetadata?.displayName || role.name || "Custom role",
-        value: role._id,
-        color:
-          role.uiMetadata?.color ||
-          "var(--spectrum-global-color-static-magenta-400)",
-      }))
-  )
-  const hasGroupMembership = $derived(
-    Array.isArray(user?.userGroups) && user.userGroups.length > 0
-  )
-  const endUserRoleOptions = $derived([
-    {
-      label: "Basic user",
-      value: Constants.Roles.BASIC,
-      color: roleColorLookup[Constants.Roles.BASIC],
-    },
-    {
-      label: "Admin user",
-      value: Constants.Roles.ADMIN,
-      color: roleColorLookup[Constants.Roles.ADMIN],
-    },
-    ...(hasGroupMembership
-      ? [
-          {
-            label: "Controlled by group",
-            value: Constants.Roles.GROUP,
-            color: roleColorLookup[Constants.Roles.GROUP],
-          },
-        ]
-      : []),
-    ...customEndUserRoleOptions,
-  ])
-  const roleOptions = $derived(
-    isTenantOwner
-      ? Constants.ExtendedBudibaseRoleOptions
-      : Constants.BudibaseRoleOptions
-  )
-  const disableFields = $derived(readonly || !!user?.scimInfo?.isSync)
-  const hasChanges = $derived(
-    !!initialDraft &&
-      (draft.firstName !== initialDraft.firstName ||
-        draft.lastName !== initialDraft.lastName ||
-        draft.role !== initialDraft.role ||
-        draft.appRole !== initialDraft.appRole)
-  )
-  const hasRoleChanges = $derived(
-    !!initialDraft &&
-      (draft.role !== initialDraft.role ||
-        draft.appRole !== initialDraft.appRole)
-  )
-
-  $effect(() => {
-    if (user?._id && user._id !== selectedUserId) {
-      selectedUserId = user._id
-      draft = createDraft(user)
-      initialDraft = { ...draft }
-    }
+  const openedWorkspaceId = untrack(() => workspaceId)
+  const workspaceChanged = $derived(openedWorkspaceId !== workspaceId)
+  let closed = false
+  onDestroy(() => {
+    closed = true
   })
 
-  const sanitizeAppRole = (appRole: string) => {
-    if (appRole === Constants.Roles.GROUP && !hasGroupMembership) {
-      return Constants.Roles.BASIC
-    }
-    const rolesLoaded = ($roles || []).length > 0
-    if (
-      rolesLoaded &&
-      !endUserRoleOptions.some(option => option.value === appRole)
-    ) {
-      return Constants.Roles.BASIC
-    }
-    return appRole
-  }
-
-  const getRoleFromWorkspaceRole = (workspaceRole?: string) => {
-    if (workspaceRole === Constants.Roles.CREATOR) {
-      return Constants.BudibaseRoles.Creator
-    }
-    if (workspaceRole) {
-      return Constants.BudibaseRoles.AppUser
-    }
-    return undefined
-  }
-
-  const canWorkspaceRoleOverrideGlobalRole = (globalRole: string) => {
-    return (
-      globalRole === Constants.BudibaseRoles.AppUser ||
-      globalRole === Constants.BudibaseRoles.Creator
-    )
-  }
-  const canEditWorkspaceRole = $derived(
-    !user || canWorkspaceRoleOverrideGlobalRole(users.getUserRole(user))
+  const grants = $derived(user?.workspaceAccess?.groups || [])
+  const groupEdit = $derived(
+    grants.find(group => group.role === Constants.Roles.CREATOR)
+  )
+  const globalAccess = $derived(
+    isTenantOwner || user?.admin?.global || user?.builder?.global
+  )
+  const disableFields = $derived(
+    readonly || workspaceChanged || !!user?.scimInfo?.isSync
   )
   const disableRole = $derived(
-    readonly ||
-      isTenantOwner ||
-      user?._id === $auth.user?._id ||
-      !canEditWorkspaceRole
+    readonly || globalAccess || user?._id === $auth.user?._id
   )
-
-  const createDraft = (user: WorkspaceUser): UserDraft => {
-    const globalRole = users.getUserRole(user)
-    const workspaceMappedRole = getRoleFromWorkspaceRole(user.workspaceRole)
-    const role =
-      canWorkspaceRoleOverrideGlobalRole(globalRole) && workspaceMappedRole
-        ? workspaceMappedRole
-        : globalRole
-    const appRole =
-      user.roles?.[workspaceId] ||
-      (user.workspaceRole === Constants.Roles.GROUP
-        ? Constants.Roles.GROUP
-        : Constants.Roles.BASIC)
-    return {
-      firstName: user.firstName || "",
-      lastName: user.lastName || "",
-      email: user.email || "",
-      role: isTenantOwner ? "owner" : role,
-      appRole: sanitizeAppRole(appRole),
-    }
-  }
-
-  const getWorkspaceRole = (role: string, appRole: string) => {
-    if (role === Constants.BudibaseRoles.Creator) {
+  const initialRole = $derived.by(() => {
+    if (user?.builder?.apps?.includes(workspaceId)) {
       return Constants.Roles.CREATOR
     }
-    if (role === Constants.BudibaseRoles.Admin) {
-      return Constants.Roles.ADMIN
-    }
-    if (role === Constants.BudibaseRoles.AppUser) {
-      if (appRole === Constants.Roles.GROUP) {
-        return undefined
-      }
-      return appRole || Constants.Roles.BASIC
-    }
-    return Constants.Roles.BASIC
-  }
+    return (
+      user?.roles?.[workspaceId] || (grants.length ? Constants.Roles.GROUP : "")
+    )
+  })
+  let directRole = $derived(initialRole)
+  let firstName = $derived(user?.firstName || "")
+  let lastName = $derived(user?.lastName || "")
+  let saving = $state(false)
+  const label = (roleId: string) =>
+    workspaceRoleLabel({ roleId, roles: $roles })
+  const options = $derived([
+    ...(grants.length
+      ? [{ label: "Use group access", value: Constants.Roles.GROUP }]
+      : []),
+    ...getAppRoleOptions($roles).map(option => ({
+      label: `App role · ${option.label}`,
+      value: option.value,
+    })),
+    { label: "Can edit · Creator", value: Constants.Roles.CREATOR },
+  ])
+  const knownRole = $derived(
+    options.some(option => option.value === directRole)
+  )
+  const nameChanged = $derived(
+    !disableFields &&
+      (firstName !== (user?.firstName || "") ||
+        lastName !== (user?.lastName || ""))
+  )
+  const roleChanged = $derived(!disableRole && directRole !== initialRole)
+  const canSave = $derived(
+    !saving &&
+      !!workspaceId &&
+      !workspaceChanged &&
+      (roleChanged ? knownRole : nameChanged)
+  )
 
   const onConfirm = async () => {
-    if (!user?._id || !hasChanges) {
-      return
-    }
-
+    if (!user?._id || !canSave) return keepOpen
+    const userId = user._id
+    const revision = user._rev
+    const requestedRole = roleChanged ? directRole : undefined
+    const contextChanged = () =>
+      closed ||
+      workspaceChanged ||
+      user?._id !== userId ||
+      (requestedRole !== undefined &&
+        (!roleChanged || !knownRole || requestedRole !== directRole))
+    saving = true
+    let nameSaved = false
     try {
-      const current = await users.get(user._id)
-      if (!current?._id || !current?._rev) {
-        notifications.error("Error updating user")
+      const current = await users.get(userId)
+      if (!current) return keepOpen
+      if (
+        contextChanged() ||
+        current._id !== userId ||
+        !current._rev ||
+        current._rev !== revision
+      ) {
+        notifications.error("Refresh the user list before saving changes.")
         return keepOpen
       }
-
-      const nameUpdates = {
-        firstName: draft.firstName.trim() || undefined,
-        lastName: draft.lastName.trim() || undefined,
+      let rev = current._rev
+      if (nameChanged) {
+        const saved = await users.save({
+          ...current,
+          firstName: firstName.trim() || undefined,
+          lastName: lastName.trim() || undefined,
+        })
+        nameSaved = true
+        rev = saved._rev
       }
-      const roleUpdates = disableRole ? {} : getRoleFlags(draft.role, current)
-      await users.save({ ...current, ...nameUpdates, ...roleUpdates })
-
-      const updated = await users.get(user._id)
-      if (!updated?._rev) {
-        notifications.error("Error updating user")
-        return keepOpen
-      }
-
-      if (!disableRole && hasRoleChanges) {
-        const appRole = sanitizeAppRole(draft.appRole)
-        const desiredWorkspaceRole = getWorkspaceRole(draft.role, appRole)
-        const currentWorkspaceRole = updated.roles?.[workspaceId]
-        if (currentWorkspaceRole !== desiredWorkspaceRole) {
-          if (desiredWorkspaceRole) {
-            await users.addUserToWorkspace(
-              user._id,
-              desiredWorkspaceRole,
-              updated._rev
-            )
-          } else {
-            await users.removeUserFromWorkspace(user._id, updated._rev)
-          }
+      if (requestedRole) {
+        if (!rev || contextChanged()) {
+          throw new Error("The workspace or assignment changed during save")
+        }
+        if (requestedRole === Constants.Roles.GROUP) {
+          await users.removeUserFromWorkspace(userId, rev, openedWorkspaceId)
+        } else {
+          await users.addUserToWorkspace(
+            userId,
+            requestedRole,
+            rev,
+            openedWorkspaceId
+          )
         }
       }
-
       notifications.success("User updated successfully")
       onsaved?.()
-    } catch (error) {
-      console.error(error)
+    } catch {
+      if (nameSaved) {
+        notifications.error(
+          "Name saved. Check workspace access before trying again."
+        )
+        onsaved?.()
+        return
+      }
       notifications.error("Error updating user")
       return keepOpen
+    } finally {
+      saving = false
     }
   }
 </script>
 
 <ModalContent
   size="M"
+  title="Edit workspace user"
   confirmText="Save user"
   cancelText="Cancel"
   showCloseIcon={false}
+  disableCancelOnConfirm
   {onConfirm}
-  disabled={!hasChanges}
+  disabled={!canSave}
 >
-  <svelte:fragment slot="header">
-    <span class="modal-title">
-      <span>Edit workspace user</span>
-    </span>
-  </svelte:fragment>
   <Layout noPadding gap="S">
-    <Input label="Email" value={draft.email} readonly />
-    <Input
-      label="First name"
-      bind:value={draft.firstName}
-      disabled={disableFields}
-    />
-    <Input
-      label="Last name"
-      bind:value={draft.lastName}
-      disabled={disableFields}
-    />
-    <GlobalRoleSelect
-      bind:value={draft.role}
-      options={roleOptions}
-      disabled={disableRole}
-    />
-    {#if draft.role === Constants.BudibaseRoles.AppUser}
+    <Input label="Email" value={user?.email} readonly />
+    <div class="names">
+      <Input
+        label="First name"
+        bind:value={firstName}
+        disabled={disableFields || saving}
+      />
+      <Input
+        label="Last name"
+        bind:value={lastName}
+        disabled={disableFields || saving}
+      />
+    </div>
+    {#if user?.scimInfo?.isSync}
+      <Body size="S"
+        >Your identity provider manages this user’s name and email.</Body
+      >
+    {/if}
+    {#if workspaceChanged}
+      <Body
+        >Workspace changed. Reopen this user from the workspace you want to
+        edit.</Body
+      >
+    {:else if globalAccess}
+      <Body
+        >This organisation role grants editing access to all workspaces. Manage
+        it in organisation settings.</Body
+      >
+    {:else}
       <Select
-        label="Select end user role"
-        bind:value={draft.appRole}
-        options={endUserRoleOptions}
+        label="Direct access"
+        bind:value={directRole}
+        {options}
         getOptionLabel={option => option.label}
         getOptionValue={option => option.value}
-        getOptionColour={option => option.color}
         placeholder={false}
-        disabled={disableRole}
+        disabled={disableRole || saving}
       />
+    {/if}
+    {#if !workspaceChanged && grants.length}
+      <div class="grants">
+        <Body><b>Group access</b></Body>
+        {#each grants as group}
+          <div class="grant">
+            <span>{group.name}</span><span>{label(group.role)}</span>
+          </div>
+        {/each}
+      </div>
+    {/if}
+    {#if user?.workspaceAccess?.groupsMissing}
+      <Body size="S"
+        >Some group details are unavailable. Other permissions may still apply.</Body
+      >
+    {/if}
+    {#if !workspaceChanged && !globalAccess}
+      <div class="explanation" role="status">
+        {#if !knownRole}
+          The current assignment is unavailable. Choose a replacement to change
+          access.
+        {:else if directRole === Constants.Roles.CREATOR}
+          Creators can edit this workspace and create new workspaces.
+        {:else}
+          {#if directRole === Constants.Roles.GROUP && roleChanged}
+            <strong>This removes the direct role.</strong> Group access remains and
+            may give this user more permissions.
+          {/if}
+          {#if groupEdit}
+            This user can still edit the workspace through {groupEdit.name}.
+          {:else if directRole === Constants.Roles.GROUP}
+            {#if grants.length === 1}
+              {grants[0].name} assigns the {label(grants[0].role)} app role.
+            {:else}
+              Budibase uses the highest-ranked group role. Permissions are not
+              combined.
+            {/if}
+          {:else if grants.length}
+            The direct app role takes precedence over group app roles.
+          {:else}
+            This role grants access to published apps without workspace editing
+            rights.
+          {/if}
+          {#if directRole === Constants.Roles.ADMIN}
+            App admins do not gain organisation admin rights.
+          {/if}
+          {#if user?.builder?.creator}
+            This user can still create new workspaces.
+          {/if}
+        {/if}
+      </div>
     {/if}
   </Layout>
 </ModalContent>
 
 <style>
-  .modal-title {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--spacing-xs);
+  .names {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacing-m);
+  }
+  .explanation {
+    line-height: 1.5;
+    margin-top: var(--spacing-s);
+    overflow-wrap: anywhere;
+  }
+  .grants {
+    display: grid;
+    gap: var(--spacing-s);
+    margin-top: var(--spacing-m);
+  }
+  .grant {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--spacing-m);
+    overflow-wrap: anywhere;
   }
 </style>

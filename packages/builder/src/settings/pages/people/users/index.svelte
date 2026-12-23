@@ -32,12 +32,7 @@
   import ImportUsersModal from "./_components/ImportUsersModal.svelte"
   import EditWorkspaceUserModal from "./_components/EditWorkspaceUserModal.svelte"
   import { get } from "svelte/store"
-  import {
-    Constants,
-    RoleUtils,
-    Utils,
-    fetchData,
-  } from "@budibase/frontend-core"
+  import { Constants, Utils, fetchData } from "@budibase/frontend-core"
   import { API } from "@/api"
   import { OnboardingType } from "@/constants"
   import { sdk } from "@budibase/shared-core"
@@ -61,6 +56,10 @@
     getEffectiveGroupIds,
     type UserData,
   } from "./workspaceInviteUtils"
+  import {
+    getWorkspaceAssignments,
+    type WorkspaceAccess,
+  } from "./workspaceAccess"
 
   interface User extends UserDoc {
     tenantOwnerEmail?: string
@@ -71,8 +70,7 @@
     userGroups: UserGroup[]
     apps: string[]
     access: number
-    workspaceRole?: string
-    workspaceRoleGroupRole?: string
+    workspaceAccess?: WorkspaceAccess
   }
 
   export interface Props {
@@ -103,7 +101,10 @@
     },
   })
 
-  let groupsLoaded = $state(!$licensing.groupsEnabled || !!$groups?.length)
+  let groupsLoaded = $state(
+    !isWorkspaceOnly && (!$licensing.groupsEnabled || !!$groups?.length)
+  )
+  let accessLoadFailed = $state(false)
   let tenantOwner = $state<AccountMetadata | null>(null)
   let createUserModal = $state<Modal>()
   let inviteConfirmationModal = $state<Modal>()
@@ -113,7 +114,7 @@
   let editWorkspaceUserModal = $state<Modal>()
   let searchEmail = $state<string | undefined>()
   let selectedRows = $state<User[]>([])
-  let selectedWorkspaceUser = $state<User | null>(null)
+  let selectedWorkspaceUser = $state<EnrichedUser | null>(null)
   let bulkSaveResponse = $state<BulkUserCreated>()
   let addedToWorkspaceEmails = $state<string[]>([])
   let userData = $state<UserData>({ users: [], groups: [] })
@@ -129,63 +130,35 @@
   ): EnrichedUser[] => {
     return (
       rows?.map<EnrichedUser>(user => {
-        const userGroups: UserGroup[] = []
-        allGroups.forEach(group => {
-          if (group.users) {
-            group.users?.forEach(y => {
-              if (y._id === user._id) {
-                userGroups.push(group)
-              }
-            })
-          }
-        })
-        if (owner) {
-          user.tenantOwnerEmail = owner.email
-        }
+        const { assignments, memberGroups, groupsMissing } =
+          getWorkspaceAssignments({
+            user,
+            groups: allGroups,
+          })
+        const tenantOwnerEmail = owner?.email
         const role = Constants.ExtendedBudibaseRoleOptions.find(
-          x => x.value === users.getUserRole(user)
+          x => x.value === users.getUserRole({ ...user, tenantOwnerEmail })
         )!
-        const workspaceRoleFromUser = currentWorkspaceId
-          ? user.roles?.[currentWorkspaceId]
+        const workspaceAccess: WorkspaceAccess | undefined = isWorkspaceOnly
+          ? {
+              groups: [],
+              ...assignments.get(currentWorkspaceId),
+              groupsMissing,
+            }
           : undefined
-        const workspaceRoleGroupRoles =
-          isWorkspaceOnly && currentWorkspaceId
-            ? userGroups
-                .filter(group => group.roles?.[currentWorkspaceId])
-                .map(group => group.roles?.[currentWorkspaceId])
-                .filter(Boolean)
-                .sort((roleA, roleB) => {
-                  const priorityA = RoleUtils.getRolePriority(roleA)
-                  const priorityB = RoleUtils.getRolePriority(roleB)
-                  if (priorityA !== priorityB) {
-                    return priorityB - priorityA
-                  }
-                  return `${roleA}`.localeCompare(`${roleB}`)
-                })
-            : []
-        const workspaceRoleGroupRole = workspaceRoleGroupRoles[0]
-        const workspaceRole =
-          workspaceRoleFromUser ||
-          (workspaceRoleGroupRole ? Constants.Roles.GROUP : undefined)
-        const isGroupUser = workspaceRole === Constants.Roles.GROUP
-        const isWorkspaceTenantAdmin =
-          isWorkspaceOnly && role.value === Constants.BudibaseRoles.Admin
         return {
           ...user,
           name: user.firstName ? user.firstName + " " + user.lastName : "",
-          userGroups,
-          workspaceRole: isWorkspaceOnly ? workspaceRole : undefined,
-          workspaceRoleGroupRole: isWorkspaceOnly
-            ? workspaceRoleGroupRole
-            : undefined,
+          tenantOwnerEmail,
+          userGroups: memberGroups,
+          workspaceAccess,
           __selectable:
-            role.value === Constants.BudibaseRoles.Owner ||
-            $auth.user?.email === user.email ||
-            isGroupUser ||
-            isWorkspaceTenantAdmin
-              ? false
-              : true,
-          apps: sdk.users.userAppAccessList(user, allGroups),
+            role.value !== Constants.BudibaseRoles.Owner &&
+            $auth.user?.email !== user.email &&
+            (!isWorkspaceOnly ||
+              (!!workspaceAccess?.direct &&
+                !sdk.users.isAdminOrGlobalBuilder(user))),
+          apps: [...assignments.keys()],
           access: role.sortOrder,
         }
       }) || []
@@ -233,13 +206,16 @@
   }
 
   async function createUserFlow() {
-    let usersForInvite = userData?.users ?? []
+    const workspaceId = currentWorkspaceId
+    const availableGroups = $groups
+    const invitation = userData
+    let usersForInvite = invitation?.users ?? []
     let assignedExistingUsers = false
     if (isWorkspaceOnly) {
       const result = await assignExistingUsersToWorkspace(
-        userData,
-        currentWorkspaceId,
-        $groups
+        invitation,
+        workspaceId,
+        availableGroups
       )
       usersForInvite = result.usersToInvite
       const shouldShowInviteModal = usersForInvite.length > 0
@@ -256,7 +232,7 @@
         return
       }
     } else {
-      const result = await assignExistingUsersToGroups(userData)
+      const result = await assignExistingUsersToGroups(invitation)
       usersForInvite = result.newUsers
       if (result.assignedCount && !usersForInvite.length) {
         notifications.success("Users added to groups")
@@ -271,14 +247,17 @@
       }
     }
 
-    const assignToWorkspace = userData.assignToWorkspace ?? isWorkspaceOnly
-    const effectiveGroupIds = getEffectiveGroupIds(userData.groups, $groups)
+    const assignToWorkspace = invitation.assignToWorkspace ?? isWorkspaceOnly
+    const effectiveGroupIds = getEffectiveGroupIds(
+      invitation.groups,
+      availableGroups
+    )
     const payload = buildWorkspaceInvitePayload(
       usersForInvite,
       effectiveGroupIds,
-      currentWorkspaceId,
+      workspaceId,
       assignToWorkspace,
-      $groups
+      availableGroups
     )
     try {
       inviteUsersResponse = await users.invite(payload)
@@ -353,17 +332,20 @@
   }
 
   async function createUsers() {
+    const workspaceId = currentWorkspaceId
+    const availableGroups = $groups
+    const invitation = userData
     try {
       addedToWorkspaceEmails = []
       let usersForCreation = isWorkspaceOnly
-        ? await removingDuplicities(userData)
-        : dedupeUsersByEmail(userData)
+        ? await removingDuplicities(invitation)
+        : dedupeUsersByEmail(invitation)
 
       if (isWorkspaceOnly) {
         const result = await assignExistingUsersToWorkspace(
           usersForCreation,
-          currentWorkspaceId,
-          $groups
+          workspaceId,
+          availableGroups
         )
         usersForCreation = { ...usersForCreation, users: result.usersToInvite }
         addedToWorkspaceEmails = result.addedToWorkspaceEmails
@@ -397,7 +379,7 @@
 
       const effectiveGroupIds = getEffectiveGroupIds(
         usersForCreation.groups,
-        $groups
+        availableGroups
       )
       bulkSaveResponse = (await users.create({
         ...usersForCreation,
@@ -406,18 +388,18 @@
         successful: [],
         unsuccessful: [],
       }
-      const assignToWorkspace = userData.assignToWorkspace ?? isWorkspaceOnly
+      const assignToWorkspace = invitation.assignToWorkspace ?? isWorkspaceOnly
       if (
         assignToWorkspace &&
-        currentWorkspaceId &&
+        workspaceId &&
         bulkSaveResponse.successful?.length
       ) {
         const assignmentResult = await assignCreatedUsersToWorkspace(
           bulkSaveResponse.successful,
           usersForCreation.users,
-          currentWorkspaceId,
+          workspaceId,
           effectiveGroupIds,
-          $groups
+          availableGroups
         )
         if (assignmentResult.failedCount) {
           notifications.error("Error adding some users to workspace")
@@ -454,7 +436,8 @@
       }
 
       if (isWorkspaceOnly) {
-        if (!currentWorkspaceId) {
+        const workspaceId = currentWorkspaceId
+        if (!workspaceId || !isWorkspaceQueryReady) {
           notifications.error("Workspace not found")
           return
         }
@@ -474,14 +457,16 @@
               throw new Error("User revision missing")
             }
 
-            await users.removeUserFromWorkspace(user._id, rev)
+            await users.removeUserFromWorkspace(user._id, rev, workspaceId)
           })
         )
         const failed = settled.filter(result => result.status === "rejected")
-        const removed = selectedRows.length - failed.length
+        const removed = settled.length - failed.length
 
         if (removed > 0) {
-          notifications.success(`Successfully removed ${removed} users`)
+          notifications.success(
+            `Removed direct access for ${removed} ${removed === 1 ? "user" : "users"}`
+          )
         }
         if (failed.length > 0) {
           notifications.error("Error removing some users from workspace")
@@ -519,10 +504,7 @@
 
   const onRowClick = ({ detail }: { detail: EnrichedUser }) => {
     if (isWorkspaceOnly) {
-      selectedWorkspaceUser = {
-        ...detail,
-        userGroups: detail.userGroups.map(g => g._id!),
-      }
+      selectedWorkspaceUser = { ...detail }
       editWorkspaceUserModal?.show()
       return
     }
@@ -563,7 +545,10 @@
     ].filter(Boolean)
   )
   const isOwner = $derived($auth.accountPortalAccess && $admin.cloud)
-  const readonly = $derived(!sdk.users.isAdmin($auth.user))
+  const readonly = $derived(
+    !sdk.users.isAdmin($auth.user) ||
+      (isWorkspaceOnly && (!groupsLoaded || accessLoadFailed))
+  )
   const schema = $derived({
     email: {
       displayName: "Email",
@@ -572,7 +557,7 @@
       minWidth: "200px",
     },
     role: {
-      displayName: "Access",
+      displayName: isWorkspaceOnly ? "Workspace access" : "Organisation role",
       sortable: false,
       width: "1fr",
     },
@@ -606,25 +591,35 @@
       $bb.settings.route?.hash === "#invite"
   )
 
+  let previousWorkspaceId = initialWorkspaceId
   $effect(() => {
+    if (isWorkspaceOnly && previousWorkspaceId !== currentWorkspaceId) {
+      previousWorkspaceId = currentWorkspaceId
+      selectedRows = []
+      selectedWorkspaceUser = null
+    }
     debouncedUpdateFetch(searchEmail, currentWorkspaceId)
   })
 
   $effect(() => {
-    if (shouldOpenWorkspaceInviteModal && createUserModal) {
+    if (shouldOpenWorkspaceInviteModal && createUserModal && !readonly) {
       createUserModal.show()
       bb.settings("/people/workspace")
     }
   })
 
   onMount(async () => {
-    roles.fetch().catch(() => {
-      notifications.error("Error fetching role data")
-    })
     try {
-      await groups.init()
-    } catch (error) {
-      notifications.error("Error fetching user group data")
+      if (isWorkspaceOnly) {
+        await Promise.all([roles.fetch(), groups.init({ throwOnError: true })])
+      } else {
+        roles
+          .fetch()
+          .catch(() => notifications.error("Error fetching role data"))
+        await groups.init()
+      }
+    } catch {
+      accessLoadFailed = true
     } finally {
       groupsLoaded = true
     }
@@ -639,6 +634,13 @@
 </script>
 
 <div class="people-page">
+  {#if accessLoadFailed}
+    <InlineAlert
+      type="error"
+      header="Workspace access is read-only"
+      message="Roles or groups could not be loaded. Refresh before changing access."
+    />
+  {/if}
   {#if $licensing.errUserLimit}
     <InlineAlert
       type="error"
@@ -663,13 +665,16 @@
           {#if selectedRows.length > 0}
             <DeleteRowsButton
               item="user"
-              action={isWorkspaceOnly ? "Remove" : "Delete"}
+              action={isWorkspaceOnly ? "Remove direct access for" : "Delete"}
               confirmationTitle={isWorkspaceOnly
-                ? "Confirm user removal"
+                ? "Remove direct workspace access?"
                 : "Confirm user deletion"}
               confirmationButtonText={isWorkspaceOnly
-                ? "Remove users"
+                ? "Remove direct access"
                 : "Delete users"}
+              confirmationNote={isWorkspaceOnly && $licensing.groupsEnabled
+                ? "Group access remains. Removing a direct app role can give someone more access through a group."
+                : undefined}
               on:updaterows
               selectedRows={[...selectedRows]}
               deleteRows={deleteUsers}
@@ -749,19 +754,22 @@
   </div>
 </div>
 
-<Modal bind:this={createUserModal} closeOnOutsideClick={false}>
-  <AddUserModal
-    {showOnboardingTypeModal}
-    workspaceOnly={isWorkspaceOnly}
-    useWorkspaceInviteModal={true}
-    assignToWorkspace={isWorkspaceOnly}
-    inviteTitle={isWorkspaceOnly
-      ? "Invite users to workspace"
-      : "Invite user to organisation"}
-    showGroupSelect={!isWorkspaceOnly}
-    showInviteIcon={isWorkspaceOnly}
-  />
-</Modal>
+{#key currentWorkspaceId}
+  <Modal bind:this={createUserModal} closeOnOutsideClick={false}>
+    <AddUserModal
+      {showOnboardingTypeModal}
+      workspaceId={currentWorkspaceId}
+      workspaceOnly={isWorkspaceOnly}
+      useWorkspaceInviteModal={true}
+      assignToWorkspace={isWorkspaceOnly}
+      inviteTitle={isWorkspaceOnly
+        ? "Invite users to workspace"
+        : "Invite user to organisation"}
+      showGroupSelect={!isWorkspaceOnly}
+      showInviteIcon={isWorkspaceOnly}
+    />
+  </Modal>
+{/key}
 
 <Modal bind:this={inviteConfirmationModal}>
   <InvitedModal {inviteUsersResponse} />
@@ -789,13 +797,15 @@
 
 {#if isWorkspaceOnly}
   <Modal bind:this={editWorkspaceUserModal} closeOnOutsideClick={false}>
-    <EditWorkspaceUserModal
-      user={selectedWorkspaceUser}
-      workspaceId={currentWorkspaceId}
-      {readonly}
-      isTenantOwner={selectedWorkspaceUser?.email === tenantOwner?.email}
-      onsaved={onWorkspaceUserSaved}
-    />
+    {#key selectedWorkspaceUser}
+      <EditWorkspaceUserModal
+        user={selectedWorkspaceUser}
+        workspaceId={currentWorkspaceId}
+        {readonly}
+        isTenantOwner={selectedWorkspaceUser?.email === tenantOwner?.email}
+        onsaved={onWorkspaceUserSaved}
+      />
+    {/key}
   </Modal>
 {/if}
 

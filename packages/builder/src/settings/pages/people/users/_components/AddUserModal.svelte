@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Body,
     keepOpen,
     Label,
     ActionButton,
@@ -25,8 +26,17 @@
   import { OnboardingType } from "@/constants"
   import { helpers } from "@budibase/shared-core"
   import { onDestroy } from "svelte"
+  import {
+    getAppRoleOptions,
+    workspaceRoleLabel,
+    workspaceRoleOptions,
+  } from "../workspaceAccess"
   import type { UserInfo } from "@/types"
-  import type { UserData as AddUsersData } from "../workspaceInviteUtils"
+  import {
+    getDefaultGroup,
+    getGroupWorkspaceRole,
+    type UserData as AddUsersData,
+  } from "../workspaceInviteUtils"
   import type { StrippedUser, UserGroup } from "@budibase/types"
   import { generateTemporaryPassword } from "@/helpers/password"
 
@@ -36,12 +46,6 @@
     password: string
     forceResetPassword: true
     error: string | undefined
-  }
-
-  interface EndUserRoleOption {
-    label: string
-    value: string
-    color?: string
   }
 
   interface OnboardingOption {
@@ -64,6 +68,7 @@
       onboardingType?: string
     ) => void | typeof keepOpen | Promise<void | typeof keepOpen>
     workspaceOnly?: boolean
+    workspaceId?: string
     useWorkspaceInviteModal?: boolean
     assignToWorkspace?: boolean
     inviteTitle?: string
@@ -74,6 +79,7 @@
   let {
     showOnboardingTypeModal,
     workspaceOnly = false,
+    workspaceId = "",
     useWorkspaceInviteModal = workspaceOnly,
     assignToWorkspace = workspaceOnly,
     inviteTitle = "Invite users to workspace",
@@ -101,43 +107,7 @@
   let highlightedUserIndex = $state(-1)
   const maxItems = 15
   let selectedRole = $state(Constants.BudibaseRoles.AppUser)
-  const builtInEndUserRoles = [Constants.Roles.BASIC, Constants.Roles.ADMIN]
-  const excludedRoleIds = [
-    ...builtInEndUserRoles,
-    Constants.Roles.PUBLIC,
-    Constants.Roles.CREATOR,
-    Constants.Roles.GROUP,
-  ]
-  const roleColorLookup = $derived(
-    ($roles || []).reduce<Record<string, string | undefined>>((acc, role) => {
-      acc[role._id] = role.uiMetadata?.color
-      return acc
-    }, {})
-  )
-  const customEndUserRoleOptions = $derived(
-    ($roles || [])
-      .filter(role => !excludedRoleIds.includes(role._id))
-      .map<EndUserRoleOption>(role => ({
-        label: role.uiMetadata?.displayName || role.name || "Custom role",
-        value: role._id,
-        color:
-          role.uiMetadata?.color ||
-          "var(--spectrum-global-color-static-magenta-400)",
-      }))
-  )
-  const endUserRoleOptions = $derived<EndUserRoleOption[]>([
-    {
-      label: "Basic user",
-      value: Constants.Roles.BASIC,
-      color: roleColorLookup[Constants.Roles.BASIC],
-    },
-    {
-      label: "Admin user",
-      value: Constants.Roles.ADMIN,
-      color: roleColorLookup[Constants.Roles.ADMIN],
-    },
-    ...customEndUserRoleOptions,
-  ])
+  const endUserRoleOptions = $derived(getAppRoleOptions($roles))
   let endUserRole = $state(Constants.Roles.BASIC)
   let onboardingType = $state<string | null>(OnboardingType.EMAIL)
 
@@ -188,6 +158,23 @@
     }
   })
 
+  const defaultGroup = $derived(
+    $licensing.groupsEnabled && !userGroups.length
+      ? getDefaultGroup($groups)
+      : undefined
+  )
+  const defaultGroupRoleLabel = $derived.by(() => {
+    if (!workspaceOnly || !defaultGroup || !workspaceId) {
+      return
+    }
+    const roleId = getGroupWorkspaceRole({ group: defaultGroup, workspaceId })
+    return roleId && workspaceRoleLabel({ roleId, roles: $roles })
+  })
+  const hasWorkspaceGroups = $derived(
+    $licensing.groupsEnabled &&
+      workspaceId &&
+      $groups.some(group => getGroupWorkspaceRole({ group, workspaceId }))
+  )
   const internalGroups = $derived<UserGroup[]>(
     ($groups || []).filter(g => !g?.scimInfo?.isSync)
   )
@@ -506,13 +493,21 @@
 
         <GlobalRoleSelect
           bind:value={selectedRole}
-          options={Constants.BudibaseRoleOptions}
+          label={workspaceOnly ? "Workspace access" : "Organisation role"}
+          options={workspaceOnly
+            ? workspaceRoleOptions
+            : Constants.BudibaseRoleOptions}
           size="L"
         />
 
+        {#if workspaceOnly && selectedRole === Constants.BudibaseRoles.Creator}
+          <Body size="S"
+            >Creators can edit this workspace and create new workspaces.</Body
+          >
+        {/if}
         {#if workspaceOnly && selectedRole === Constants.BudibaseRoles.AppUser}
           <Select
-            label="Select end user role"
+            label="App role"
             size="L"
             bind:value={endUserRole}
             options={endUserRoleOptions}
@@ -521,12 +516,20 @@
             getOptionColour={option => option.color}
             placeholder={false}
           />
+          {#if endUserRole === Constants.Roles.BASIC && hasWorkspaceGroups}
+            <Body size="S">
+              Basic adds a direct role only if no group grants access to this
+              workspace.
+            </Body>
+          {/if}
         {/if}
 
         {#if showGroupSelect && $licensing.groupsEnabled && internalGroups?.length}
           <Multiselect
             bind:value={userGroups}
-            placeholder="No groups"
+            placeholder={defaultGroup
+              ? "Default group for new users"
+              : "No groups"}
             label="Add to groups (optional)"
             options={internalGroups}
             getOptionLabel={option => option.name}
@@ -534,6 +537,16 @@
           />
         {/if}
 
+        {#if defaultGroup}
+          <Body size="S">
+            New users join <b>{defaultGroup.name}</b> by default.
+            {#if defaultGroupRoleLabel}
+              Its role in this workspace is <b>{defaultGroupRoleLabel}</b>.
+            {/if}
+            This group may grant access to other workspaces. Existing users keep
+            their groups.
+          </Body>
+        {/if}
         <div class="onboarding">
           <Label size="L">Select onboarding</Label>
           <RadioGroup
@@ -610,12 +623,15 @@
   {#if !useWorkspaceInviteModal && showGroupSelect && $licensing.groupsEnabled && internalGroups?.length}
     <Multiselect
       bind:value={userGroups}
-      placeholder="No groups"
+      placeholder={defaultGroup ? "Default group for new users" : "No groups"}
       label="Groups"
       options={internalGroups}
       getOptionLabel={option => option.name}
       getOptionValue={option => option._id || ""}
     />
+  {/if}
+  {#if !useWorkspaceInviteModal && defaultGroup}
+    <Body size="S">New users join <b>{defaultGroup.name}</b> by default.</Body>
   {/if}
 </ModalContent>
 

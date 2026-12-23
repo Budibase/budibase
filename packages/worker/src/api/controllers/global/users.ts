@@ -517,9 +517,9 @@ const searchGroupUsers = async (
   return filterAndPaginateUsers({ userList: groupUsers, body })
 }
 
-const getGlobalPermissionUsers = async () => {
+const getWorkspaceEditors = async (prodWorkspaceId: string) => {
   const globalDb = context.getGlobalDB()
-  const globalPermissionUsers = new Map<string, User>()
+  const workspaceEditors = new Map<string, User>()
   let bookmark: string | undefined
   let nextBookmark: string | undefined
 
@@ -529,7 +529,11 @@ const getGlobalPermissionUsers = async () => {
         _id: {
           $regex: `^${db.DocumentType.USER}${db.SEPARATOR}`,
         },
-        $or: [{ "admin.global": true }, { "builder.global": true }],
+        $or: [
+          { "admin.global": true },
+          { "builder.global": true },
+          { "builder.apps": { $all: [prodWorkspaceId] } },
+        ],
       },
       limit: GLOBAL_PERMISSION_USER_PAGE_LIMIT,
       ...(bookmark ? { bookmark } : {}),
@@ -537,7 +541,7 @@ const getGlobalPermissionUsers = async () => {
 
     for (const user of response.docs) {
       if (user?._id) {
-        globalPermissionUsers.set(user._id, user)
+        workspaceEditors.set(user._id, user)
       }
     }
 
@@ -551,7 +555,7 @@ const getGlobalPermissionUsers = async () => {
     bookmark = nextBookmark
   } while (bookmark)
 
-  return [...globalPermissionUsers.values()]
+  return [...workspaceEditors.values()]
 }
 
 const searchWorkspaceUsers = async (
@@ -565,8 +569,8 @@ const searchWorkspaceUsers = async (
   const prodWorkspaceId = db.getProdWorkspaceID(workspaceId)
   const globalDb = context.getGlobalDB()
 
-  const [workspaceUsers, globalPermissionUsers, workspaceGroups] =
-    await Promise.all([
+  const [workspaceUsers, workspaceEditors, workspaceGroups] = await Promise.all(
+    [
       db.queryGlobalView<User>(
         db.ViewName.USER_BY_WORKSPACE,
         db.getUsersByWorkspaceParams(prodWorkspaceId, {
@@ -575,7 +579,7 @@ const searchWorkspaceUsers = async (
         undefined,
         { arrayResponse: true }
       ) as Promise<User[]>,
-      getGlobalPermissionUsers(),
+      getWorkspaceEditors(prodWorkspaceId),
       globalDb
         .allDocs<UserGroup>(
           db.getDocParams(db.DocumentType.GROUP, null, {
@@ -586,9 +590,14 @@ const searchWorkspaceUsers = async (
           response =>
             response.rows
               .map(row => row.doc)
-              .filter(group => !!group?.roles?.[prodWorkspaceId]) as UserGroup[]
+              .filter(
+                group =>
+                  group?.roles?.[prodWorkspaceId] ||
+                  group?.builder?.apps?.includes(prodWorkspaceId)
+              ) as UserGroup[]
         ),
-    ])
+    ]
+  )
 
   const workspaceGroupIds = workspaceGroups.map(group => group._id!)
   const workspaceGroupIdSet = new Set(workspaceGroupIds)
@@ -619,11 +628,7 @@ const searchWorkspaceUsers = async (
   }
 
   const dedupedUsers = new Map<string, User>()
-  for (const user of [
-    ...workspaceUsers,
-    ...globalPermissionUsers,
-    ...groupUsers,
-  ]) {
+  for (const user of [...workspaceUsers, ...workspaceEditors, ...groupUsers]) {
     if (user?._id) {
       dedupedUsers.set(user._id, user)
     }
@@ -638,6 +643,7 @@ const searchWorkspaceUsers = async (
 
   if (body.workspaceRoleId) {
     const groupRoles = workspaceGroups
+      .filter(group => !group.builder?.apps?.includes(prodWorkspaceId))
       .map(group => group.roles?.[prodWorkspaceId])
       .filter((roleId): roleId is string => !!roleId)
     const rolePriorities = new Map(
@@ -654,7 +660,10 @@ const searchWorkspaceUsers = async (
     )
 
     filtered = filtered.filter(user => {
-      if (users.isAdminOrBuilder(user, workspaceId)) {
+      const editsViaGroup = user.userGroups?.some(id =>
+        groupsById.get(id)?.builder?.apps?.includes(prodWorkspaceId)
+      )
+      if (users.isAdminOrBuilder(user, prodWorkspaceId) || editsViaGroup) {
         return body.workspaceRoleId === roles.BUILTIN_ROLE_IDS.ADMIN
       }
       const directRole = user.roles?.[prodWorkspaceId]
@@ -974,26 +983,26 @@ async function handleUserWorkspacePermission(
   const prodWorkspaceId = db.getProdWorkspaceID(workspaceId)
 
   const existingUser = await users.getById(userId)
-  existingUser._rev = ctx.request.body._rev
+  if (existingUser._rev !== _rev) {
+    ctx.throw(
+      409,
+      "User has changed. Refresh before updating workspace access."
+    )
+  }
   if (role) {
     existingUser.roles[prodWorkspaceId] = role
   } else {
     delete existingUser.roles[prodWorkspaceId]
   }
 
-  const creatorForApps = Object.entries(existingUser.roles)
-    .filter(([_appId, role]) => role === "CREATOR")
-    .map(([appId]) => appId)
-
-  const shouldHaveCreatorRole =
-    existingUser.builder?.creator || creatorForApps.length
-  if (!shouldHaveCreatorRole) {
-    delete existingUser.builder?.creator
-    delete existingUser.builder?.apps
-  } else {
+  // Editing grants and CREATOR roles can differ in other workspaces.
+  const apps = existingUser.builder?.apps || []
+  if (role === "CREATOR") {
     existingUser.builder ??= {}
     existingUser.builder.creator = true
-    existingUser.builder.apps = creatorForApps
+    existingUser.builder.apps = [...new Set([...apps, prodWorkspaceId])]
+  } else if (existingUser.builder && apps.includes(prodWorkspaceId)) {
+    existingUser.builder.apps = apps.filter(id => id !== prodWorkspaceId)
   }
 
   const user = await userSdk.db.save(existingUser, {

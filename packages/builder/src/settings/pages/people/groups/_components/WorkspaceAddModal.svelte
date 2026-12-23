@@ -8,11 +8,13 @@
     keepOpen,
     notifications,
   } from "@budibase/bbui"
+  import { untrack } from "svelte"
   import GlobalRoleSelect from "@/components/common/GlobalRoleSelect.svelte"
-  import { roles } from "@/stores/builder"
+  import { createWorkspaceRoles } from "./workspaceRoles.svelte"
   import { workspacesStore } from "@/stores/portal/workspaces"
   import { groups } from "@/stores/portal/groups"
   import { Constants } from "@budibase/frontend-core"
+  import { workspaceRoleOptions } from "../../users/workspaceAccess"
   import GroupIcon from "./GroupIcon.svelte"
 
   interface WorkspaceOption {
@@ -26,36 +28,12 @@
 
   let { groupId }: Props = $props()
 
-  const workspaceRoleOptions = Constants.BudibaseRoleOptions.filter(
-    option =>
-      option.value === Constants.BudibaseRoles.Creator ||
-      option.value === Constants.BudibaseRoles.AppUser
-  )
-
   let selectedWorkspaceIds = $state<string[]>([])
   let selectedRole = $state(Constants.BudibaseRoles.AppUser)
   let selectedEndUserRole = $state(Constants.Roles.BASIC)
   let workspaceSearchTerm = $state("")
 
   const group = $derived($groups.find(x => x._id === groupId))
-  const roleColorLookup = $derived(
-    ($roles || []).reduce<Record<string, string | undefined>>((acc, role) => {
-      acc[role._id] = role.uiMetadata?.color
-      return acc
-    }, {})
-  )
-  const endUserRoleOptions = $derived([
-    {
-      label: "Basic user",
-      value: Constants.Roles.BASIC,
-      color: roleColorLookup[Constants.Roles.BASIC],
-    },
-    {
-      label: "Admin user",
-      value: Constants.Roles.ADMIN,
-      color: roleColorLookup[Constants.Roles.ADMIN],
-    },
-  ])
   const assignedWorkspaceIds = $derived(
     group ? groups.getGroupAppIds(group) : []
   )
@@ -89,9 +67,30 @@
   const selectedWorkspaceIdsForSubmit = $derived(
     selectedWorkspaceIds.filter(id => validOptionIds.includes(id))
   )
+  const workspaceRoles = createWorkspaceRoles()
+  const singleWorkspace = $derived(
+    selectedWorkspaceIdsForSubmit.length === 1
+      ? selectedWorkspaceIdsForSubmit[0]
+      : undefined
+  )
+  $effect(() => {
+    const role = untrack(() => selectedEndUserRole)
+    if (role !== Constants.Roles.BASIC && role !== Constants.Roles.ADMIN) {
+      selectedEndUserRole = ""
+    }
+    return workspaceRoles.load(singleWorkspace)
+  })
+
+  const unavailableRole = $derived(
+    selectedRole === Constants.BudibaseRoles.AppUser &&
+      !workspaceRoles.options.some(
+        option => option.value === selectedEndUserRole
+      )
+  )
   const confirmDisabled = $derived(
     !selectedWorkspaceIdsForSubmit.length ||
-      (selectedRole === Constants.BudibaseRoles.AppUser && !selectedEndUserRole)
+      (selectedRole === Constants.BudibaseRoles.AppUser &&
+        (workspaceRoles.status !== "ready" || unavailableRole))
   )
 
   export function reset() {
@@ -105,7 +104,7 @@
     if (selectedRole === Constants.BudibaseRoles.Creator) {
       return Constants.Roles.CREATOR
     }
-    return selectedEndUserRole || Constants.Roles.BASIC
+    return selectedEndUserRole
   }
 
   const onConfirm = async () => {
@@ -152,19 +151,37 @@
       autocomplete
     />
     <GlobalRoleSelect
+      label="Workspace access"
       bind:value={selectedRole}
       options={workspaceRoleOptions}
     />
     {#if selectedRole === Constants.BudibaseRoles.AppUser}
       <Select
-        label="Select end user role"
+        label="App role"
         bind:value={selectedEndUserRole}
-        options={endUserRoleOptions}
+        options={workspaceRoles.options}
+        disabled={workspaceRoles.status !== "ready"}
         getOptionLabel={option => option.label}
         getOptionValue={option => option.value}
         getOptionColour={option => option.color}
         placeholder={false}
       />
+      {#if workspaceRoles.status === "loading"}
+        <Body>Loading workspace roles…</Body>
+      {:else if workspaceRoles.status === "failed"}
+        <Body
+          >Couldn't load workspace roles. Reselect the workspace to try again.</Body
+        >
+      {:else if unavailableRole}
+        <Body
+          >The selected role doesn't apply here. Choose an app role to continue.</Body
+        >
+      {:else if !singleWorkspace}
+        <Body
+          >Select one workspace to choose a custom role. Multiple workspaces
+          share the same Basic or Admin role.</Body
+        >
+      {/if}
     {/if}
   </Layout>
 </ModalContent>
