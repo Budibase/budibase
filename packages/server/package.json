@@ -130,7 +130,7 @@
     "socket.io": "4.8.4",
     "socket.io-adapter": "~2.5.2",
     "svelte": "catalog:",
-    "tar": "8.0.5",
+    "tar": "8.1.0",
     "tmp": "0.2.7",
     "to-json-schema": "0.2.5",
     "undici": "^8.5.0",
