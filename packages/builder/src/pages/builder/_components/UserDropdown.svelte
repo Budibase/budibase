@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte"
-  import { goto } from "@roxi/routify"
+  import { get } from "svelte/store"
+  import { goto as gotoStore } from "@roxi/routify"
   import {
     ActionMenu,
     MenuItem,
@@ -29,6 +30,7 @@
   let updatePasswordModal: Modal
   let apiKeyModal: Modal
 
+  const goto = get(gotoStore)
   const { accountPortalAccountUrl } = helpers
 
   const isOwner = $derived($auth.accountPortalAccess && $admin.cloud)
@@ -77,7 +79,7 @@
   <MenuItem icon="key" on:click={() => apiKeyModal.show()}>
     View API key
   </MenuItem>
-  <MenuItem icon="code" on:click={() => $goto(BUILDER_URLS.APPS)}>
+  <MenuItem icon="code" on:click={() => goto(BUILDER_URLS.APPS)}>
     Close developer mode
   </MenuItem>
   <MenuItem icon="sign-out" on:click={logout}>Log out</MenuItem>
