@@ -53,8 +53,6 @@
     dispatch("change", {
       ...navItem,
       [setting]: value,
-      ...(setting === "url" &&
-        navItem.type === "sublinks" && { parentLinkEnabled: !!value }),
     })
   }
 </script>

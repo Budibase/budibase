@@ -2033,17 +2033,9 @@ describe("/applications", () => {
         config.api.workspace.getAppPackage(workspace.appId)
       )
 
-    it.each([
-      { version: "3.24.0", debounce: false, linksAndColumns: false },
-      { version: "3.24.0-cloud.1", debounce: false, linksAndColumns: false },
-      { version: "3.38.0", debounce: false, linksAndColumns: false },
-      { version: "3.38.1", debounce: true, linksAndColumns: false },
-      { version: "4.5.0-cloud.4", debounce: true, linksAndColumns: false },
-      { version: "4.6.0-cloud.1", debounce: true, linksAndColumns: true },
-      { version: "4.6.0", debounce: true, linksAndColumns: true },
-    ])(
-      "tracks the server bundle across upgrades from $version",
-      async ({ version, debounce, linksAndColumns }) => {
+    it.each(["3.24.0", "3.24.0-cloud.1", "4.6.0"])(
+      "tracks the server bundle across upgrades from %s",
+      async version => {
         await setStoredVersion(version)
         const before = await loadPackage("4.6.0")
         const after = await loadPackage("4.7.0-cloud.1")
@@ -2058,11 +2050,6 @@ describe("/applications", () => {
           version: "4.7.0-cloud.1",
           upgradableVersion: "4.7.0-cloud.1",
           features: { skeletonLoader: true },
-        })
-        expect(after.clientCompatibility).toEqual({
-          debounceNumberFields: debounce,
-          submenuLinks: linksAndColumns,
-          additiveColumns: linksAndColumns,
         })
       }
     )
@@ -2113,7 +2100,7 @@ describe("/applications", () => {
       })
     })
 
-    it("preserves old behaviour after a manual upgrade and later server update", async () => {
+    it("tracks the server bundle after a manual upgrade", async () => {
       await setStoredVersion("3.23.47")
       await withCoreEnv({ VERSION: "4.6.0" }, () =>
         config.api.workspace.updateClient(workspace.appId)
@@ -2122,11 +2109,6 @@ describe("/applications", () => {
       expect(pkg.clientLibPath).toContain(
         "/api/assets/global/client?version=4.7.0"
       )
-      expect(pkg.clientCompatibility).toEqual({
-        additiveColumns: false,
-        submenuLinks: false,
-        debounceNumberFields: false,
-      })
     })
 
     it("returns to the original pinned client on revert", async () => {

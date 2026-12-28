@@ -95,7 +95,6 @@ import {
   updateClientLibrary,
   getRevertableVersion,
   getClientAssets,
-  getClientCompatibility,
   getClientMetadata,
   usesBundledClient,
   shouldServeLocally,
@@ -529,7 +528,6 @@ export async function fetchAppPackage(
 
   ctx.body = {
     application: getClientMetadata(application),
-    clientCompatibility: getClientCompatibility(application),
     ...(await getClientAssets(application)),
     licenseType: license?.plan.type || PlanType.FREE,
     screens,
@@ -738,8 +736,6 @@ async function performWorkspaceCreate(
       if (isImport) {
         newWorkspace.version = existing.version
       }
-      newWorkspace.clientCompatibilityVersion =
-        existing.clientCompatibilityVersion ?? existing.version
 
       if (existing.customTheme) {
         newWorkspace.customTheme = isTemplate
@@ -1056,8 +1052,7 @@ export async function updateClient(
 
   const workspacePackageUpdates = {
     version: updatedToVersion,
-    clientCompatibilityVersion:
-      workspace.clientCompatibilityVersion ?? currentVersion,
+    revertToStoredClient: bundled,
     revertableVersion: currentVersion,
     features: bundled
       ? workspace.features
@@ -1085,15 +1080,12 @@ export async function revertClient(
   }
 
   const currentVersion = workspace.version
-  const keptPinnedFiles =
-    usesBundledClient(currentVersion) &&
-    workspace.clientCompatibilityVersion === revertedToVersion
   const workspacePackageUpdates: Partial<Workspace> = {
     version: revertedToVersion,
-    clientCompatibilityVersion: undefined,
+    revertToStoredClient: undefined,
     revertableVersion: undefined,
   }
-  if (!keptPinnedFiles && !env.isTest()) {
+  if (!workspace.revertToStoredClient && !env.isTest()) {
     const manifest = await revertClientLibrary(ctx.params.appId)
     workspacePackageUpdates.features = {
       skeletonLoader: manifest?.features?.skeletonLoader ?? false,

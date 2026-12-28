@@ -1,7 +1,7 @@
 import { join } from "path"
 import { gte, valid } from "semver"
 import { env, objectStore } from "@budibase/backend-core"
-import type { ClientCompatibility, Workspace } from "@budibase/types"
+import type { Workspace } from "@budibase/types"
 import { TOP_LEVEL_PATH } from "./filesystem"
 
 export const GLOBAL_CLIENT_ASSET_ID = "global"
@@ -22,29 +22,9 @@ export const getBundledManifest = () => {
   return require(path)
 }
 
-const releaseVersion = (version: string) =>
-  valid(version?.replace(/-cloud(?:\.\d+)?$/, ""))
-
 export const usesBundledClient = (version: string) => {
-  const release = releaseVersion(version)
+  const release = valid(version?.replace(/-cloud(?:\.\d+)?$/, ""))
   return !!release && gte(release, "3.24.0")
-}
-
-export const getClientCompatibility = (
-  workspace: Workspace
-): ClientCompatibility | undefined => {
-  const version = releaseVersion(
-    workspace.clientCompatibilityVersion ?? workspace.version
-  )
-  // Local builds have no release version.
-  if (!version || version === "0.0.0") {
-    return undefined
-  }
-  return {
-    additiveColumns: gte(version, "4.6.0"),
-    submenuLinks: gte(version, "4.6.0"),
-    debounceNumberFields: gte(version, "3.38.1"),
-  }
 }
 
 // A previous version in the automatic range would resolve to the same bundle.

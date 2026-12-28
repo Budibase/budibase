@@ -49,7 +49,7 @@ export const getActiveConditions = conditions => {
   })
 }
 
-export const reduceConditionActions = ({ conditions, compatibility }) => {
+export const reduceConditionActions = conditions => {
   let settingUpdates = {}
   let visible = null
 
@@ -59,14 +59,10 @@ export const reduceConditionActions = ({ conditions, compatibility }) => {
     } else if (condition.action === "hide") {
       visible = false
     } else if (condition.setting) {
-      const additive =
-        condition.additiveColumns ?? compatibility?.additiveColumns ?? true
-      settingUpdates[condition.setting] = additive
-        ? mergeColumnSettings({
-            previous: settingUpdates[condition.setting],
-            next: condition.settingValue,
-          })
-        : condition.settingValue
+      settingUpdates[condition.setting] = mergeColumnSettings({
+        previous: settingUpdates[condition.setting],
+        next: condition.settingValue,
+      })
     }
   })
 

@@ -22,6 +22,5 @@ export interface ComponentCondition {
   referenceValue?: unknown
   setting?: string
   settingValue?: unknown
-  additiveColumns?: boolean
   noValue?: boolean
 }

@@ -1,10 +1,5 @@
 import { API } from "@/api"
-import type {
-  ClientCompatibility,
-  Layout,
-  Screen,
-  Workspace,
-} from "@budibase/types"
+import { Layout, Screen, Workspace } from "@budibase/types"
 import { derived, get, writable } from "svelte/store"
 
 interface AppStoreState {
@@ -20,7 +15,6 @@ interface AppStoreState {
   recaptchaKey?: string
   recaptchaEnabled?: boolean
   clientCacheKey?: string
-  clientCompatibility?: ClientCompatibility
 }
 
 const initialState: AppStoreState = {

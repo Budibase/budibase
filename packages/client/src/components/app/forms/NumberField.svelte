@@ -1,7 +1,6 @@
 <script>
   import { CoreStepper, CoreTextField } from "@budibase/bbui"
-  import { getContext, onDestroy } from "svelte"
-  import { createNumberChangeHandler } from "@/utils/clientCompatibility"
+  import { onDestroy } from "svelte"
   import Field from "./Field.svelte"
 
   export let field
@@ -17,14 +16,13 @@
   export let enableStepper = false
   export let onChange
   export let runOnInput = false
-  export let debounceMs = undefined
+  export let debounceMs = 500
   export let span
   export let helpText = null
 
   let fieldState
   let fieldApi
-  const { appStore } = getContext("sdk")
-  const handler = createNumberChangeHandler()
+  let debounceTimeout
 
   const parseNumber = val => {
     if (val == null) {
@@ -49,12 +47,15 @@
   }
 
   const scheduleOnChange = value => {
-    handler.change({
-      value,
-      onChange,
-      debounceMs,
-      compatibility: $appStore.clientCompatibility,
-    })
+    if (debounceTimeout) {
+      clearTimeout(debounceTimeout)
+    }
+    debounceTimeout = setTimeout(
+      () => {
+        onChange?.({ value })
+      },
+      Number(debounceMs) || 0
+    )
   }
 
   const handleInput = e => {
@@ -64,7 +65,11 @@
     scheduleOnChange(e.target.value)
   }
 
-  onDestroy(handler.cancel)
+  onDestroy(() => {
+    if (debounceTimeout) {
+      clearTimeout(debounceTimeout)
+    }
+  })
 </script>
 
 <Field

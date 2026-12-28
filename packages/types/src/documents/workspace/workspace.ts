@@ -9,8 +9,6 @@ export interface Workspace extends Document {
   appId: string
   type: string
   version: string
-  /** Original client semantics after a manual upgrade or template import. */
-  clientCompatibilityVersion?: string
   componentLibraries: string[]
   name: string
   url: string | undefined
@@ -21,6 +19,8 @@ export interface Workspace extends Document {
   theme?: Theme
   customTheme?: AppCustomTheme
   revertableVersion?: string
+  /** Manual upgrades to the bundled client leave the pinned files in place. */
+  revertToStoredClient?: boolean
   lockedBy?: User
   sessions?: SocketSession[]
   /** @deprecated use workspace app navigation instead */
@@ -110,7 +110,6 @@ export interface AppNavigationLink {
   roleId?: string
   type: "link" | "sublinks"
   subLinks?: AppNavigationLink[]
-  parentLinkEnabled?: boolean
   icon?: string
 }
 

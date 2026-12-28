@@ -44,14 +44,7 @@ export interface FetchAppDefinitionResponse {
   libraries: string[]
 }
 
-export interface ClientCompatibility {
-  additiveColumns: boolean
-  submenuLinks: boolean
-  debounceNumberFields: boolean
-}
-
 export interface FetchAppPackageResponse {
-  clientCompatibility?: ClientCompatibility
   application: Workspace
   licenseType: PlanType
   screens: Screen[]
