@@ -1109,6 +1109,12 @@ class Orchestrator {
 
       const fn = await actions.getAction(step.stepId)
       if (fn == null) {
+        if (step.stepId === AutomationActionStepId.EXECUTE_BASH) {
+          return stepFailure(step, {
+            status: AutomationStatus.ERROR,
+            error: "Error: Bash automation steps are disabled",
+          })
+        }
         throw new Error(`Cannot find automation step by name ${step.stepId}`)
       }
 

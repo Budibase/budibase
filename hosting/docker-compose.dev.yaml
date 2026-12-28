@@ -70,6 +70,8 @@ services:
       - ./litellm_config.yaml:/app/config.yaml
     environment:
       DATABASE_URL: "postgresql://${LITELLM_DB_USER}:${LITELLM_DB_PASSWORD}@litellm-db:5432/${LITELLM_DB_NAME}"
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
       STORE_MODEL_IN_DB: "True" # allows adding models to proxy via UI
       LITELLM_REASONING_AUTO_SUMMARY: "true" # enables reasoning summaries for Responses API models
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

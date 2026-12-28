@@ -1,23 +1,45 @@
 <script lang="ts">
+  import type { Snippet } from "svelte"
   import { Icon } from "@budibase/bbui"
   import { isActive } from "@roxi/routify"
 
+  interface Props {
+    text: string
+    icon?: string
+    url?: string
+    collapsed?: boolean
+    target?: string
+    forceActive?: boolean
+    iconColor?: string
+    onclick?: (event: MouseEvent) => void
+    customIcon?: Snippet
+    right?: Snippet
+    actions?: Snippet
+  }
+
+  let {
+    text,
+    icon,
+    url,
+    collapsed = false,
+    target,
+    forceActive,
+    iconColor = "",
+    onclick,
+    customIcon,
+    right,
+    actions,
+  }: Props = $props()
+
   $isActive
 
-  export let text: string
-  export let icon: string | undefined = undefined
-  export let url: string | undefined = undefined
-  export let collapsed = false
-  export let target: string | undefined = undefined
-  export let forceActive: boolean | undefined = undefined
-  export let iconColor: string = ""
-
-  $: active = forceActive ?? (url ? $isActive(url) : false)
-  $: computedIconColor =
+  const active = $derived(forceActive ?? (url ? $isActive(url) : false))
+  const computedIconColor = $derived(
     iconColor ||
-    (active
-      ? "var(--spectrum-global-color-gray-900)"
-      : "var(--spectrum-global-color-gray-600)")
+      (active
+        ? "var(--spectrum-global-color-gray-900)"
+        : "var(--spectrum-global-color-gray-600)")
+  )
 </script>
 
 <a
@@ -25,12 +47,12 @@
   class:active
   href={url}
   {target}
-  on:click
+  {onclick}
   class:collapsed
   tabindex="0"
 >
   <div class="link_icon">
-    <slot name="icon" />
+    {@render customIcon?.()}
     {#if icon}
       <Icon name={icon} size="M" weight="regular" color={computedIconColor} />
     {/if}
@@ -39,16 +61,16 @@
     <div class="link_text" style={iconColor ? `color: ${iconColor};` : ""}>
       {text}
     </div>
-    {#if $$slots.right}
+    {#if right}
       <div class="right">
-        <slot name="right" />
+        {@render right()}
       </div>
     {/if}
   </div>
 
-  {#if $$slots.actions}
+  {#if actions}
     <div class="actions">
-      <slot name="actions" />
+      {@render actions()}
     </div>
   {/if}
 </a>

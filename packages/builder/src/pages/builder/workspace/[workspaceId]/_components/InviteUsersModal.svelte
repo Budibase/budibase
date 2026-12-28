@@ -17,7 +17,11 @@
   import { users } from "@/stores/portal"
   import { sdk } from "@budibase/shared-core"
 
-  export let onHide: () => void = () => {}
+  interface Props {
+    onHide?: () => void
+  }
+
+  let { onHide = () => {} }: Props = $props()
 
   let createUserModal: Modal
   let inviteConfirmationModal: Modal
@@ -25,26 +29,25 @@
   let isOpened = false
   let showingInviteConfirmation = false
   let showingPasswordConfirmation = false
-  let inviteUsersResponse: InviteUsersResponse = {
+  let inviteUsersResponse = $state.raw<InviteUsersResponse>({
     successful: [],
     unsuccessful: [],
-  }
-  let createUsersResponse: BulkUserCreated = {
+  })
+  let createUsersResponse = $state.raw<BulkUserCreated>({
     successful: [],
     unsuccessful: [],
-  }
-  let addedToWorkspaceEmails: string[] = []
-  let createdUsers: UserData["users"] = []
+  })
+  let addedToWorkspaceEmails = $state.raw<string[]>([])
+  let createdUsers = $state.raw<UserData["users"]>([])
 
-  $: currentWorkspaceId = $workspaceStore.appId
-    ? sdk.workspaces.getProdWorkspaceID($workspaceStore.appId)
-    : ""
-
-  const removeDuplicates = (userData: UserData): UserData => {
-    return dedupeUsersByEmail(userData)
-  }
+  const workspaceId = $derived(
+    $workspaceStore.appId
+      ? sdk.workspaces.getProdWorkspaceID($workspaceStore.appId)
+      : ""
+  )
 
   const inviteUsers = async (userData: UserData) => {
+    const currentWorkspaceId = workspaceId
     const result = await assignExistingUsersToWorkspace(
       userData,
       currentWorkspaceId
@@ -78,6 +81,7 @@
   }
 
   const createUsers = async (userData: UserData) => {
+    const currentWorkspaceId = workspaceId
     const result = await assignExistingUsersToWorkspace(
       userData,
       currentWorkspaceId
@@ -129,7 +133,7 @@
     addUsersData: UserData,
     onboardingType?: string
   ) => {
-    const userData = removeDuplicates(addUsersData)
+    const userData = dedupeUsersByEmail(addUsersData)
     if (!userData?.users?.length) {
       return keepOpen
     }

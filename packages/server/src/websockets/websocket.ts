@@ -1,5 +1,6 @@
 import { Server, Socket } from "socket.io"
 import http from "http"
+import { TLSSocket } from "tls"
 import Koa from "koa"
 import { userAgent } from "koa-useragent"
 import { auth, Header, redis } from "@budibase/backend-core"
@@ -24,6 +25,35 @@ const anonUser = () => ({
   firstName: "Anonymous",
 })
 
+export const isTrustedSocketOrigin = ({
+  headers,
+  socket,
+}: http.IncomingMessage): boolean => {
+  const host = headers["x-forwarded-host"] ?? headers.host
+  const protocol =
+    headers["x-forwarded-proto"] ??
+    (socket instanceof TLSSocket ? "https" : "http")
+
+  if (
+    typeof host !== "string" ||
+    host.includes(",") ||
+    (protocol !== "http" && protocol !== "https")
+  ) {
+    return false
+  }
+
+  const target = URL.parse(`${protocol}://${host}`)
+  return (
+    target !== null &&
+    headers.origin === target.origin &&
+    target.pathname === "/" &&
+    !target.username &&
+    !target.password &&
+    !target.search &&
+    !target.hash
+  )
+}
+
 export class BaseSocket {
   app: Koa
   io: Server
@@ -40,6 +70,9 @@ export class BaseSocket {
     this.path = path
     this.io = new Server(server, {
       path,
+      allowRequest: (request, callback) => {
+        callback(null, isTrustedSocketOrigin(request))
+      },
     })
 
     // Attach default middlewares

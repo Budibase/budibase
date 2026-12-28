@@ -2,6 +2,7 @@ import {
   context,
   db,
   db as dbCore,
+  docIds,
   Duration,
   logging,
   objectStore,
@@ -11,6 +12,8 @@ import {
   BackupStatus,
   BackupTrigger,
   BackupType,
+  type Database,
+  type LiteLLMKeyConfig,
   WorkspaceBackupContents,
   WorkspaceBackupExportQueueData,
   WorkspaceBackupImportQueueData,
@@ -301,6 +304,16 @@ async function runBackup(
   }
 }
 
+async function preserveLiteLLMKey(tempDb: Database) {
+  // Import reconciles keys in the live workspace, which the staged DB replaces.
+  const id = docIds.getLiteLLMKeyID()
+  const key = await context.getWorkspaceDB().tryGet<LiteLLMKeyConfig>(id)
+  if (!key) return
+
+  const staged = await tempDb.tryGet<LiteLLMKeyConfig>(id)
+  await tempDb.put({ ...key, _rev: staged?._rev })
+}
+
 async function importProcessor(
   data: WorkspaceBackupImportQueueData,
   opts: BackupProcessingOpts
@@ -332,9 +345,10 @@ async function importProcessor(
     try {
       // Import into a temporary database, but rewrite embedded app references
       // against the real development workspace ID.
+      const tempDb = dbCore.getDB(tempWorkspaceId)
       await opts.importWorkspaceFn(
         devWorkspaceId,
-        dbCore.getDB(tempWorkspaceId),
+        tempDb,
         {
           file: {
             type: "application/gzip",
@@ -347,6 +361,7 @@ async function importProcessor(
           preserveLiteLLMConfig: true,
         }
       )
+      await preserveLiteLLMKey(tempDb)
       // Copy files before database cutover. We only add/overwrite desired keys
       // here and defer deletions until after replication succeeds.
       promotedWorkspaceFiles = await promoteWorkspaceFiles(

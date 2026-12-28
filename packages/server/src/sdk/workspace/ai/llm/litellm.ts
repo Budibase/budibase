@@ -13,6 +13,7 @@ import {
 import nodeFetch from "node-fetch"
 import { Readable } from "stream"
 import { blob } from "stream/consumers"
+import { getExpectedEndUser } from "../agentLogs/shared"
 
 type LiteLLMFetch = (
   input: Parameters<typeof fetch>[0],
@@ -87,6 +88,10 @@ function createLiteLLMFetch(
     const span = tracer.scope().active()
     let modifiedInit = init
 
+    if (agentId && typeof init?.body !== "string") {
+      throw new Error("Agent request body must be JSON")
+    }
+
     if (typeof init?.body === "string") {
       try {
         const body = JSON.parse(init.body)
@@ -107,13 +112,16 @@ function createLiteLLMFetch(
           }
         }
 
-        if (!body.user && agentId) {
-          body.user = `bb-agent:${agentId}`
+        if (agentId) {
+          body.user = getExpectedEndUser({ agentId })
         }
 
         modifiedInit = { ...init, body: JSON.stringify(body) }
-      } catch {
-        // Not JSON, pass through
+      } catch (error) {
+        if (agentId) {
+          throw error
+        }
+        // Not JSON, pass through for non-agent requests
       }
     }
 

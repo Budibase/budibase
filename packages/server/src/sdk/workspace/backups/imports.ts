@@ -1,4 +1,5 @@
 import {
+  BadRequestError,
   tarExtraction,
   db as dbCore,
   docIds,
@@ -181,9 +182,16 @@ export async function decryptFiles(
     }
 
     await processDirectory(path)
-  } catch (err: any) {
-    if (err.message === "incorrect header check") {
-      throw new Error("File cannot be imported")
+  } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      err.code === "Z_DATA_ERROR"
+    ) {
+      throw new BadRequestError(
+        "Workspace could not be decrypted. Check your password and try again."
+      )
     }
     throw err
   }
@@ -294,7 +302,9 @@ export const importApp: ImportWorkspaceFn = async (
     const contents = await fsp.readdir(tmpPath)
     const stillEncrypted = !!contents.find(name => name.endsWith(".enc"))
     if (stillEncrypted) {
-      throw new Error("Files are encrypted but no password has been supplied.")
+      throw new BadRequestError(
+        "Files are encrypted but no password has been supplied."
+      )
     }
     const isPlugin = !!contents.find(name => name === "plugin.min.js")
     if (isPlugin) {

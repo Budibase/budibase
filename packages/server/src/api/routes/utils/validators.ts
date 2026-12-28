@@ -388,7 +388,13 @@ function generateStepSchema(allowStepTypes: string[]) {
           .pattern(Joi.string(), Joi.array().items(Joi.link("#step")))
           .required(),
       }).required(),
-      otherwise: Joi.object(),
+      otherwise: Joi.when("stepId", {
+        is: AutomationActionStepId.LOOP_V2,
+        then: Joi.object({
+          children: Joi.array().items(Joi.link("#step")),
+        }).unknown(true),
+        otherwise: Joi.object(),
+      }),
     }),
 
     args: Joi.object(),

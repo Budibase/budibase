@@ -7,6 +7,8 @@
   import ViewFilterButton from "@/components/backend/DataTable/buttons/ViewFilterButton.svelte"
   import ExportButton from "@/components/backend/DataTable/buttons/ExportButton.svelte"
   import ManageAccessButton from "@/components/backend/DataTable/buttons/ManageAccessButton.svelte"
+  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
+  import { createPublicResourceStatus } from "@/helpers/publicResourceStatus"
   import HideAutocolumnButton from "@/components/backend/DataTable/buttons/HideAutocolumnButton.svelte"
   import { notifications } from "@budibase/bbui"
   import { ROW_EXPORT_FORMATS } from "@/constants/backend"
@@ -14,9 +16,12 @@
   let hideAutocolumns = true
   let data = []
   let loading = false
+  const publicViewStatus = createPublicResourceStatus()
 
   $: view = $views.selected
   $: name = view?.name
+  $: resourceId = name ? decodeURI(name) : undefined
+  $: publicViewStatus.load(resourceId, false)
   $: schema = view?.schema
   $: calculation = view?.calculation
   $: supportedFormats = Object.values(ROW_EXPORT_FORMATS).filter(key => {
@@ -71,9 +76,19 @@
       {#if view.calculation}
         <GroupByButton {view} />
       {/if}
-      <ManageAccessButton resourceId={decodeURI(name)} />
+      <ManageAccessButton
+        {resourceId}
+        warnAboutPublicUse
+        publicResourceType="view"
+        on:permissionsChanged={() => publicViewStatus.load(resourceId, false)}
+      />
       <HideAutocolumnButton bind:hideAutocolumns />
       <ExportButton view={view.name} formats={supportedFormats} />
+      <svelte:fragment slot="banner">
+        {#if $publicViewStatus}
+          <PublicAccessWarning resource="view" />
+        {/if}
+      </svelte:fragment>
     </Table>
   {:else}<i>Create your first table to start building</i>{/if}
 </div>

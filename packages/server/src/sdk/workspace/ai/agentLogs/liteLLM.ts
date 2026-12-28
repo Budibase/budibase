@@ -7,7 +7,7 @@ import type {
   LiteLLMRequestRecord,
 } from "@budibase/types"
 import env from "../../../../environment"
-import { parseDate, validateLiteLLMRequestOwnership } from "./shared"
+import { getLiteLLMRequestOwner, parseDate } from "./shared"
 
 const liteLLMUrl = env.LITELLM_URL
 const liteLLMAuthorizationHeader = `Bearer ${env.LITELLM_MASTER_KEY}`
@@ -153,58 +153,30 @@ async function fetchLiteLLMRequestPayloadById(
   return (await response.json()) as LiteLLMRequestPayload
 }
 
-function combineLiteLLMRequestData(
-  requestId: string,
-  payload: LiteLLMRequestPayload,
-  summary?: LiteLLMRequestRecord | null
-): LiteLLMRequestDetail {
-  return {
-    ...summary,
-    request_id: requestId,
-    response: payload.response,
-    proxy_server_request: payload.proxy_server_request,
-  }
-}
-
-export async function fetchLiteLLMRequestRawFromSummary({
-  agentId,
-  sessionId,
+export async function fetchLiteLLMRequestRaw({
   summary,
+  ...scope
 }: {
   agentId: string
   sessionId: string
-  summary: LiteLLMRequestRecord
-}): Promise<LiteLLMRequestDetail> {
-  const requestId = summary.request_id
-  if (!requestId || summary.session_id !== sessionId) {
-    throw new HTTPError("Agent log detail not found", 404)
-  }
-
-  const payload = await fetchLiteLLMRequestPayloadById(requestId)
-  if (!payload) {
-    throw new HTTPError("Agent log detail not found", 404)
-  }
-
-  const data = combineLiteLLMRequestData(requestId, payload, summary)
-  validateLiteLLMRequestOwnership(agentId, data)
-  return data
-}
-
-export async function fetchLiteLLMRequestRaw(
-  agentId: string,
   requestId: string
-): Promise<LiteLLMRequestDetail> {
-  const [payload, summary] = await Promise.all([
-    fetchLiteLLMRequestPayloadById(requestId),
-    fetchLiteLLMRequestSummaryById(requestId),
-  ])
-
-  if (!payload) {
+  summary?: LiteLLMRequestRecord
+}): Promise<LiteLLMRequestDetail> {
+  const row = summary ?? (await fetchLiteLLMRequestSummaryById(scope.requestId))
+  const owner = row && getLiteLLMRequestOwner({ ...scope, row })
+  if (!owner) {
     throw new HTTPError("Agent log detail not found", 404)
   }
-  const data = combineLiteLLMRequestData(requestId, payload, summary)
 
-  validateLiteLLMRequestOwnership(agentId, data)
+  const payload = await fetchLiteLLMRequestPayloadById(scope.requestId)
+  const payloadUser = payload?.proxy_server_request?.user
+  if (!payload || (payloadUser && payloadUser !== owner)) {
+    throw new HTTPError("Agent log detail not found", 404)
+  }
 
-  return data
+  return {
+    ...row,
+    response: payload.response,
+    proxy_server_request: payload.proxy_server_request,
+  }
 }
