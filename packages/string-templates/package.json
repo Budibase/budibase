@@ -37,10 +37,10 @@
     "@rollup/plugin-typescript": "12.3.1",
     "@types/doctrine": "^0.0.9",
     "doctrine": "^3.0.0",
-    "jest": "catalog:",
+    "jest": "^30.5.2",
     "marked": "^4.0.10",
     "rollup": "4.59.0",
     "rollup-plugin-polyfill-node": "^0.13.0",
-    "typescript": "catalog:"
+    "typescript": "6.0.3"
   }
 }
