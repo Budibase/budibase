@@ -57,7 +57,7 @@
     "svelte": "5.59.1",
     "svelte-check": "^4.4.8",
     "typescript": "6.0.3",
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "vite-plugin-css-injected-by-js": "3.5.2",
     "vitest": "^5.0.0"
   },
