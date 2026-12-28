@@ -6,7 +6,7 @@ import {
   encryption,
   objectStore,
 } from "@budibase/backend-core"
-import { ImportWorkspaceFn } from "@budibase/pro"
+import type { ImportWorkspaceOpts } from "@budibase/pro"
 import { utils } from "@budibase/shared-core"
 import {
   Automation,
@@ -22,6 +22,7 @@ import {
   RowValue,
   RuntimeDocumentTypes,
   WebhookTriggerInputs,
+  type Workspace,
 } from "@budibase/types"
 import fs from "fs"
 import fsp from "fs/promises"
@@ -205,11 +206,8 @@ export function getListOfAppsInMulti(tmpPath: string) {
   return fs.readdirSync(tmpPath).filter(dir => dir !== GLOBAL_DB_EXPORT_FILE)
 }
 
-export interface ImportAppOpts {
-  updateAttachmentColumns?: boolean
-  importObjStoreContents?: boolean
-  objectStoreAppId?: string
-  preserveLiteLLMConfig?: boolean
+export interface ImportAppOpts extends ImportWorkspaceOpts {
+  preserveClientAssets?: (version: string) => boolean
 }
 
 async function sanitizeLiteLLMImportData(db: Database) {
@@ -274,11 +272,19 @@ async function removeRuntimeDocuments(db: Database) {
   }
 }
 
-export const importApp: ImportWorkspaceFn = async (
-  appId,
-  db,
-  template,
-  opts = {}
+const CLIENT_ASSETS = new Set([
+  "budibase-client.js",
+  "manifest.json",
+  "chunks",
+  "node_modules",
+  ".bak",
+])
+
+export const importApp = async (
+  appId: string,
+  db: Database,
+  template: TemplateType,
+  opts: ImportAppOpts = {}
 ) => {
   const importOpts: ImportAppOpts = {
     updateAttachmentColumns: true,
@@ -289,7 +295,14 @@ export const importApp: ImportWorkspaceFn = async (
   const prodAppId = dbCore.getProdWorkspaceID(appId)
   const objectStoreWorkspaceId = importOpts.objectStoreAppId ?? appId
   const objectStoreProdAppId = dbCore.getProdWorkspaceID(objectStoreWorkspaceId)
-  let dbStream: fs.ReadStream
+  const loadDatabase = async (stream: fs.ReadStream) => {
+    const { ok } = await db.load(stream)
+    if (!ok) {
+      throw new Error("Error loading database dump from template.")
+    }
+    return ok
+  }
+  let ok: string
   const isTar = template.file && template?.file?.type?.endsWith("gzip")
   const isDirectory =
     template.file && (await fsp.lstat(template.file.path)).isDirectory()
@@ -316,14 +329,19 @@ export const importApp: ImportWorkspaceFn = async (
         "App export does not appear to be valid - no DB file found."
       )
     }
-    // have to handle object import
+    ok = await loadDatabase(fs.createReadStream(join(tmpPath, DB_EXPORT_FILE)))
     if (importOpts.importObjStoreContents) {
+      const keepClient = importOpts.preserveClientAssets?.(
+        (await db.get<Workspace>(DocumentType.WORKSPACE_METADATA)).version
+      )
+      const preserveClient = (path: string) =>
+        keepClient && CLIENT_ASSETS.has(path.split("/")[0])
       const promises = []
       const excludedFiles = [GLOBAL_DB_EXPORT_FILE, DB_EXPORT_FILE]
 
       for (let filename of contents) {
         const path = join(tmpPath, filename)
-        if (excludedFiles.includes(filename)) {
+        if (excludedFiles.includes(filename) || preserveClient(filename)) {
           continue
         }
         filename = join(objectStoreProdAppId, filename)
@@ -363,6 +381,7 @@ export const importApp: ImportWorkspaceFn = async (
           // which are not included in the export and cannot be re-uploaded
           if (
             !relativePath.startsWith(`${ATTACHMENT_DIRECTORY}/`) &&
+            !preserveClient(relativePath) &&
             !uploadedFiles.includes(relativePath)
           ) {
             filesToDelete.push(file.Key)
@@ -378,13 +397,8 @@ export const importApp: ImportWorkspaceFn = async (
         )
       }
     }
-    dbStream = fs.createReadStream(join(tmpPath, DB_EXPORT_FILE))
   } else {
-    dbStream = await getTemplateStream(template)
-  }
-  const { ok } = await db.load(dbStream)
-  if (!ok) {
-    throw "Error loading database dump from template."
+    ok = await loadDatabase(await getTemplateStream(template))
   }
   await removeRuntimeDocuments(db)
   if (importOpts.updateAttachmentColumns) {
