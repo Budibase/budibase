@@ -20,6 +20,7 @@
   export let mode
   export let editorHeight = 500
   export let editorWidth = 640
+  export let inModal = false
   export let expandable = false
   export let modalTitle = "Edit query"
 
@@ -29,6 +30,16 @@
 
   export function expand() {
     modal?.show()
+  }
+
+  const syncExpandedValue = () => {
+    if (!editor || editor.getValue() === value) return
+
+    const selections = editor.listSelections()
+    const { left, top } = editor.getScrollInfo()
+    set(value, mode)
+    editor.setSelections(selections, 0, { scroll: false })
+    editor.scrollTo(left, top)
   }
 
   // We have to expose set and update methods, rather
@@ -99,17 +110,20 @@
   }
 
   onMount(() => {
+    const opener = inModal ? document.activeElement : null
     createEditor(mode).then(() => {
-      if (editor) editor.setValue(value || "")
+      if (editor && !inModal) editor.setValue(value || "")
     })
 
     return () => {
       destroyed = true
       if (editor) editor.toTextArea()
+      opener?.focus({ preventScroll: true })
     }
   })
 
-  let first = true
+  // Pop-outs need keyboard focus as soon as the modal opens.
+  let deferMount = !inModal
 
   async function createEditor(mode) {
     if (destroyed || !CodeMirror) return
@@ -117,6 +131,7 @@
     if (editor) editor.toTextArea()
 
     const opts = {
+      autofocus: inModal || undefined,
       lineNumbers,
       lineWrapping: true,
       indentWithTabs: true,
@@ -141,7 +156,7 @@
 
     // Creating a text editor is a lot of work, so we yield
     // the main thread for a moment. This helps reduce jank
-    if (first) await sleep(50)
+    if (deferMount) await sleep(50)
 
     if (destroyed) return
 
@@ -170,10 +185,10 @@
     //   })
     // })
 
-    if (first) await sleep(50)
+    if (deferMount) await sleep(50)
     editor.refresh()
 
-    first = false
+    deferMount = false
   }
 
   function sleep(ms) {
@@ -191,7 +206,7 @@
 </div>
 
 {#if expandable}
-  <Modal bind:this={modal} on:hide={() => set(value, mode)}>
+  <Modal bind:this={modal} on:hide={syncExpandedValue}>
     <ModalContent
       size="XL"
       title={modalTitle}
@@ -205,7 +220,7 @@
         {tab}
         {value}
         editorHeight={Math.max(300, Math.min(window.innerHeight - 250, 650))}
-        expandable={false}
+        inModal
         on:change={({ detail }) => {
           value = detail.value
           dispatch("change", detail)

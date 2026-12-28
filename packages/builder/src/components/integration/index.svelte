@@ -213,7 +213,7 @@
                       <Editor
                         bind:this={stepEditors[index]}
                         editorHeight={height / 2}
-                        modalTitle="Edit stage"
+                        modalTitle={`Edit stage ${index + 1} — ${step.key}`}
                         expandable
                         readOnly={!editable}
                         mode="json"

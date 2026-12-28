@@ -68,7 +68,6 @@
 
   let datasource: DatasourceOption
   let integration: Integration
-  let schemaType: QueryField | "fields"
 
   let schema: QuerySchemaMap = {}
   let nestedSchemaFields: NestedSchemaFields = {}
@@ -104,17 +103,17 @@
       return
     }
     integration = matchingIntegration
-    schemaType = matchingIntegration.query[query.queryVerb].type as QueryField
+    const initialType = integration.query[query.queryVerb].type as QueryField
 
     newQuery = cloneDeep(query)
     // init schema from the query if one already exists
     schema = newQuery.schema
     // Set the location where the query code will be written to an empty string so that it doesn't
     // get changed from undefined -> "" by the input, breaking our unsaved changes checks
-    newQuery.fields[schemaType] ??= ""
+    newQuery.fields[initialType] ??= ""
 
     // Initialize pagination for SQL Read queries
-    if (newQuery.queryVerb === "read" && schemaType === "sql") {
+    if (newQuery.queryVerb === "read" && initialType === "sql") {
       if (!newQuery.fields.pagination) {
         newQuery.fields.pagination = {
           enabled: false,
@@ -132,6 +131,8 @@
   }
 
   $: parseQuery(query)
+  $: queryDefinition = integration.query[newQuery.queryVerb]
+  $: schemaType = queryDefinition.type
 
   const checkIsModified = (newQuery: Query) => {
     const newQueryHash = JSON.stringify(newQuery)
@@ -391,7 +392,7 @@
           {datasource}
           bind:query={newQuery}
           height={200}
-          schema={integration.query[newQuery.queryVerb]}
+          schema={queryDefinition}
         />
 
         <Divider />
@@ -495,6 +496,7 @@
     showCancelButton={false}
   >
     <QueryEditor
+      inModal
       mode="js"
       value={newQuery.transformer || ""}
       editorHeight={Math.max(300, Math.min(window.innerHeight - 250, 650))}
