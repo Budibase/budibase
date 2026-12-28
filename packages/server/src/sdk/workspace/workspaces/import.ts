@@ -55,6 +55,7 @@ async function getNewWorkspaceMetadata(
       scripts: tempMetadata.scripts,
       type: tempMetadata.type,
       version: tempMetadata.version,
+      clientCompatibilityVersion: tempMetadata.clientCompatibilityVersion,
     }
   } catch (err: any) {
     throw new Error(

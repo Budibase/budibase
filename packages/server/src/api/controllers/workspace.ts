@@ -93,7 +93,12 @@ import {
   deleteAppFiles,
   revertClientLibrary,
   updateClientLibrary,
-  uploadAppFiles,
+  getRevertableVersion,
+  getClientAssets,
+  getClientCompatibility,
+  getClientMetadata,
+  usesBundledClient,
+  shouldServeLocally,
 } from "../../utilities/fileSystem"
 import { doesUserHaveLock } from "../../utilities/redis"
 import { getUniqueRows } from "../../utilities/usageQuota/rows"
@@ -514,15 +519,6 @@ export async function fetchAppPackage(
     }
   }
 
-  const clientLibPath = await objectStore.clientLibraryUrl(
-    ctx.params.appId,
-    application.version
-  )
-
-  const clientCacheKey = await objectStore.getClientCacheKey(
-    application.version
-  )
-
   // never expose the embed SSO secret to the browser - strip it entirely for
   // the published client and mask the key for the builder
   if (application.embedSSO) {
@@ -532,18 +528,15 @@ export async function fetchAppPackage(
   }
 
   ctx.body = {
-    application: {
-      ...application,
-      upgradableVersion: envCore.VERSION,
-    },
+    application: getClientMetadata(application),
+    clientCompatibility: getClientCompatibility(application),
+    ...(await getClientAssets(application)),
     licenseType: license?.plan.type || PlanType.FREE,
     screens,
     layouts,
-    clientLibPath,
     hasLock: await doesUserHaveLock(application.appId, ctx.user),
     recaptchaKey: recaptchaConfig?.config.siteKey,
     recaptchaEnabled: license?.features?.includes(Feature.RECAPTCHA) ?? false,
-    clientCacheKey,
   }
 }
 
@@ -613,19 +606,7 @@ export async function fetchMicrofrontendBootstrap(
       }
 
       const appInfo = await sdk.workspaces.metadata.get()
-      const clientLibPath = await objectStore.clientLibraryUrl(
-        workspaceId,
-        appInfo.version
-      )
-      const clientCacheKey = await objectStore.getClientCacheKey(
-        appInfo.version
-      )
-
-      return {
-        appId: workspaceId,
-        clientLibPath,
-        clientCacheKey,
-      }
+      return { appId: workspaceId, ...(await getClientAssets(appInfo)) }
     }
   )
 
@@ -754,6 +735,12 @@ async function performWorkspaceCreate(
         }
       })
 
+      if (isImport) {
+        newWorkspace.version = existing.version
+      }
+      newWorkspace.clientCompatibilityVersion =
+        existing.clientCompatibilityVersion ?? existing.version
+
       if (existing.customTheme) {
         newWorkspace.customTheme = isTemplate
           ? {
@@ -784,8 +771,13 @@ async function performWorkspaceCreate(
     const response = await db.put(newWorkspace, { force: true })
     newWorkspace._rev = response.rev
 
-    if (!isImport) {
-      await uploadAppFiles(workspaceId)
+    if (
+      !isImport &&
+      !usesBundledClient(newWorkspace.version) &&
+      env.isDev() &&
+      !(await shouldServeLocally())
+    ) {
+      await updateClientLibrary(workspaceId)
     }
 
     const latestMigrationId = workspaceMigrations.getLatestEnabledMigrationId()
@@ -966,7 +958,7 @@ export async function create(
 }
 
 export async function find(ctx: UserCtx) {
-  ctx.body = await sdk.workspaces.metadata.get()
+  ctx.body = getClientMetadata(await sdk.workspaces.metadata.get())
 }
 
 // This endpoint currently operates as a PATCH rather than a PUT
@@ -997,7 +989,7 @@ export async function update(
   const app = await updateWorkspacePackage(ctx.request.body, ctx.params.appId)
   await syncRecaptchaStateToPublishedApp(ctx.params.appId, ctx.request.body)
   await events.app.updated(app)
-  ctx.body = app
+  ctx.body = getClientMetadata(app)
   builderSocket?.emitAppMetadataUpdate(ctx, {
     theme: app.theme,
     customTheme: app.customTheme,
@@ -1048,22 +1040,28 @@ export async function updateClient(
   const workspace = await sdk.workspaces.metadata.get()
   const currentVersion = workspace.version
 
+  if (usesBundledClient(currentVersion)) {
+    ctx.body = getClientMetadata(workspace)
+    return
+  }
+
+  const updatedToVersion = envCore.VERSION
+  const bundled = usesBundledClient(updatedToVersion)
+  // The pinned files remain intact when switching to the bundled client.
   let manifest
-  // Update client library and manifest
-  if (!env.isTest()) {
+  if (!bundled && !env.isTest()) {
     await backupClientLibrary(ctx.params.appId)
     manifest = await updateClientLibrary(ctx.params.appId)
   }
 
-  // Update versions in app package
-  const updatedToVersion = envCore.VERSION
   const workspacePackageUpdates = {
     version: updatedToVersion,
+    clientCompatibilityVersion:
+      workspace.clientCompatibilityVersion ?? currentVersion,
     revertableVersion: currentVersion,
-    features: {
-      ...(workspace.features ?? {}),
-      skeletonLoader: manifest?.features?.skeletonLoader ?? false,
-    },
+    features: bundled
+      ? workspace.features
+      : { skeletonLoader: manifest?.features?.skeletonLoader ?? false },
   }
   const updatedWorkspace = await updateWorkspacePackage(
     workspacePackageUpdates,
@@ -1074,34 +1072,32 @@ export async function updateClient(
     currentVersion,
     updatedToVersion
   )
-  ctx.body = updatedWorkspace
+  ctx.body = getClientMetadata(updatedWorkspace)
 }
 
 export async function revertClient(
   ctx: UserCtx<void, RevertAppClientResponse>
 ) {
-  // Check app can be reverted
   const workspace = await sdk.workspaces.metadata.get()
-  if (!workspace.revertableVersion) {
+  const revertedToVersion = getRevertableVersion(workspace)
+  if (!revertedToVersion) {
     ctx.throw(400, "There is no version to revert to")
   }
 
-  let manifest
-  // Update client library and manifest
-  if (!env.isTest()) {
-    manifest = await revertClientLibrary(ctx.params.appId)
-  }
-
-  // Update versions in app package
   const currentVersion = workspace.version
-  const revertedToVersion = workspace.revertableVersion
-  const workspacePackageUpdates = {
+  const keptPinnedFiles =
+    usesBundledClient(currentVersion) &&
+    workspace.clientCompatibilityVersion === revertedToVersion
+  const workspacePackageUpdates: Partial<Workspace> = {
     version: revertedToVersion,
+    clientCompatibilityVersion: undefined,
     revertableVersion: undefined,
-    features: {
-      ...(workspace.features ?? {}),
+  }
+  if (!keptPinnedFiles && !env.isTest()) {
+    const manifest = await revertClientLibrary(ctx.params.appId)
+    workspacePackageUpdates.features = {
       skeletonLoader: manifest?.features?.skeletonLoader ?? false,
-    },
+    }
   }
   const updatedWorkspace = await updateWorkspacePackage(
     workspacePackageUpdates,

@@ -16,27 +16,63 @@ describe("reduceConditionActions", () => {
     }))
 
   it("combines column updates from multiple conditions", () => {
-    const { settingUpdates } = reduceConditionActions([
-      {
-        action: "update",
-        setting: "columns",
-        settingValue: columns(["lastName"]),
-      },
-      {
-        action: "update",
-        setting: "columns",
-        settingValue: columns(["email"]),
-      },
-    ])
+    const { settingUpdates } = reduceConditionActions({
+      conditions: [
+        {
+          action: "update",
+          setting: "columns",
+          settingValue: columns(["lastName"]),
+        },
+        {
+          action: "update",
+          setting: "columns",
+          settingValue: columns(["email"]),
+        },
+      ],
+    })
 
     expect(settingUpdates.columns).toEqual(columns(["lastName", "email"]))
   })
 
+  it("keeps the last matching column rule for legacy tables", () => {
+    const { settingUpdates } = reduceConditionActions({
+      compatibility: { additiveColumns: false },
+      conditions: [
+        {
+          action: "update",
+          setting: "columns",
+          settingValue: columns(["email"]),
+        },
+        {
+          action: "update",
+          setting: "columns",
+          settingValue: columns(["lastName"]),
+        },
+      ],
+    })
+    expect(settingUpdates.columns).toEqual(columns(["lastName"]))
+  })
+
+  it("combines newly configured columns in a legacy workspace", () => {
+    const { settingUpdates } = reduceConditionActions({
+      compatibility: { additiveColumns: false },
+      conditions: ["email", "lastName"].map(field => ({
+        action: "update",
+        setting: "columns",
+        additiveColumns: true,
+        settingValue: columns([field]),
+      })),
+    })
+    expect(settingUpdates.columns).toEqual(columns(["lastName", "email"]))
+  })
+
   it("lets later conditions override non-column settings", () => {
-    const { settingUpdates } = reduceConditionActions([
-      { action: "update", setting: "title", settingValue: "A" },
-      { action: "update", setting: "title", settingValue: "B" },
-    ])
+    const { settingUpdates } = reduceConditionActions({
+      conditions: [
+        { action: "update", setting: "title", settingValue: "A" },
+        { action: "update", setting: "title", settingValue: "B" },
+      ],
+    })
 
     expect(settingUpdates.title).toEqual("B")
   })

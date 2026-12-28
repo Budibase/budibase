@@ -9,6 +9,8 @@ export interface Workspace extends Document {
   appId: string
   type: string
   version: string
+  /** Original client semantics after a manual upgrade or template import. */
+  clientCompatibilityVersion?: string
   componentLibraries: string[]
   name: string
   url: string | undefined
@@ -108,6 +110,7 @@ export interface AppNavigationLink {
   roleId?: string
   type: "link" | "sublinks"
   subLinks?: AppNavigationLink[]
+  parentLinkEnabled?: boolean
   icon?: string
 }
 

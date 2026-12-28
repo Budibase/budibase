@@ -45,7 +45,7 @@ const evaluateButtonConditions = conditions => {
     condition => condition.action === "show"
   )
   const activeConditions = getActiveConditions(enabledConditions)
-  const result = reduceConditionActions(activeConditions)
+  const result = reduceConditionActions({ conditions: activeConditions })
   if (result.visible != null) {
     visible = result.visible
   }

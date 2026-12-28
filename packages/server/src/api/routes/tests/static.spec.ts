@@ -1192,6 +1192,19 @@ describe("/static", () => {
         .expect(404)
     })
 
+    it("serves the bundled manifest and a chunk relative to the global client URL", async () => {
+      const manifest = await request
+        .get("/api/assets/global/manifest.json")
+        .expect(200)
+      expect(manifest.body.features.skeletonLoader).toBe(true)
+      const bundle = await request.get("/api/assets/global/client").expect(200)
+      const chunk = bundle.text.match(/\.\/(chunks\/[a-zA-Z0-9_.-]+\.js)/)?.[1]
+      await request
+        .get(`/api/assets/global/${chunk}`)
+        .expect("Content-Type", /javascript/)
+        .expect(200)
+    })
+
     it("serves the global client bundle without a workspace header", async () => {
       await request
         .get("/api/assets/global/budibase-client.js")

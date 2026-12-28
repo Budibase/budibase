@@ -17,7 +17,10 @@ export async function fetchAppComponentDefinitions(
 
     let componentManifests = await Promise.all(
       app.componentLibraries.map(async library => {
-        let manifest = await getComponentLibraryManifest(library)
+        let manifest = await getComponentLibraryManifest({
+          library,
+          version: app.version,
+        })
         return {
           manifest,
           library,

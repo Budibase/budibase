@@ -4,6 +4,7 @@
   import { Heading, Icon, Button, clickOutside } from "@budibase/bbui"
   import { Constants } from "@budibase/frontend-core"
   import { ScreenVariant } from "@budibase/types"
+  import { navigationUrl } from "@/utils/clientCompatibility"
   import NavItem from "./NavItem.svelte"
   import UserMenu from "./UserMenu.svelte"
   import Logo from "./Logo.svelte"
@@ -18,6 +19,7 @@
 
   const sdk = getContext("sdk")
   const {
+    appStore,
     routeStore,
     roleStore,
     linkable,
@@ -241,7 +243,7 @@
 
     // Get only the active (matching) conditions
     const activeConditions = getActiveConditions(enabledConditions)
-    const { visible } = reduceConditionActions(activeConditions)
+    const { visible } = reduceConditionActions({ conditions: activeConditions })
 
     if (visible == null) {
       // If any show condition exists, default to hidden unless one matches
@@ -495,7 +497,10 @@
                       <NavItem
                         type={navItem.type}
                         text={navItem.text}
-                        url={navItem.url}
+                        url={navigationUrl({
+                          item: navItem,
+                          compatibility: $appStore.clientCompatibility,
+                        })}
                         subLinks={navItem.subLinks}
                         icon={navItem.icon}
                         internalLink={navItem.internalLink}

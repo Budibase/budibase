@@ -42,7 +42,10 @@ import sdk from "../../../sdk"
 import { join } from "../../../utilities/centralPath"
 import {
   loadHandlebarsFile,
-  NODE_MODULES_PATH,
+  getClientAssets,
+  clientAssetRoot,
+  GLOBAL_CLIENT_ASSET_ID,
+  getClientMetadata,
   shouldServeLocally,
 } from "../../../utilities/fileSystem"
 import { isWorkspaceFullyMigrated } from "../../../workspaceMigrations"
@@ -72,7 +75,6 @@ const ACTIVE_CONTENT_MIME_TYPES = [
 ]
 
 const MAX_SNIFF_BYTES = 4096
-const GLOBAL_CLIENT_ASSET_ID = "global"
 const PWA_MANIFEST_FILENAMES = ["icons.json", "manifest.json"]
 const PWA_ICON_PATTERNS = [
   /^android\/launchericon-(\d+)x\1\.png$/i,
@@ -574,8 +576,7 @@ export const serveApp = async function (ctx: UserCtx<void, ServeAppResponse>) {
         }
       }
     }
-    const clientCacheKey = await objectStore.getClientCacheKey(appInfo.version)
-    const clientLibPath = `/api/assets/${workspaceId}/client?${clientCacheKey}`
+    const { clientLibPath, clientCacheKey } = await getClientAssets(appInfo)
     const hideDevTools = !!ctx.params.appUrl
     const sideNav = workspaceApp?.navigation.navigation === "Left"
     const hideFooter =
@@ -611,7 +612,8 @@ export const serveApp = async function (ctx: UserCtx<void, ServeAppResponse>) {
       const nonce = ctx.state.nonce || ""
       let props: BudibaseAppProps = {
         title: appTitle,
-        showSkeletonLoader: appInfo.features?.skeletonLoader ?? false,
+        showSkeletonLoader:
+          getClientMetadata(appInfo).features?.skeletonLoader ?? false,
         hideDevTools,
         sideNav,
         hideFooter,
@@ -706,9 +708,9 @@ export const serveBuilderPreview = async function (
 ) {
   const db = context.getWorkspaceDB({ skip_setup: true })
   const appInfo = await db.get<Workspace>(DocumentType.WORKSPACE_METADATA)
+  const { clientLibPath } = await getClientAssets(appInfo)
 
   if (!env.isJest()) {
-    let appId = context.getWorkspaceId()
     const templateLoc = join(__dirname, "templates")
     const previewLoc = fs.existsSync(templateLoc) ? templateLoc : __dirname
     const previewHbs = loadHandlebarsFile(join(previewLoc, "preview.hbs"))
@@ -717,10 +719,7 @@ export const serveBuilderPreview = async function (
       ctx?.user?.license?.features?.includes(Feature.CUSTOM_APP_SCRIPTS) ||
       false
     let props: any = {
-      clientLibPath: await objectStore.clientLibraryUrl(
-        appId!,
-        appInfo.version
-      ),
+      clientLibPath,
       nonce,
     }
 
@@ -733,19 +732,12 @@ export const serveBuilderPreview = async function (
     ctx.body = await processString(previewHbs, props)
   } else {
     // just return the app info for jest to assert on
-    ctx.body = { ...appInfo, builderPreview: true }
+    ctx.body = { ...appInfo, clientLibPath, builderPreview: true }
   }
 }
 
 function serveLocalFile(ctx: Ctx, fileName: string) {
-  // Resolve via the package.json to avoid ESM/CJS export resolution issues
-  // with require.resolve on packages that mark "type":"module".
-  const pkgJsonPath = require.resolve("@budibase/client/package.json")
-  const pkgDir = path.dirname(pkgJsonPath)
-  const distFromPkg = join(pkgDir, "dist")
-  //normal fallback
-  const nodeModulesDist = join(NODE_MODULES_PATH, "@budibase", "client", "dist")
-  const root = nodeModulesDist || distFromPkg
+  const root = clientAssetRoot(fileName)
   return send(ctx, fileName, { root })
 }
 

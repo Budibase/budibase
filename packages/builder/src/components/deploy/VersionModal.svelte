@@ -132,7 +132,8 @@
           <b>{displayedVersion}</b>, but version
           <b>{displayedUpgradableVersion}</b> is available.
         {/if}
-        Updates can contain new features, performance improvements and bug fixes.
+        After this update, the workspace will automatically use the client included
+        with each Budibase release.
       </Body>
     {:else}
       <Body size="S">

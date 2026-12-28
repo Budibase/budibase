@@ -536,7 +536,10 @@
 
     // Execute conditions and determine settings and visibility changes
     const activeConditions = getActiveConditions(enabledConditions)
-    const result = reduceConditionActions(activeConditions)
+    const result = reduceConditionActions({
+      conditions: activeConditions,
+      compatibility: $appStore.clientCompatibility,
+    })
     if (result.visible != null) {
       nextVisible = result.visible
     }
