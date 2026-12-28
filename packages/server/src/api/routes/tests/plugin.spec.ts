@@ -31,6 +31,7 @@ jest.mock("../../controllers/plugin/github", () => {
   }
 })
 
+import dns from "node:dns"
 import fs from "fs"
 import os from "os"
 import path from "path"
@@ -117,16 +118,33 @@ const createDatasourcePluginTarball = async (opts: {
   }
 }
 
+interface DnsResolver {
+  lookup(
+    hostname: string,
+    options: dns.LookupAllOptions
+  ): Promise<dns.LookupAddress[]>
+}
+
 describe("/plugins", () => {
   let request = setup.getRequest()
   let config = setup.getConfig()
+  const lookup = dns.promises.lookup
+  const lookupSpy = jest.spyOn<DnsResolver, "lookup">(dns.promises, "lookup")
 
   afterAll(() => {
+    lookupSpy.mockRestore()
     setup.afterAll()
   })
 
   beforeAll(async () => {
     await config.init()
+    const hosts = ["api.github.com", "github.com", "registry.npmjs.org"]
+    lookupSpy.mockImplementation(async (hostname, options) => {
+      if (hosts.includes(hostname)) {
+        return [{ address: "203.0.113.10", family: 4 }]
+      }
+      return lookup(hostname, options)
+    })
   })
 
   beforeEach(() => {
