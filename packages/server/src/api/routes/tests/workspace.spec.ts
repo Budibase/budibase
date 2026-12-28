@@ -2401,7 +2401,7 @@ describe("/applications", () => {
       await config.api.workspace.duplicateWorkspace(
         workspace.appId,
         { name: generateAppName() },
-        { status: 401 }
+        { status: 403 }
       )
       expect(events.app.duplicated).not.toHaveBeenCalled()
     })
