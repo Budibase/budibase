@@ -45,6 +45,7 @@ import {
   isSQL,
 } from "../../../integrations/utils"
 import sdk from "../../../sdk"
+import { assertTableId } from "../../../utilities/documentId"
 import { processTable } from "../../../sdk/workspace/tables/getters"
 import { runPublishWorkspaceJob, withPublishLock } from "../deploy"
 import {
@@ -163,6 +164,9 @@ export async function find(ctx: UserCtx<void, FindTableResponse>) {
 
 async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   const table = ctx.request.body
+  if (table._id) {
+    assertTableId(table._id)
+  }
   const renaming = ctx.request.body._rename
 
   const isCreate = !table._id
@@ -272,12 +276,9 @@ export async function save(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
 async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   const { rows, ...table } = withoutProjectAssignmentResult(ctx.request.body)
   ctx.request.body = table
-  // Internal schema saves must serialize with import reconciliation even when
-  // Projects is disabled.
-  const withTableSaveLock = isExternalTable(table)
-    ? sdk.projects.doWithProjectAssignmentsLockIfEnabled
-    : sdk.projects.doWithProjectAssignmentsLock
-  const result = await withTableSaveLock(() => saveUnlocked(ctx))
+  const result = await sdk.projects.doWithProjectAssignmentsLock(() =>
+    saveUnlocked(ctx)
+  )
   let { savedTable } = result
   if (rows && !isExternalTable(savedTable)) {
     const importedTable = await importInternalTableRows({
@@ -308,6 +309,7 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
 export async function destroy(ctx: UserCtx<void, DeleteTableResponse>) {
   const appId = ctx.appId
   const tableId = ctx.params.tableId
+  assertTableId(tableId)
   await sdk.rowActions.deleteAll(tableId)
   const deletedTable = await pickApi({ tableId }).destroy(ctx)
   await events.table.deleted(deletedTable, appId)
@@ -421,9 +423,7 @@ async function duplicateUnlocked(ctx: UserCtx<void, SaveTableResponse>) {
 }
 
 export async function duplicate(ctx: UserCtx<void, SaveTableResponse>) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    duplicateUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => duplicateUnlocked(ctx))
 }
 
 export async function publish(

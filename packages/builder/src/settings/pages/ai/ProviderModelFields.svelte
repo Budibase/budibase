@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { createEventDispatcher } from "svelte"
-
   import { Combobox, Select } from "@budibase/bbui"
   import { type AIConfigType, type LLMProvider } from "@budibase/types"
 
@@ -10,6 +8,8 @@
     model: string
     providers?: LLMProvider[]
     disabled?: boolean
+    onProviderChange: (provider: string | undefined) => void
+    onModelChange: (model: string) => void
   }
 
   interface ModelOption {
@@ -17,12 +17,9 @@
     value: string
   }
 
-  const dispatch = createEventDispatcher<{
-    providerChange: string | undefined
-    modelChange: string
-  }>()
-
   let {
+    onProviderChange,
+    onModelChange,
     configType,
     provider,
     model,
@@ -77,19 +74,12 @@
   })
 
   function handleProviderChange(event: CustomEvent<string | undefined>) {
-    const nextProvider = event.detail
-    provider = nextProvider
-    dispatch("providerChange", nextProvider)
-
-    if (model) {
-      model = ""
-      dispatch("modelChange", "")
-    }
+    onProviderChange(event.detail)
+    if (model) onModelChange("")
   }
 
   function handleModelChange(event: CustomEvent<string | undefined>) {
-    model = event.detail ?? ""
-    dispatch("modelChange", model)
+    onModelChange(event.detail ?? "")
   }
 </script>
 

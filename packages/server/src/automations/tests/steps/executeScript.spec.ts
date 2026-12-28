@@ -29,6 +29,15 @@ describe("Execute Script Automations", () => {
     expect(results.steps[0].outputs.value).toEqual(4)
   })
 
+  it("keeps template expressions in script source literal", async () => {
+    const results = await createAutomationBuilder(config)
+      .onAppAction()
+      .executeScript({ code: 'return "{{ trigger.fields.data }}"' })
+      .test({ fields: { data: "sample" } })
+
+    expect(results.steps[0].outputs.value).toEqual("{{ trigger.fields.data }}")
+  })
+
   it("should access bindings from previous steps", async () => {
     const results = await createAutomationBuilder(config)
       .onAppAction()

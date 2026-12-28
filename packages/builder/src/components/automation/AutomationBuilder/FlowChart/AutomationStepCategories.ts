@@ -58,7 +58,6 @@ const CODE_STEPS = new Set<AutomationStepId>([
   AutomationActionStepId.EXECUTE_SCRIPT_V2,
   AutomationActionStepId.SERVER_LOG,
   AutomationActionStepId.EXTRACT_STATE,
-  AutomationActionStepId.OUTGOING_WEBHOOK,
 ])
 
 const AI_STEPS = new Set<AutomationStepId>([

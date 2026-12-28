@@ -1109,21 +1109,26 @@ class Orchestrator {
 
       const fn = await actions.getAction(step.stepId)
       if (fn == null) {
+        if (step.stepId === AutomationActionStepId.EXECUTE_BASH) {
+          return stepFailure(step, {
+            status: AutomationStatus.ERROR,
+            error: "Error: Bash automation steps are disabled",
+          })
+        }
         throw new Error(`Cannot find automation step by name ${step.stepId}`)
       }
 
       let inputs = cloneDeep(step.inputs)
       if (
         step.stepId !== AutomationActionStepId.EXECUTE_BASH &&
+        step.stepId !== AutomationActionStepId.EXECUTE_SCRIPT &&
         step.stepId !== AutomationActionStepId.EXECUTE_SCRIPT_V2 &&
         step.stepId !== AutomationActionStepId.EXTRACT_STATE &&
         step.stepId !== AutomationActionStepId.SERVER_LOG
       ) {
-        // The EXECUTE_SCRIPT_V2 step saves its input.code value as a `{{ js
-        // "..." }}` template, and expects to receive it that way in the
-        // function that runs it. EXECUTE_BASH also handles its own templating
-        // so it can reject bindings in the command name while still allowing
-        // templated args. So we skip this next bit for those steps.
+        // Keep runtime values out of JavaScript source. Legacy scripts read
+        // the context directly and V2 evaluates its own encoded JS binding.
+        // EXECUTE_BASH handles templating itself to reject bound command names.
         //
         // For ESCALATION, resolutionStrategy is stored as an encoded JS binding and
         // must be preserved as-is so the escalation processor can decode and run

@@ -33,7 +33,7 @@ describe("/routing", () => {
         },
         async () => {
           await runInProd(() => {
-            return config.api.routing.client({ status: 302 })
+            return config.api.routing.client({ status: 403 })
           })
         }
       )
@@ -50,7 +50,7 @@ describe("/routing", () => {
         },
         async () => {
           await runInProd(() => {
-            return config.api.routing.client({ status: 302 })
+            return config.api.routing.client({ status: 403 })
           })
         }
       )

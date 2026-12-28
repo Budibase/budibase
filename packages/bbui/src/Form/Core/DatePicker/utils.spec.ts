@@ -1,13 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getLocaleStartDayOfWeek } from "./utils"
 
-interface LocaleWithWeekInfo {
-  readonly weekInfo?: { firstDay?: number }
-}
-
 describe("getLocaleStartDayOfWeek", () => {
   afterEach(() => {
-    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -36,10 +31,21 @@ describe("getLocaleStartDayOfWeek", () => {
   })
 
   it("uses region data when locale week information is unavailable", () => {
-    const localePrototype: Intl.Locale & LocaleWithWeekInfo =
-      Intl.Locale.prototype
-    vi.spyOn(localePrototype, "weekInfo", "get").mockReturnValue(undefined)
+    const { Locale } = Intl
+    vi.stubGlobal("Intl", {
+      Locale: class {
+        readonly region?: string
+        readonly maximize: () => Intl.Locale
 
+        constructor(code: string) {
+          const locale = new Locale(code)
+          this.region = locale.region
+          this.maximize = () => locale.maximize()
+        }
+      },
+    })
+
+    expect(getLocaleStartDayOfWeek(["en"])).toBe("Sunday")
     expect(getLocaleStartDayOfWeek(["en-US"])).toBe("Sunday")
     expect(getLocaleStartDayOfWeek(["ar-AF"])).toBe("Saturday")
     expect(getLocaleStartDayOfWeek(["dv-MV"])).toBe("Friday")

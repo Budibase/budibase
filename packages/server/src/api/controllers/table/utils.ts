@@ -4,12 +4,14 @@ import {
   AutoFieldSubType,
   Database,
   Datasource,
+  DocumentType,
   FieldSchema,
   FieldType,
   NumberFieldMetadata,
   RelationshipFieldMetadata,
   RenameColumn,
   Row,
+  SEPARATOR,
   SourceName,
   Table,
   View,
@@ -133,6 +135,12 @@ export async function importToRows(
   const keepCouchId = !!opts?.keepCouchId
   for (let i = 0; i < data.length; i++) {
     let row = data[i]
+    if (keepCouchId && row._id) {
+      const rowPrefix = `${DocumentType.ROW}${SEPARATOR}${table._id}${SEPARATOR}`
+      if (typeof row._id !== "string" || !row._id.startsWith(rowPrefix)) {
+        throw new HTTPError("Invalid row ID", 400)
+      }
+    }
     row._id = (keepCouchId && row._id) || generateRowID(table._id!)
     row.type = "row"
     row.tableId = table._id

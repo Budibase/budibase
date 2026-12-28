@@ -234,7 +234,7 @@ describe("BudibaseAI", () => {
           .budibaseAICredits
         const response = await config
           .request![method](path)
-          .set(config.defaultHeaders())
+          .set(config.defaultHeaders({}, true))
           .set(name, value)
           .expect(403)
         expect(lookup.isDone()).toBe(true)
@@ -283,7 +283,7 @@ describe("BudibaseAI", () => {
       const lookup = portalLookup("cloud-key", Hosting.CLOUD)
       await config
         .request!.get("/api/ai/quotas")
-        .set(config.defaultHeaders())
+        .set(config.defaultHeaders({}, true))
         .set(constants.Header.LICENSE_KEY, "cloud-key")
         .set("Authorization", "Bearer self-key")
         .expect(403)
@@ -298,7 +298,7 @@ describe("BudibaseAI", () => {
       )
       await config
         .request!.get("/api/ai/quotas")
-        .set(config.defaultHeaders())
+        .set(config.defaultHeaders({}, true))
         .set(constants.Header.TENANT_ID, config.getTenantId())
         .set(constants.Header.LICENSE_KEY, "self-key")
         .set("Authorization", "Bearer cloud-key")
@@ -1256,7 +1256,7 @@ describe("BudibaseAI", () => {
       mockChatGPTStreamResponse("hello")
       const response = await config
         .request!.post("/api/ai/chat/completions")
-        .set(config.defaultHeaders())
+        .set(config.defaultHeaders({}, true))
         .set("Authorization", `Bearer ${licenseKey}`)
         .send({
           model: "budibase/v1",

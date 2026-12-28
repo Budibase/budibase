@@ -7,8 +7,7 @@ const { readdir, copyFile, mkdir } = require("node:fs/promises")
 const path = require("path")
 
 const { build } = require("esbuild")
-const { compile, preprocess } = require("svelte/compiler")
-const sveltePreprocess = require("svelte-preprocess")
+const { compile } = require("svelte/compiler")
 const { loadTsConfig } = require("load-tsconfig")
 
 const {
@@ -26,11 +25,7 @@ const svelteCompilePlugin = {
       const dir = path.dirname(args.path)
 
       try {
-        const preprocessed = await preprocess(
-          source,
-          sveltePreprocess({ filename: args.path })
-        )
-        const { js } = compile(preprocessed.code, {
+        const { js } = compile(source, {
           css: "injected",
           generate: "server",
         })

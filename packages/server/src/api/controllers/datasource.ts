@@ -14,6 +14,7 @@ import {
   DatasourceRelationshipConfig,
   DeleteDatasourceResponse,
   Document,
+  DocumentType,
   DynamicVariable,
   FetchDatasourceInfoRequest,
   FetchDatasourceInfoResponse,
@@ -42,6 +43,7 @@ import { getQueryParams, getTableParams } from "../../db/utils"
 import sdk from "../../sdk"
 import { processTable } from "../../sdk/workspace/tables/getters"
 import { invalidateCachedVariable } from "../../threads/utils"
+import { assertDocumentIdType } from "../../utilities/documentId"
 import { projectAssignmentResult } from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
 
@@ -241,6 +243,21 @@ async function updateUnlocked(
 ) {
   const db = context.getWorkspaceDB()
   const datasourceId = ctx.params.datasourceId
+  assertDocumentIdType(
+    datasourceId,
+    DocumentType.DATASOURCE,
+    DocumentType.DATASOURCE_PLUS
+  )
+  if (ctx.request.body._id) {
+    assertDocumentIdType(
+      ctx.request.body._id,
+      DocumentType.DATASOURCE,
+      DocumentType.DATASOURCE_PLUS
+    )
+    if (ctx.request.body._id !== datasourceId) {
+      ctx.throw(400, "Path and body ids do not match")
+    }
+  }
   const baseDatasource = await sdk.datasources.get(datasourceId)
 
   const isBudibaseSource =
@@ -352,22 +369,29 @@ async function updateUnlocked(
 export async function update(
   ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
 ) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    updateUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => updateUnlocked(ctx))
 }
 
 export async function save(
   ctx: UserCtx<CreateDatasourceRequest, CreateDatasourceResponse>
 ) {
+  const datasourceData = ctx.request.body.datasource
+  if (datasourceData._id) {
+    assertDocumentIdType(
+      datasourceData._id,
+      datasourceData.plus
+        ? DocumentType.DATASOURCE_PLUS
+        : DocumentType.DATASOURCE
+    )
+  }
   await validateCustomRestTemplate(ctx.request.body.datasource.restTemplateId)
   validateDatasourceEntities(ctx.request.body.datasource)
   const { datasource, errors } = await sdk.datasources.prepareForSave(
     ctx.request.body
   )
 
-  const projectAssignment =
-    await sdk.projects.doWithProjectAssignmentsLockIfEnabled(async () => {
+  const projectAssignment = await sdk.projects.doWithProjectAssignmentsLock(
+    async () => {
       datasource.projectIds = await sdk.projects.resolveProjectIds(
         datasource.projectIds
       )
@@ -395,7 +419,8 @@ export async function save(
           savedResource: datasource,
         })
       )
-    })
+    }
+  )
 
   ctx.body = {
     projectAssignment,
@@ -454,6 +479,11 @@ async function destroyInternalTablesBySourceId(datasourceId: string) {
 export async function destroy(ctx: UserCtx<void, DeleteDatasourceResponse>) {
   const db = context.getWorkspaceDB()
   const datasourceId = ctx.params.datasourceId
+  assertDocumentIdType(
+    datasourceId,
+    DocumentType.DATASOURCE,
+    DocumentType.DATASOURCE_PLUS
+  )
 
   const datasource = await sdk.datasources.get(datasourceId)
   // Delete all queries for the datasource

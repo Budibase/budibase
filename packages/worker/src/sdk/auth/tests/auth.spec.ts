@@ -6,6 +6,7 @@ import {
   users,
   utils,
 } from "@budibase/backend-core"
+import { UserStatus } from "@budibase/types"
 import { loginUser, resetUpdate } from "../auth"
 import { generator, structures } from "@budibase/backend-core/tests"
 import { TestConfiguration } from "../../../tests"
@@ -15,6 +16,20 @@ describe("auth", () => {
   const config = new TestConfiguration()
 
   afterAll(config.afterAll)
+
+  describe("loginUser", () => {
+    it("rejects inactive users without creating a session", async () => {
+      await context.doInTenant(structures.tenant.id(), async () => {
+        const user = structures.users.user({
+          _id: structures.uuid(),
+          status: UserStatus.INACTIVE,
+        })
+
+        await expect(loginUser(user)).rejects.toMatchObject({ status: 403 })
+        expect(await sessions.getSessionsForUser(user._id!)).toHaveLength(0)
+      })
+    })
+  })
 
   describe("resetUpdate", () => {
     it("providing a valid code will update the password", async () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getErrorMessage } from "@/helpers/errors"
   import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
   import UpdateWorkspaceForm from "@/components/common/UpdateWorkspaceForm.svelte"
   import DeleteModal from "@/components/deploy/DeleteModal.svelte"
@@ -32,36 +33,40 @@
   const formatClientVersionForDisplay = (version?: string) =>
     version?.replace(/-cloud(?:\.\d+)?$/, "")
 
-  let versionModal: VersionModal
-  let exportModal: Modal
-  let importModal: Modal
-  let exportPublishedVersion: boolean = false
-  let unpublishModal: ConfirmDialog
-  let revertModal: RevertModal
-  let deleteModal: DeleteModal
-  let cloneResourcesModal: CloneResourcesModal
+  let versionModal = $state<VersionModal>()
+  let exportModal = $state<Modal>()
+  let importModal = $state<Modal>()
+  let exportPublishedVersion = $state(false)
+  let unpublishModal = $state<ConfirmDialog>()
+  let revertModal = $state<RevertModal>()
+  let deleteModal = $state<DeleteModal>()
+  let cloneResourcesModal = $state<CloneResourcesModal>()
 
-  $: updateAvailable =
+  const updateAvailable = $derived(
     $workspaceStore.upgradableVersion !== $workspaceStore.version
-  $: displayedVersion = formatClientVersionForDisplay($workspaceStore.version)
-  $: displayedUpgradableVersion = formatClientVersionForDisplay(
-    $workspaceStore.upgradableVersion
   )
-  $: revertAvailable = $workspaceStore.revertableVersion != null
-  $: appRecaptchaEnabled = $recaptchaStore.enabled
-  $: hasOnlyOneWorkspace = $workspacesStore.apps.length <= 1
-  $: disableDeleteWorkspace = !$isOnlyUser || hasOnlyOneWorkspace
-  $: suppressErrorNotifications =
+  const displayedVersion = $derived(
+    formatClientVersionForDisplay($workspaceStore.version)
+  )
+  const displayedUpgradableVersion = $derived(
+    formatClientVersionForDisplay($workspaceStore.upgradableVersion)
+  )
+  const revertAvailable = $derived($workspaceStore.revertableVersion != null)
+  const appRecaptchaEnabled = $derived($recaptchaStore.enabled)
+  const hasOnlyOneWorkspace = $derived($workspacesStore.apps.length <= 1)
+  const disableDeleteWorkspace = $derived(!$isOnlyUser || hasOnlyOneWorkspace)
+  const suppressErrorNotifications = $derived(
     !!$workspaceStore.features?.suppressErrorNotifications
-  $: deleteWorkspaceTooltip = hasOnlyOneWorkspace
-    ? "At least one workspace is required."
-    : !$isOnlyUser
-      ? "Unavailable - another user is editing this workspace"
-      : undefined
+  )
+  const deleteWorkspaceTooltip = $derived.by(() => {
+    if (hasOnlyOneWorkspace) return "At least one workspace is required."
+    if (!$isOnlyUser)
+      return "Unavailable - another user is editing this workspace"
+  })
 
-  const exportApp = (opts: { published: any }) => {
-    exportPublishedVersion = !!opts?.published
-    exportModal.show()
+  const exportApp = (opts: { published: boolean }) => {
+    exportPublishedVersion = opts.published
+    exportModal?.show()
   }
 
   const updateRecaptcha = async () => {
@@ -69,8 +74,10 @@
       const newState = !appRecaptchaEnabled
       await recaptchaStore.setState(newState)
       notifications.success(`Recaptcha ${newState ? "enabled" : "disabled"}`)
-    } catch (err: any) {
-      notifications.error(`Failed to set recaptcha state: ${err.message}`)
+    } catch (err) {
+      notifications.error(
+        `Failed to set recaptcha state: ${getErrorMessage(err)}`
+      )
     }
   }
 
@@ -85,9 +92,9 @@
       notifications.success(
         `Frontend error notifications ${newState ? "disabled" : "enabled"}`
       )
-    } catch (err: any) {
+    } catch (err) {
       notifications.error(
-        `Failed to update notification setting: ${err.message}`
+        `Failed to update notification setting: ${getErrorMessage(err)}`
       )
     }
   }
@@ -110,8 +117,10 @@
       </Body>
     </div>
     <div class="row">
-      <Button warning on:click={unpublishModal?.show}>Unpublish</Button>
-      <Button secondary on:click={revertModal?.show}>Revert changes</Button>
+      <Button warning on:click={() => unpublishModal?.show()}>Unpublish</Button>
+      <Button secondary on:click={() => revertModal?.show()}
+        >Revert changes</Button
+      >
     </div>
   {:else}
     <div class="row">
@@ -163,7 +172,7 @@
       <div class="buttons">
         <Button
           cta
-          on:click={versionModal.show}
+          on:click={() => versionModal?.show()}
           disabled={!$isOnlyUser}
           tooltip={$isOnlyUser
             ? null
@@ -182,7 +191,7 @@
       <div class="buttons">
         <Button
           cta
-          on:click={versionModal.show}
+          on:click={() => versionModal?.show()}
           disabled={!$isOnlyUser}
           tooltip={$isOnlyUser
             ? null
@@ -202,7 +211,7 @@
         <div class="buttons">
           <Button
             secondary
-            on:click={versionModal.show}
+            on:click={() => versionModal?.show()}
             disabled={!$isOnlyUser}
             tooltip={$isOnlyUser
               ? null
@@ -239,7 +248,9 @@
     <Body size="S">Import an export bundle to update this workspace</Body>
   </Layout>
   <div class="row">
-    <Button secondary on:click={importModal?.show}>Import workspace</Button>
+    <Button secondary on:click={() => importModal?.show()}
+      >Import workspace</Button
+    >
   </div>
   <Divider noMargin />
   <Layout noPadding gap="XS">
@@ -247,7 +258,7 @@
     <Body size="S">Copy resources from this workspace to another one</Body>
   </Layout>
   <div class="row">
-    <Button secondary on:click={() => cloneResourcesModal.show()}>
+    <Button secondary on:click={() => cloneResourcesModal?.show()}>
       Copy resources
     </Button>
     <CloneResourcesModal bind:this={cloneResourcesModal} />
@@ -301,7 +312,7 @@
       warning
       disabled={disableDeleteWorkspace}
       on:click={() => {
-        deleteModal.show()
+        deleteModal?.show()
       }}
       tooltip={deleteWorkspaceTooltip}
       tooltipPosition={TooltipPosition.Right}

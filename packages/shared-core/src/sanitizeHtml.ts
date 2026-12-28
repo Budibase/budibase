@@ -16,6 +16,7 @@ const ALLOWED_TAGS = [
   "hr",
   "img",
   "li",
+  "mark",
   "ol",
   "p",
   "pre",

@@ -64,6 +64,10 @@
   export let canHideColumns = true
   export let externalClipboard: ExternalClipboardData | undefined = undefined
 
+  let bannerHeight = 0
+  const bannerHeightStore = writable(0)
+  $: bannerHeightStore.set(bannerHeight)
+
   // Unique identifier for DOM nodes inside this instance
   const gridID = `grid-${Math.random().toString().slice(2)}`
 
@@ -134,15 +138,19 @@
   }
 
   // Derive min height and make available in context
-  const minHeight = derived(rowHeight, $height => {
-    const heightForControls = $$slots.controls ? Constants.ControlsHeight : 0
-    return (
-      Constants.VPadding +
-      Constants.SmallRowHeight +
-      $height +
-      heightForControls
-    )
-  })
+  const minHeight = derived(
+    [rowHeight, bannerHeightStore],
+    ([$height, $bannerHeight]) => {
+      const heightForControls = $$slots.controls ? Constants.ControlsHeight : 0
+      return (
+        Constants.VPadding +
+        Constants.SmallRowHeight +
+        $height +
+        heightForControls +
+        $bannerHeight
+      )
+    }
+  )
   context = { ...context, minHeight }
 
   // Set context for children to consume
@@ -182,6 +190,11 @@
           <UserAvatars />
         {/if}
       </div>
+    </div>
+  {/if}
+  {#if $$slots.banner}
+    <div bind:clientHeight={bannerHeight}>
+      <slot name="banner" />
     </div>
   {/if}
   {#if $error}

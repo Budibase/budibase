@@ -20,7 +20,9 @@ import { buffer } from "stream/consumers"
 import * as automationUtils from "../../automationUtils"
 import { fetchWithBlacklist } from "../utils"
 import sdk from "../../../sdk"
+import { isWorkspaceAttachmentKey } from "../../../utilities/rowProcessor/attachmentKey"
 import z from "zod"
+import { getMimeType, resolveFileType } from "./extractFileType"
 
 function isImageType(type: SupportedFileType): boolean {
   const isImageTypeByFileType: Record<SupportedFileType, boolean> = {
@@ -31,16 +33,6 @@ function isImageType(type: SupportedFileType): boolean {
   }
 
   return isImageTypeByFileType[type]
-}
-
-function getMimeType(type: SupportedFileType): string {
-  const mimeTypeByFileType: Record<SupportedFileType, string> = {
-    [SupportedFileType.PDF]: "application/pdf",
-    [SupportedFileType.JPG]: "image/jpeg",
-    [SupportedFileType.PNG]: "image/png",
-    [SupportedFileType.JPEG]: "image/jpeg",
-  }
-  return mimeTypeByFileType[type]
 }
 
 function toImageDataUrl(data: Buffer, value: SupportedFileType): string {
@@ -63,6 +55,10 @@ type ExtractInput =
   | { kind: "image"; value: string }
   | { kind: "file"; value: string }
   | { kind: "text"; value: string }
+
+const workspaceAttachmentSchema = z.object({
+  key: z.string().refine(isWorkspaceAttachmentKey),
+})
 
 function buildExtractPrompt() {
   return [
@@ -178,29 +174,46 @@ async function processUrlFile(
   }
 }
 
-async function processAttachmentFile(
-  attachment: any,
+async function processAttachmentFile({
+  attachment,
+  llm,
+}: {
+  attachment: unknown
   llm: LLMResponse
-): Promise<ExtractInput> {
-  const bucket = objectStore.ObjectStoreBuckets.APPS
-  const { stream } = await objectStore.getReadStream(bucket, attachment.key!)
-  const contentType = attachment.extension
-
-  if (isImageType(contentType)) {
-    const data = await buffer(stream)
-    return { kind: "image", value: toImageDataUrl(data, contentType) }
+}): Promise<ExtractInput> {
+  const parsedAttachment = workspaceAttachmentSchema.safeParse(attachment)
+  if (!parsedAttachment.success) {
+    throw new Error("Attachment not found")
   }
 
-  const filename = attachment.name || "document"
+  const { key } = parsedAttachment.data
+  const bucket = objectStore.ObjectStoreBuckets.APPS
+  const { stream, contentType } = await objectStore.getReadStream(bucket, key)
+  const fileType = resolveFileType({
+    fileName: key,
+    contentType,
+    allowedTypes: Object.values(SupportedFileType),
+  })
+  if (!fileType) {
+    stream.destroy()
+    throw new Error("Unsupported attachment type")
+  }
+
+  if (isImageType(fileType)) {
+    const data = await buffer(stream)
+    return { kind: "image", value: toImageDataUrl(data, fileType) }
+  }
+
+  const filename = `document.${fileType}`
   try {
-    const uploaded = await llm.uploadFile(stream, filename, contentType)
+    const uploaded = await llm.uploadFile(stream, filename, fileType)
     return {
       kind: "file",
       value: uploaded,
     }
   } catch (error) {
     if (shouldInlineFileAfterUploadFailure(error)) {
-      const fallback = await objectStore.getReadStream(bucket, attachment.key!)
+      const fallback = await objectStore.getReadStream(bucket, key)
       const data = await buffer(fallback.stream)
       const text = await extractPdfText(data)
       return { kind: "text", value: text }
@@ -263,7 +276,7 @@ export async function run({
       inputs.source === DocumentSourceType.ATTACHMENT &&
       typeof file !== "string"
     ) {
-      extractInput = await processAttachmentFile(file, llm)
+      extractInput = await processAttachmentFile({ attachment: file, llm })
     } else {
       throw new Error("Invalid file input – source and file type do not match")
     }

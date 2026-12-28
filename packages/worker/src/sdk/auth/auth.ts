@@ -11,6 +11,7 @@ import {
 import {
   PlatformLogoutOpts,
   User,
+  UserStatus,
   PlatformEmailSubject,
   EmailTemplatePurpose,
 } from "@budibase/types"
@@ -21,6 +22,10 @@ import * as emails from "../../utilities/email"
 // LOGIN / LOGOUT
 
 export async function loginUser(user: User) {
+  if (user.status === UserStatus.INACTIVE) {
+    throw new HTTPError("Invalid credentials", 403)
+  }
+
   const sessionId = coreUtils.newid()
   const tenantId = tenancy.getTenantId()
   const sessionResult = await sessions.createASession(user._id!, {

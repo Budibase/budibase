@@ -1,6 +1,7 @@
 import { DefaultNewAppFontFamily } from "@budibase/shared-core"
 import {
   Ctx,
+  DocumentType,
   FetchWorkspaceAppResponse,
   FindWorkspaceAppResponse,
   InsertWorkspaceAppRequest,
@@ -13,6 +14,7 @@ import {
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { defaultAppNavigator } from "../../constants/definitions"
+import { assertDocumentIdType } from "../../utilities/documentId"
 import { projectAssignmentResult } from "../../utilities/projects"
 
 function toWorkspaceAppResponse(
@@ -60,9 +62,7 @@ async function duplicateUnlocked(
 export async function duplicate(
   ctx: Ctx<void, InsertWorkspaceAppResponse, { id: string }>
 ) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    duplicateUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => duplicateUnlocked(ctx))
 }
 
 export async function find(
@@ -113,15 +113,15 @@ async function createUnlocked(
 export async function create(
   ctx: Ctx<InsertWorkspaceAppRequest, InsertWorkspaceAppResponse>
 ) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    createUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => createUnlocked(ctx))
 }
 
 async function editUnlocked(
   ctx: Ctx<UpdateWorkspaceAppRequest, UpdateWorkspaceAppResponse>
 ) {
   const { body } = ctx.request
+
+  assertDocumentIdType(body._id, DocumentType.WORKSPACE_APP)
 
   if (ctx.params.id !== body._id) {
     ctx.throw(400, "Path and body ids do not match")
@@ -169,13 +169,13 @@ async function editUnlocked(
 export async function edit(
   ctx: Ctx<UpdateWorkspaceAppRequest, UpdateWorkspaceAppResponse>
 ) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    editUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => editUnlocked(ctx))
 }
 
 export async function remove(ctx: Ctx<void, void>) {
   const { id, rev } = ctx.params
+
+  assertDocumentIdType(id, DocumentType.WORKSPACE_APP)
 
   await sdk.workspaceApps.remove(id, rev)
   ctx.status = 204

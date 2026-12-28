@@ -78,6 +78,54 @@ const PWA_ICON_PATTERNS = [
   /^android\/launchericon-(\d+)x\1\.png$/i,
   /^ios\/(\d+)\.png$/i,
 ]
+const PUBLIC_CLIENT_ASSETS = new Set(["manifest.json", "budibase-client.js"])
+const PUBLIC_CLIENT_CHUNK = /^chunks\/[a-zA-Z0-9_.-]+\.js$/
+
+interface PWAIconFile {
+  filePath: string
+  extension: string
+}
+
+const getPWAIconMimeType = async ({ filePath, extension }: PWAIconFile) => {
+  const file = await fsp.open(filePath, "r")
+  try {
+    const signature = new Uint8Array(20)
+    const { bytesRead } = await file.read(signature, 0, signature.length, 0)
+    const header = Buffer.from(signature.buffer, 0, bytesRead)
+    if (
+      extension === ".png" &&
+      header.toString("hex", 0, 8) === "89504e470d0a1a0a"
+    ) {
+      return "image/png"
+    }
+    if (
+      (extension === ".jpg" || extension === ".jpeg") &&
+      header.toString("hex", 0, 3) === "ffd8ff"
+    ) {
+      return "image/jpeg"
+    }
+    if (
+      extension === ".webp" &&
+      bytesRead === 20 &&
+      header.toString("latin1", 0, 4) === "RIFF" &&
+      header.toString("latin1", 8, 12) === "WEBP" &&
+      ["VP8 ", "VP8L", "VP8X"].includes(header.toString("latin1", 12, 16))
+    ) {
+      const { size } = await file.stat()
+      const chunkSize = header.readUInt32LE(16)
+      if (
+        header.readUInt32LE(4) + 8 === size &&
+        chunkSize > 0 &&
+        chunkSize <= size - 20
+      ) {
+        return "image/webp"
+      }
+    }
+    return undefined
+  } finally {
+    await file.close()
+  }
+}
 
 const MAX_PWA_ZIP_FILE_COUNT = 100
 const MAX_PWA_ZIP_ENTRY_SIZE = 10 * 1024 * 1024 // 10MB per file
@@ -412,10 +460,15 @@ export async function processPWAZip(ctx: UserCtx) {
         continue
       }
 
-      const extension = path.extname(icon.src) || ".png"
+      const extension = path.extname(icon.src).toLowerCase()
+      const mimeType = await getPWAIconMimeType({
+        filePath: resolvedSrc,
+        extension,
+      })
+      if (!mimeType) {
+        continue
+      }
       const key = `${appId}/pwa/${uuid.v4()}${extension}`
-      const mimeType =
-        icon.type || (extension === ".png" ? "image/png" : "image/jpeg")
 
       try {
         const result = await objectStore.upload({
@@ -603,9 +656,10 @@ export const serveApp = async function (ctx: UserCtx<void, ServeAppResponse>) {
         if (appInfo.pwa.icons && appInfo.pwa.icons.length > 0) {
           try {
             // Enrich all icons
-            const enrichedIcons = await objectStore.enrichPWAImages(
-              appInfo.pwa.icons
-            )
+            const enrichedIcons = await objectStore.enrichPWAImages({
+              images: appInfo.pwa.icons,
+              workspaceId,
+            })
 
             let appleTouchIcon = enrichedIcons.find(
               icon => icon.sizes === "180x180"
@@ -726,14 +780,16 @@ export const serve3rdPartyFile = async function (ctx: Ctx) {
   const file = Array.isArray(ctx.params.file)
     ? ctx.params.file.join("/")
     : ctx.params.file
-  const appId = ctx.params.appId
-  if (appId === GLOBAL_CLIENT_ASSET_ID) {
-    return serveLocalFile(ctx, file)
+
+  if (
+    (!PUBLIC_CLIENT_ASSETS.has(file) && !PUBLIC_CLIENT_CHUNK.test(file)) ||
+    objectStore.sanitizeKey(file) !== file
+  ) {
+    ctx.throw(404)
   }
 
-  const assetPath = objectStore.sanitizeKey(file)
-  if (assetPath === "attachments" || assetPath.startsWith("attachments/")) {
-    ctx.throw(404)
+  if (ctx.params.appId === GLOBAL_CLIENT_ASSET_ID) {
+    return serveLocalFile(ctx, file)
   }
 
   const workspaceId = context.getWorkspaceId()
@@ -874,7 +930,10 @@ export async function servePwaManifest(ctx: UserCtx<void, any>) {
 
     if (appInfo.pwa.icons && appInfo.pwa.icons.length > 0) {
       try {
-        manifest.icons = await objectStore.enrichPWAImages(appInfo.pwa.icons)
+        manifest.icons = await objectStore.enrichPWAImages({
+          images: appInfo.pwa.icons,
+          workspaceId: appId,
+        })
 
         const desktopScreenshot = manifest.icons.find(
           icon => icon.sizes === "1240x600" || icon.sizes === "2480x1200"

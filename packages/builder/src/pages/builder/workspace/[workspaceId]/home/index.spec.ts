@@ -165,7 +165,6 @@ vi.mock("@/stores/builder", () => ({
 vi.mock("@/stores/portal", () => ({
   auth: mocks.createStore({ user: { _id: "user_builder" } }),
   enrichedApps: mocks.createStore([]),
-  featureFlags: mocks.createStore({ PROJECTS: true }),
   licensing: mocks.createStore({ isEnterprisePlan: true }),
   agentsStore: Object.assign(mocks.agents, {
     fetchAgents: mocks.fetchAgents,
@@ -330,6 +329,48 @@ describe("workspace home project assignments", () => {
     vi.clearAllTimers()
     vi.useRealTimers()
     history.replaceState({}, "", "/")
+  })
+
+  it("restores Home filters and keeps the URL in sync with search", async () => {
+    history.replaceState(
+      {},
+      "",
+      "/builder/workspace/app_dev_test/home?type=app&q=Operations&sort=name&order=asc"
+    )
+    render(WorkspaceHome)
+    await tick()
+
+    const search = screen.getByPlaceholderText("Search")
+    expect(search).toHaveValue("Operations")
+    expect(screen.getByText("Operations portal")).toBeInTheDocument()
+    expect(screen.queryByText("Operations workflow")).not.toBeInTheDocument()
+    expect(screen.queryByText("Reporting portal")).not.toBeInTheDocument()
+
+    await fireEvent.input(search, { target: { value: "Reporting" } })
+    expect(screen.getByText("Reporting portal")).toBeInTheDocument()
+    expect(screen.queryByText("Operations portal")).not.toBeInTheDocument()
+    expect(window.location.search).toBe(
+      "?type=app&q=Reporting&sort=name&order=asc"
+    )
+  })
+
+  it("clears a missing project from the URL only after projects load", async () => {
+    mocks.projects.set([])
+    mocks.hasFetchedProjects.mockReturnValue(false)
+    history.replaceState(
+      {},
+      "",
+      "/builder/workspace/app_dev_test/home?project=missing&type=app"
+    )
+    render(WorkspaceHome)
+    await tick()
+    expect(window.location.search).toBe("?project=missing&type=app")
+
+    mocks.hasFetchedProjects.mockReturnValue(true)
+    mocks.projects.set([])
+    await tick()
+    expect(window.location.search).toBe("?type=app")
+    expect(screen.getByText("Reporting portal")).toBeInTheDocument()
   })
 
   it("opens a setup deep link using the initial project request", async () => {

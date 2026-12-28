@@ -196,7 +196,7 @@ export function getBuiltinRoles(): { [key: string]: RoleDoc } {
 }
 
 export function isBuiltin(role: string) {
-  return Object.values(BUILTIN_ROLE_IDS).includes(role)
+  return Object.values(BUILTIN_IDS).includes(role)
 }
 
 export function prefixRoleIDNoBuiltin(roleId: string) {
@@ -513,23 +513,34 @@ export async function getAllRoles(appId?: string): Promise<RoleDoc[]> {
       ]
     }
 
-    // need to combine builtin with any DB record of them (for sake of permissions)
-    for (let builtinRoleId of externalBuiltinRoles) {
+    // Combine persisted builtins before filtering which builtins are exposed.
+    // This also removes hidden builtins such as POWER from the raw role list.
+    for (let builtinRoleId of Object.values(BUILTIN_IDS)) {
       const builtinRole = builtinRoles[builtinRoleId]
-      const dbBuiltin = roles.filter(dbRole =>
+      const dbBuiltin = roles.find(dbRole =>
         roleIDsAreEqual(dbRole._id!, builtinRoleId)
-      )[0]
+      )
+
+      if (dbBuiltin != null) {
+        roles = roles.filter(role => !roleIDsAreEqual(role._id!, builtinRoleId))
+      }
+      if (!externalBuiltinRoles.includes(builtinRoleId)) {
+        continue
+      }
+
       if (dbBuiltin == null) {
         roles.push(builtinRole || builtinRoles.BASIC)
       } else {
-        // remove role and all back after combining with the builtin
-        roles = roles.filter(role => role._id !== dbBuiltin._id)
         dbBuiltin._id = getExternalRoleID(builtinRole._id!, dbBuiltin.version)
         roles.push({
           ...builtinRole,
           ...dbBuiltin,
           name: builtinRole.name,
           _id: getExternalRoleID(builtinRole._id!, builtinRole.version),
+          // Persisted builtin docs only extend resource permissions. Keep their
+          // hierarchy and base permission at the code-defined values.
+          inherits: builtinRole.inherits,
+          permissionId: builtinRole.permissionId,
           uiMetadata: {
             ...dbBuiltin.uiMetadata,
             ...builtinRole.uiMetadata,

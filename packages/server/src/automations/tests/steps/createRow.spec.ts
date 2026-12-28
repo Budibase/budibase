@@ -1,3 +1,5 @@
+import nock from "nock"
+import path from "path"
 import { objectStore } from "@budibase/backend-core"
 import { FilterCondition, Row, Table } from "@budibase/types"
 import {
@@ -160,6 +162,36 @@ describe("test the create row action", () => {
     expect(objectData).toBeDefined()
     expect(objectData.ContentLength).toBeGreaterThan(0)
   })
+
+  it.each([
+    { filename: "scan.PNG", extension: "PNG", suffix: ".png" },
+    { filename: "scan.jpg", extension: "jpg", suffix: ".jpg" },
+    { filename: "scan.jpeg", extension: "jpeg", suffix: ".jpeg" },
+    { filename: "notes.txt", extension: "txt", suffix: "" },
+    { filename: "notes", extension: "", suffix: "" },
+  ])(
+    "stores $filename with the expected key and metadata",
+    async ({ filename, extension, suffix }) => {
+      const attachmentTable = await config.api.table.save(
+        basicTableWithAttachmentField()
+      )
+      nock("https://example.com").get("/file").reply(200, "file contents")
+
+      const result = await createAutomationBuilder(config)
+        .onAppAction()
+        .createRow({
+          row: {
+            tableId: attachmentTable._id,
+            file_attachment: [{ filename, url: "https://example.com/file" }],
+          },
+        })
+        .test({ fields: {} })
+
+      const attachment = result.steps[0].outputs.row.file_attachment[0]
+      expect(attachment).toMatchObject({ name: filename, extension })
+      expect(path.extname(attachment.key)).toBe(suffix)
+    }
+  )
 
   it("should check that an single attachment field is sent to storage and parsed", async () => {
     let attachmentTable = await config.api.table.save(

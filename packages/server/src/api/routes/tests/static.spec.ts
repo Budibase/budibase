@@ -16,6 +16,7 @@ import fsp from "fs/promises"
 import path from "path"
 import { tmpdir } from "os"
 import { Readable } from "stream"
+import { ObjectStoreBuckets } from "../../../constants"
 import { generateUserMetadataID } from "../../../db/utils"
 import env, { setEnv } from "../../../environment"
 import * as fileSystem from "../../../utilities/fileSystem"
@@ -1185,7 +1186,26 @@ describe("/static", () => {
   })
 
   describe("/api/assets/:appId/*file", () => {
-    it("does not serve private attachments through the public asset route", async () => {
+    it("does not serve the client bundle analysis through global assets", async () => {
+      await request
+        .get("/api/assets/global/budibase-client-analysis.html")
+        .expect(404)
+    })
+
+    it("serves the global client bundle without a workspace header", async () => {
+      await request
+        .get("/api/assets/global/budibase-client.js")
+        .expect("Content-Type", /javascript/)
+        .expect(200)
+    })
+
+    it.each([
+      "attachments/private.txt",
+      "ai/knowledge-bases/kb/files/file/private.txt",
+      "pwa/active.html",
+      "backups/private.txt",
+      "chunks/../../ai/private.txt",
+    ])("does not serve %s through the public asset route", async file => {
       const serveLocally = fileSystem.shouldServeLocally as jest.MockedFunction<
         typeof fileSystem.shouldServeLocally
       >
@@ -1200,9 +1220,7 @@ describe("/static", () => {
 
       try {
         await request
-          .get(
-            `/api/assets/${config.getProdWorkspaceId()}/attachments/private.txt`
-          )
+          .get(`/api/assets/${config.getProdWorkspaceId()}/${file}`)
           .set(config.publicHeaders())
           .expect(404)
         expect(getReadStream).not.toHaveBeenCalled()
@@ -1211,6 +1229,38 @@ describe("/static", () => {
         serveLocally.mockImplementation(originalImplementation)
       }
     })
+
+    it.each(["manifest.json", "budibase-client.js", "chunks/client-123.js"])(
+      "serves the public client asset %s",
+      async file => {
+        const serveLocally =
+          fileSystem.shouldServeLocally as jest.MockedFunction<
+            typeof fileSystem.shouldServeLocally
+          >
+        const originalImplementation = serveLocally.getMockImplementation()!
+        serveLocally.mockResolvedValue(false)
+        const getReadStream = jest
+          .spyOn(objectStore, "getReadStream")
+          .mockResolvedValue({
+            stream: Readable.from(["client asset"]),
+            contentType: "application/javascript",
+          })
+
+        try {
+          await request
+            .get(`/api/assets/${config.getProdWorkspaceId()}/${file}`)
+            .set(config.publicHeaders())
+            .expect(200)
+          expect(getReadStream).toHaveBeenCalledWith(
+            ObjectStoreBuckets.APPS,
+            `${config.getProdWorkspaceId()}/${file}`
+          )
+        } finally {
+          getReadStream.mockRestore()
+          serveLocally.mockImplementation(originalImplementation)
+        }
+      }
+    )
   })
 
   describe("/", () => {
@@ -1245,6 +1295,74 @@ describe("/static", () => {
       await fsp.rm(tempDir, { recursive: true, force: true })
     })
 
+    it.each([
+      { filename: "active.html", contents: "<script>alert(1)</script>" },
+      { filename: "active.js", contents: "alert(1)" },
+      { filename: "disguised.png", contents: "<script>alert(1)</script>" },
+      { filename: "disguised.webp", contents: "<html>Not an image</html>" },
+      { filename: "truncated.webp", contents: "RIFF0000WEBPVP8X0000" },
+    ])(
+      "rejects active PWA icon content in $filename",
+      async ({ filename, contents }) => {
+        await fsp.writeFile(path.join(tempDir, filename), contents)
+        await fsp.writeFile(
+          path.join(tempDir, "manifest.json"),
+          JSON.stringify({
+            icons: [{ src: filename, sizes: "192x192", type: "text/html" }],
+          })
+        )
+
+        await request
+          .post("/api/pwa/process-zip")
+          .attach("file", Buffer.from("fake-zip"), "icons.zip")
+          .set(config.defaultHeaders())
+          .expect(400)
+
+        expect(mockedUpload).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each([
+      {
+        extension: "png",
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      },
+      {
+        extension: "webp",
+        data: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",
+      },
+    ])(
+      "stores a $extension icon with its detected MIME type",
+      async ({ extension, data }) => {
+        const filename = `icon.${extension}`
+        await fsp.writeFile(
+          path.join(tempDir, filename),
+          new Uint8Array(Buffer.from(data, "base64"))
+        )
+        await fsp.writeFile(
+          path.join(tempDir, "manifest.json"),
+          JSON.stringify({
+            icons: [{ src: filename, sizes: "1x1", type: "text/html" }],
+          })
+        )
+        mockedUpload.mockResolvedValue({
+          Key: `app_prod_test123/pwa/${filename}`,
+          $metadata: {},
+        })
+
+        const res = await request
+          .post("/api/pwa/process-zip")
+          .attach("file", Buffer.from("fake-zip"), "icons.zip")
+          .set(config.defaultHeaders())
+          .expect(200)
+
+        expect(mockedUpload).toHaveBeenCalledWith(
+          expect.objectContaining({ type: `image/${extension}` })
+        )
+        expect(res.body.icons[0].type).toBe(`image/${extension}`)
+      }
+    )
+
     it("uses a unique temp directory for each concurrent request", async () => {
       const capturedDirs: string[] = []
       const dateNowSpy = jest.spyOn(Date, "now").mockReturnValue(1000)
@@ -1266,7 +1384,7 @@ describe("/static", () => {
         )
         await fsp.writeFile(
           path.join(opts.dir, "icon-192.png"),
-          "fake-png-data"
+          Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
         )
       })
       mockedUpload.mockResolvedValue({
@@ -1333,7 +1451,10 @@ describe("/static", () => {
 
       it("accepts icons whose src stays within the zip directory", async () => {
         const iconFile = path.join(tempDir, "icon-192.png")
-        await fsp.writeFile(iconFile, "fake-png-data")
+        await fsp.writeFile(
+          iconFile,
+          Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+        )
 
         const iconsJson = {
           icons: [
@@ -1372,7 +1493,10 @@ describe("/static", () => {
       it("accepts a manifest.json zip layout", async () => {
         const iconFile = path.join(tempDir, "images", "icon-192.png")
         await fsp.mkdir(path.dirname(iconFile), { recursive: true })
-        await fsp.writeFile(iconFile, "fake-png-data")
+        await fsp.writeFile(
+          iconFile,
+          Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+        )
 
         const manifestJson = {
           icons: [
@@ -1413,11 +1537,11 @@ describe("/static", () => {
         await fsp.mkdir(path.join(tempDir, "ios"), { recursive: true })
         await fsp.writeFile(
           path.join(tempDir, "android", "launchericon-192x192.png"),
-          "fake-png-data"
+          Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
         )
         await fsp.writeFile(
           path.join(tempDir, "ios", "192.png"),
-          "fake-png-data"
+          Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
         )
 
         mockedUpload
@@ -1490,7 +1614,10 @@ describe("/static", () => {
             ],
           })
         )
-        await fsp.writeFile(path.join(tempDir, "icon-192.png"), "fake-png-data")
+        await fsp.writeFile(
+          path.join(tempDir, "icon-192.png"),
+          Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+        )
         await fsp.symlink(sensitiveFile, path.join(tempDir, "icons.json"))
 
         try {
@@ -1690,7 +1817,7 @@ describe("/static", () => {
             )
             await fsp.writeFile(
               path.join(opts.dir, "icon-192.png"),
-              "fake-png-data"
+              Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
             )
           }
         )

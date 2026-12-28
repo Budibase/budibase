@@ -2,7 +2,6 @@
   import { sdk } from "@budibase/shared-core"
   import { get } from "svelte/store"
   import { goto, params } from "@roxi/routify"
-  import { FeatureFlag } from "@budibase/types"
   import {
     initialise,
     reset,
@@ -18,7 +17,6 @@
     admin,
     aiConfigsStore,
     auth,
-    featureFlags,
     projectsStore,
   } from "@/stores/portal"
   import { bb } from "@/stores/bb"
@@ -35,7 +33,6 @@
   export let workspaceId: string
 
   let workspaceReady = false
-  let projectsRequested = false
   let packageKey = `${workspaceId}:${$params.screenId || ""}`
   let packageInitialisation = Promise.resolve()
   let initialisedWorkspaceId: string | undefined
@@ -76,29 +73,14 @@
   $: if (!canInviteUsers && showInviteUsersModal) {
     showInviteUsersModal = false
   }
-  $: if (
-    workspaceReady &&
-    $featureFlags[FeatureFlag.PROJECTS] &&
-    !projectsRequested
-  ) {
-    loadProjects(workspaceId)
-  }
-
-  const loadProjects = async (workspaceId: string) => {
-    projectsRequested = true
-    try {
-      await projectsStore.fetch(workspaceId)
-    } catch (error) {
-      notifications.error(getErrorMessage(error) || "Unable to load projects")
-    }
-  }
-
   const initialiseWorkspaceMetadata = async (appId: string) => {
     if (workspaceReady) {
       return
     }
-    if ($featureFlags[FeatureFlag.PROJECTS]) {
-      await loadProjects(appId)
+    try {
+      await projectsStore.fetch(appId)
+    } catch (error) {
+      notifications.error(getErrorMessage(error) || "Unable to load projects")
     }
     workspaceReady = true
     if ($auth.user?.lastVisitedWorkspaceId !== appId) {
@@ -145,7 +127,6 @@
           reset()
           initialisedWorkspaceId = undefined
           workspaceReady = false
-          projectsRequested = false
         }
         componentStore.update(state => ({ ...state, componentToPaste }))
         workspaceStore.update(state => ({ ...state, appId }))

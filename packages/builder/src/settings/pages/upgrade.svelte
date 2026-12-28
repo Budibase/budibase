@@ -1,4 +1,7 @@
-<script>
+<script lang="ts">
+  import { onMount } from "svelte"
+  import type { GetInstallInfo } from "@budibase/types"
+  import { getErrorMessage } from "@/helpers/errors"
   import {
     Body,
     CopyInput,
@@ -11,7 +14,7 @@
     Label,
     ButtonGroup,
     notifications,
-    File,
+    File as FileInput,
   } from "@budibase/bbui"
   import { auth } from "@/stores/portal/auth"
   import { admin } from "@/stores/portal/admin"
@@ -19,44 +22,49 @@
   import { processStringSync } from "@budibase/string-templates"
   import DeleteLicenseKeyModal from "@/components/portal/licensing/DeleteLicenseKeyModal.svelte"
   import { API } from "@/api"
-  import { onMount } from "svelte"
   import { sdk, helpers } from "@budibase/shared-core"
   import { getFormattedPlanName } from "@/helpers/planTitle"
   import Spinner from "@/components/common/Spinner.svelte"
 
-  $: license = $auth.user.license
+  const license = $derived($auth.user?.license)
+  const refreshedAt = $derived.by(() => {
+    if (!license || !("refreshedAt" in license)) return
+    const value = license.refreshedAt
+    if (typeof value !== "string" && typeof value !== "number") return
+    const date = new Date(value)
+    if (!Number.isNaN(date.getTime())) return date
+  })
   const { accountPortalUpgradeUrl } = helpers
-  $: upgradeUrl = accountPortalUpgradeUrl($admin.accountPortalUrl)
+  const upgradeUrl = $derived(accountPortalUpgradeUrl($admin.accountPortalUrl))
 
   // LICENSE KEY
 
-  let activatingLicense = false
-  $: activateDisabled = !licenseKey || licenseKeyDisabled || activatingLicense
-  let licenseKeyDisabled = false
-  let licenseKeyType = "text"
-  let licenseKey = ""
-  let deleteLicenseKeyModal
+  let activatingLicense = $state(false)
+  let licenseKeyDisabled = $state(false)
+  const licenseKeyType = $derived(licenseKeyDisabled ? "password" : "text")
+  let licenseKey = $state("")
+  const activateDisabled = $derived(
+    !licenseKey || licenseKeyDisabled || activatingLicense
+  )
+  let deleteLicenseKeyModal = $state<DeleteLicenseKeyModal>()
 
   // OFFLINE
 
-  let offlineLicenseIdentifier = ""
-  let offlineLicense = undefined
-  let processingOfflineLicense = false
+  let offlineLicenseIdentifier = $state("")
+  let offlineLicense = $state<File>()
+  let processingOfflineLicense = $state(false)
   const offlineLicenseExtensions = [".txt"]
 
-  let installInfo
-  let refreshingLicense = false
+  let installInfo = $state<GetInstallInfo>()
+  let refreshingLicense = $state(false)
 
   // LICENSE KEY
 
   const getLicenseKey = async () => {
     try {
-      licenseKey = await API.getLicenseKey()
-      if (licenseKey) {
+      if (await API.getLicenseKey()) {
         licenseKey = "**********************************************"
-        licenseKeyType = "password"
         licenseKeyDisabled = true
-        activateDisabled = true
       }
     } catch (e) {
       console.error(e)
@@ -73,8 +81,8 @@
       notifications.success("Successfully activated")
     } catch (e) {
       console.error(e)
-      if (e?.status === 409) {
-        notifications.error(e.message)
+      if (e && typeof e === "object" && "status" in e && e.status === 409) {
+        notifications.error(getErrorMessage(e))
       } else {
         notifications.error("Error activating license key")
       }
@@ -85,7 +93,7 @@
 
   const deleteLicenseKey = async () => {
     try {
-      await API.deleteLicenseKey({ licenseKey })
+      await API.deleteLicenseKey()
       await auth.getSelf()
       await getLicenseKey()
       // reset the form
@@ -103,13 +111,7 @@
   const getOfflineLicense = async () => {
     try {
       const license = await API.getOfflineLicense()
-      if (license) {
-        offlineLicense = {
-          name: "license",
-        }
-      } else {
-        offlineLicense = undefined
-      }
+      offlineLicense = license ? new File([], "license") : undefined
     } catch (e) {
       console.error(e)
       notifications.error("Error loading offline license")
@@ -126,14 +128,16 @@
     }
   }
 
-  async function activateOfflineLicense(offlineLicenseToken) {
+  async function activateOfflineLicense(offlineLicenseToken: string) {
     try {
       await API.activateOfflineLicense(offlineLicenseToken)
       await auth.getSelf()
       notifications.success("Successfully activated")
     } catch (e) {
       console.error(e)
-      notifications.error(e?.message || "Error activating offline license")
+      notifications.error(
+        getErrorMessage(e) || "Error activating offline license"
+      )
     } finally {
       processingOfflineLicense = false
       await getOfflineLicense()
@@ -154,14 +158,17 @@
     }
   }
 
-  async function onOfflineLicenseChange(event) {
+  async function onOfflineLicenseChange(event: CustomEvent<File | undefined>) {
     processingOfflineLicense = true
-    if (event.detail) {
-      const reader = new FileReader()
-      reader.readAsText(event.detail)
-      reader.onload = () => activateOfflineLicense(reader.result)
-    } else {
+    if (!event.detail) {
       await deleteOfflineLicense()
+      return
+    }
+    try {
+      await activateOfflineLicense(await event.detail.text())
+    } catch (error) {
+      processingOfflineLicense = false
+      notifications.error(getErrorMessage(error))
     }
   }
 
@@ -186,12 +193,12 @@
       await Promise.all([getOfflineLicense(), getOfflineLicenseIdentifier()])
     } else {
       await getLicenseKey()
-      installInfo = await API.getInstallInfo()
+      installInfo = (await API.getInstallInfo()) || undefined
     }
   })
 </script>
 
-{#if sdk.users.isAdmin($auth.user)}
+{#if license && sdk.users.isAdmin($auth.user)}
   <DeleteLicenseKeyModal
     bind:this={deleteLicenseKeyModal}
     onConfirm={deleteLicenseKey}
@@ -229,7 +236,7 @@
       </Layout>
       <Layout noPadding>
         <div>
-          <File
+          <FileInput
             title="Upload license"
             extensions={offlineLicenseExtensions}
             value={offlineLicense}
@@ -250,7 +257,6 @@
           <div class="field">
             <Label size="L">License key</Label>
             <Input
-              thin
               bind:value={licenseKey}
               type={licenseKeyType}
               disabled={licenseKeyDisabled}
@@ -262,7 +268,7 @@
             Activate
           </Button>
           {#if licenseKey}
-            <Button warning on:click={() => deleteLicenseKeyModal.show()}>
+            <Button warning on:click={() => deleteLicenseKeyModal?.show()}>
               Delete
             </Button>
           {/if}
@@ -295,11 +301,13 @@
           </div>
         </Button>
       </div>
-      <Body size="XS">
-        {processStringSync("Updated {{ duration time 'millisecond' }} ago", {
-          time: new Date().getTime() - new Date(license.refreshedAt).getTime(),
-        })}
-      </Body>
+      {#if refreshedAt}
+        <Body size="XS">
+          {processStringSync("Updated {{ duration time 'millisecond' }} ago", {
+            time: Date.now() - refreshedAt.getTime(),
+          })}
+        </Body>
+      {/if}
     </Layout>
 
     {#if !$admin.offlineMode}

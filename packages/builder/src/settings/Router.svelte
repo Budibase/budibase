@@ -1,40 +1,41 @@
 <script lang="ts">
-  import type { Routing, MatchedRoute } from "@/types/routing"
-  import type { Component } from "svelte"
-  import { setContext } from "svelte"
-  import { writable } from "svelte/store"
+  import type { MatchedRoute, Routing } from "@/types/routing"
+  import { setContext, type Component } from "svelte"
+  import { derived } from "svelte/store"
   import { memo } from "@budibase/frontend-core"
 
-  export let route: MatchedRoute | undefined = undefined
+  interface Props {
+    route?: MatchedRoute
+  }
 
-  const memoRoute = memo<MatchedRoute | undefined>(route)
+  let { route }: Props = $props()
 
-  // Routing context
-  const routing = writable<Routing>({})
+  const memoRoute = memo<MatchedRoute | undefined>()
+  const routing = derived(
+    memoRoute,
+    ($route): Routing => ({
+      params: { ...$route?.params },
+    })
+  )
   setContext("routing", routing)
 
-  // Load the component
-  let page: Component<Record<string, unknown>> | undefined
+  $effect.pre(() => {
+    memoRoute.set(route)
+  })
 
-  $: memoRoute.set(route)
+  const entry = $derived($memoRoute?.entry)
+  let Page = $state.raw<Component<Record<string, unknown>>>()
 
-  $: entry = $memoRoute?.entry
-  $: path = entry?.path
-  $: component = entry?.component
-
-  // Route props.
-  $: props = entry?.props
-
-  $: params = { ...($memoRoute?.params || {}) }
-  $: routing.update(state => ({ ...state, params: { ...params } }))
-
-  $: if (path && component) {
-    page = component
-  }
+  // Keep the last page while the next route is being resolved.
+  $effect.pre(() => {
+    if (entry?.path && entry.component) {
+      Page = entry.component
+    }
+  })
 </script>
 
-{#if page}
-  {#key path}
-    <svelte:component this={page} {...props} {...params} />
+{#if Page}
+  {#key entry?.path}
+    <Page {...entry?.props} {...$memoRoute?.params} />
   {/key}
 {/if}

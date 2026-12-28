@@ -1,13 +1,15 @@
+import { readFileSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
+import doctrine, { type Annotation } from "doctrine"
+import { marked } from "marked"
 import {
   HelperFunctionBuiltin,
   EXTERNAL_FUNCTION_COLLECTIONS,
-} from "../src/helpers/constants"
-import { readFileSync, writeFileSync } from "fs"
-import { marked } from "marked"
-import { join, dirname } from "path"
+} from "../src/helpers/constants.ts"
 
+const require = createRequire(import.meta.url)
 const helpers = require("@budibase/handlebars-helpers")
-import doctrine, { Annotation } from "doctrine"
 
 type BudibaseAnnotation = Annotation & {
   example?: string
@@ -28,7 +30,7 @@ type Manifest = {
   }
 }
 
-const FILENAME = join(__dirname, "..", "src", "manifest.json")
+const FILENAME = join(import.meta.dirname, "..", "src", "manifest.json")
 const outputJSON: Manifest = {}
 const ADDED_HELPERS = {
   date: {

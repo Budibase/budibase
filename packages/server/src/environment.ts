@@ -125,6 +125,8 @@ const environment = {
   SQL_ALIASING_DISABLE: process.env.SQL_ALIASING_DISABLE,
   // flags
   ALLOW_DEV_AUTOMATIONS: process.env.ALLOW_DEV_AUTOMATIONS,
+  DANGEROUSLY_ENABLE_BASH_AUTOMATIONS:
+    process.env.DANGEROUSLY_ENABLE_BASH_AUTOMATIONS,
   DISABLE_THREADING: process.env.DISABLE_THREADING,
   MAX_WORKER_RUNS: parseIntSafe(process.env.MAX_WORKER_RUNS),
   DISABLE_AUTOMATION_LOGS: process.env.DISABLE_AUTOMATION_LOGS,
@@ -191,6 +193,10 @@ const environment = {
     cleanVariables()
   },
   isTest: coreEnv.isTest,
+  isBashAutomationEnabled: (): boolean => {
+    const flag = environment.DANGEROUSLY_ENABLE_BASH_AUTOMATIONS
+    return !!environment.SELF_HOSTED && (flag === "true" || flag === "1")
+  },
   isJest: coreEnv.isJest,
   isDev: coreEnv.isDev,
   isProd: () => {

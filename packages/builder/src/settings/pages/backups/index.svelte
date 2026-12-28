@@ -100,6 +100,7 @@
       width: "auto",
     },
     actions: {
+      onAction: handleBackupAction,
       displayName: null,
       width: "auto",
     },
@@ -217,7 +218,7 @@
     }
   }
 
-  async function handleButtonClick({ detail }: CustomEvent<BackupTableAction>) {
+  async function handleBackupAction(detail: BackupTableAction) {
     if (detail.type === "backupDelete") {
       await backups.deleteBackup($workspaceStore.appId, detail.backupId)
       await fetchBackups({
@@ -350,7 +351,6 @@
             {customRenderers}
             placeholderText="No backups found"
             bind:selectedRows
-            on:buttonclick={handleButtonClick}
           />
           <div class="pagination">
             <Pagination

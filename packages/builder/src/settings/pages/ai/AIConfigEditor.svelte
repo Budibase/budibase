@@ -245,8 +245,8 @@
       model={draft.model}
       {providers}
       disabled={disableProviderOnEdit && isEdit}
-      on:providerChange={event => (draft.provider = event.detail || "")}
-      on:modelChange={event => (draft.model = event.detail)}
+      onProviderChange={provider => (draft.provider = provider || "")}
+      onModelChange={model => (draft.model = model)}
     />
 
     <Input

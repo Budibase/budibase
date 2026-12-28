@@ -13,7 +13,7 @@
   import { sdk, BUILDER_URLS } from "@budibase/shared-core"
   import { ConfigType, type RecaptchaConfig } from "@budibase/types"
   import { API } from "@/api"
-  import { writable, get } from "svelte/store"
+  import { getErrorMessage } from "@/helpers/errors"
   import { onMount } from "svelte"
   import LockedFeature from "@/pages/builder/_components/LockedFeature.svelte"
   import RouteActions from "@/settings/components/RouteActions.svelte"
@@ -21,27 +21,26 @@
 
   $redirect
 
-  let loading = false
+  let loading = $state(false)
 
   // Only admins allowed here
-  $: {
+  $effect(() => {
     if (!sdk.users.isAdmin($auth.user)) {
       $redirect(BUILDER_URLS.WORKSPACES)
     }
-  }
+  })
 
-  const values = writable<{ siteKey?: string; secretKey?: string }>({
+  let values = $state<{ siteKey?: string; secretKey?: string }>({
     siteKey: "",
     secretKey: "",
   })
 
-  $: configComplete = $values.siteKey && $values.secretKey
-  $: recaptchaEnabled = $licensing.recaptchaEnabled
+  const configComplete = $derived(values.siteKey && values.secretKey)
+  const recaptchaEnabled = $derived($licensing.recaptchaEnabled)
 
   async function saveConfig() {
-    const config = get(values)
     // shouldn't error under normal conditions
-    if (!config.siteKey || !config.secretKey) {
+    if (!values.siteKey || !values.secretKey) {
       throw new Error("Recaptcha config not completed")
     }
     try {
@@ -49,16 +48,16 @@
       let recaptchaConfig: RecaptchaConfig = {
         type: ConfigType.RECAPTCHA,
         config: {
-          siteKey: config.siteKey,
-          secretKey: config.secretKey,
+          siteKey: values.siteKey,
+          secretKey: values.secretKey,
         },
       }
       await API.saveConfig(recaptchaConfig)
       recaptchaStore.setAvailable(true)
       notifications.success(`Recaptcha configuration updated`)
-    } catch (err: any) {
+    } catch (err) {
       notifications.error(
-        err.message || "Failed to updated recaptcha configuration"
+        getErrorMessage(err) || "Failed to updated recaptcha configuration"
       )
     } finally {
       loading = false
@@ -70,10 +69,10 @@
       const recaptchaConfig = (await API.getConfig(
         ConfigType.RECAPTCHA
       )) as RecaptchaConfig
-      values.set({
+      values = {
         siteKey: recaptchaConfig.config.siteKey,
         secretKey: recaptchaConfig.config.secretKey,
-      })
+      }
     } catch (err) {
       // ignore - doesn't exist yet
     }
@@ -100,13 +99,13 @@
     <div class="fields">
       <div class="field">
         <Label size="L">Site key</Label>
-        <Input bind:value={$values.siteKey} disabled={!recaptchaEnabled} />
+        <Input bind:value={values.siteKey} disabled={!recaptchaEnabled} />
       </div>
       <div class="field">
         <Label size="L">Secret key</Label>
         <Input
           type="password"
-          bind:value={$values.secretKey}
+          bind:value={values.secretKey}
           disabled={!recaptchaEnabled}
         />
       </div>

@@ -1,6 +1,8 @@
 const mockDbAllDocs = jest.fn().mockResolvedValue({ rows: [] })
+const mockDbGet = jest.fn()
 const mockGetWorkspaceDB = jest.fn(() => ({
   allDocs: (...args: unknown[]) => mockDbAllDocs(...args),
+  get: (...args: unknown[]) => mockDbGet(...args),
 }))
 
 jest.mock("@budibase/backend-core", () => {
@@ -17,7 +19,7 @@ jest.mock("@budibase/backend-core", () => {
 
 import { BodyType } from "@budibase/types"
 import * as jsRunner from "../../../jsRunner"
-import { enrichContext, fetch } from "./queries"
+import { enrichContext, fetch, find } from "./queries"
 
 jest.mock("../../utils", () => ({
   getEnvironmentVariables: jest.fn(() => ({})),
@@ -26,6 +28,23 @@ jest.mock("../../utils", () => ({
 describe("queries SDK", () => {
   beforeAll(() => {
     jsRunner.init()
+  })
+
+  describe("find", () => {
+    beforeEach(() => {
+      jest.clearAllMocks()
+    })
+
+    it.each(["datasource_123", "datasource_plus_123", "ta_123"])(
+      "rejects wrong-type ID %s before reading the database",
+      async id => {
+        await expect(find(id)).rejects.toMatchObject({
+          message: "Query not found",
+          status: 404,
+        })
+        expect(mockDbGet).not.toHaveBeenCalled()
+      }
+    )
   })
 
   describe("fetch", () => {

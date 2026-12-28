@@ -18,6 +18,8 @@ Edit the Dockerfile in this directory amending the environment variables to suit
 The CUSTOM_DOMAIN variable will be used to request a certificate from LetsEncrypt and if successful you can point traffic to port 443. If you choose to use the CUSTOM_DOMAIN variable ensure that the DNS for your custom domain points to the public IP address where you are running Budibase - otherwise the certificate issuance will fail.
 If you have other arrangements for a proxy in front of the single image container you can omit the CUSTOM_DOMAIN environment variable and the request to LetsEncrypt will be skipped. You can then point traffic to port 80.
 
+Bash automation steps are disabled by default, including in saved automations. Setting `DANGEROUSLY_ENABLE_BASH_AUTOMATIONS` to `true` or `1` lets workspace Builders run commands with the app service's privileges and credentials. Only enable it if you trust all Builders with that access.
+
 The single image now runs LiteLLM with `store_model_in_db: true` by default, so a Postgres database is required. If `DATABASE_URL` is not supplied, the container starts an internal Postgres instance and persists it under `${DATA_DIR}/litellm/postgres`.
 
 To use an external Postgres instance for LiteLLM, set:
@@ -33,34 +35,11 @@ We would suggest building the image with 6GB of RAM and 20GB of free disk space 
 
 The guidance below is based on building the Budibase single image on Debian 11 and AlmaLinux 8. If you use another distro or OS you will need to amend the commands to suit.
 
-#### Install Node
-
-Budibase requires a more recent version of node (14+) than is available in the base Debian repos so:
-
-```
-curl -sL https://deb.nodesource.com/setup_16.x | sudo bash -
-apt install -y nodejs
-node -v
-```
-
-Install yarn and lerna:
-
-```
-npm install -g yarn jest lerna
-```
-
 #### Install Docker
 
 ```
 apt install -y docker.io
 ```
-
-Check the versions of each installed version. This process was tested with the version numbers below so YMMV using anything else:
-
-- Docker: 22.11.0
-- node: 16.15.1
-- yarn: 1.22.19
-- lerna: 5.1.4
 
 #### Get the Code
 
@@ -71,11 +50,20 @@ git clone https://github.com/Budibase/budibase.git
 cd budibase
 ```
 
-#### Setup Node
+#### Install Node and Yarn
 
-Node setup:
+From the repository root, use `nvm` to install and activate the Node.js version pinned in [`.nvmrc`](../../.nvmrc). Enable Corepack to use the Yarn version pinned in `package.json`.
 
+```sh
+nvm install
+nvm use
+npm install -g corepack@0.37.0
+corepack enable
 ```
+
+#### Build the packages
+
+```sh
 node ./hosting/scripts/setup.js
 yarn
 yarn build

@@ -5,15 +5,10 @@
 
   interface Props {
     typeFilter?: HomeType
-    variant?: "default" | "panel"
     onTypeChange?: (type: HomeType) => void
   }
 
-  let {
-    typeFilter = "all",
-    variant = "default",
-    onTypeChange = () => {},
-  }: Props = $props()
+  let { typeFilter = "all", onTypeChange = () => {} }: Props = $props()
 
   interface HomeFilterOption {
     label: string
@@ -30,7 +25,7 @@
   ]
 </script>
 
-<div class="filter" class:filter--panel={variant === "panel"}>
+<div class="filter">
   {#each tabOptions as option (option.value)}
     <span
       class="filter-tab"
@@ -58,12 +53,7 @@
   .filter {
     display: flex;
     gap: 4px;
-    padding: 4px;
     border-radius: var(--border-radius-s);
-    background: var(--spectrum-global-color-gray-100);
-  }
-
-  .filter--panel {
     background: transparent;
     padding: 0 4px;
   }
@@ -86,7 +76,7 @@
     height: auto;
   }
 
-  .filter--panel :global(.spectrum-ActionButton.is-selected) {
+  .filter :global(.spectrum-ActionButton.is-selected) {
     background: var(--spectrum-global-color-gray-200);
   }
 

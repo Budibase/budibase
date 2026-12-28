@@ -219,6 +219,7 @@ vi.mock("@/settings/pages/people/users/workspaceInviteUtils", () => ({
   dedupeUsersByEmail: vi.fn((userData: any) => userData),
 }))
 
+import { buildWorkspaceInvitePayload } from "@/settings/pages/people/users/workspaceInviteUtils"
 import InviteUsersModal from "./InviteUsersModal.svelte"
 
 describe("InviteUsersModal", () => {
@@ -290,6 +291,37 @@ describe("InviteUsersModal", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Invite users" })).toBeEnabled()
+    })
+  })
+
+  it("keeps the submitted workspace when selection changes during assignment", async () => {
+    assignExistingUsersToWorkspaceMock.mockImplementationOnce(
+      async userData => {
+        workspaceStore.set({ appId: "app_dev_456" })
+        return {
+          usersToInvite: userData.users,
+          addedToWorkspaceEmails: [],
+          assignedCount: 0,
+          failedCount: 0,
+        }
+      }
+    )
+    render(InviteUsersModal)
+    await fireEvent.input(getEmailInput(), {
+      target: { value: "new@example.com" },
+    })
+    await fireEvent.blur(getEmailInput())
+    await fireEvent.click(screen.getByRole("button", { name: "Invite users" }))
+
+    await waitFor(() => {
+      expect(buildWorkspaceInvitePayload).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ email: "new@example.com" }),
+        ]),
+        [],
+        "app_123",
+        true
+      )
     })
   })
 

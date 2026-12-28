@@ -69,7 +69,11 @@
 
 ## GitHub
 
-- When asked to upload video attachments to a PR, do it inline and use the gh CLI.
+- Upload videos inline with `gh pr edit <number> --attach ./demo.mp4`. This
+  appends a video player to the existing PR description. To place it within
+  the description, include `![Demo](./demo.mp4)` in the full body and pass
+  `--body-file body.md` alongside `--attach ./demo.mp4`. Check
+  `gh pr edit --help` for attachment support. No media branch is needed.
 - Never create an issue unless explicitly asked to do so.
 
 ## Git
@@ -148,7 +152,7 @@ See the [public Cloud hotfix release flow](https://github.com/Budibase/budibase-
 ### Starting the dev environment
 
 1. Docker must be running before `yarn dev`. The dev stack (CouchDB, Redis, MinIO, Nginx, optionally LiteLLM) is started automatically by `yarn dev` via `packages/server/scripts/dev/manage.js`.
-2. `yarn dev` runs: `dev:init` (generates `.env`), `kill-all` (frees ports), `prebuild`, then starts server + worker + builder via `lerna run --stream dev`.
+2. `yarn dev` runs: `dev:init` (generates `.env`), `kill-all` (frees ports), `clean:build`, then starts server + worker + builder via `lerna run --stream dev`.
 3. The worker listens on port **4002** (set by `WORKER_PORT` in `.env`), not 4003. Health check: `curl http://localhost:4002/health`.
 4. Server health check: `curl http://localhost:4001/health`.
 5. Full app is accessible at `http://localhost:10000` via the Nginx proxy.

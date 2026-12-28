@@ -56,7 +56,7 @@ describe("check public API security", () => {
     await appUserRequest.rows.search(table._id!, {}, { status: 403 })
   })
 
-  it("should re-direct when using cookie", async () => {
+  it("should reject a browser API request with a non-builder cookie", async () => {
     const headers = await config.login({
       userId: appUser._id!,
       builder: false,
@@ -72,7 +72,7 @@ describe("check public API security", () => {
           table._id!,
           { query: {} },
           {
-            status: 302,
+            status: 403,
           }
         )
       }

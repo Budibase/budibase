@@ -1,6 +1,7 @@
-import { PWAManifestImage } from "@budibase/types"
 import qs from "querystring"
+import type { PWAManifestImage } from "@budibase/types"
 import { DEFAULT_TENANT_ID, getTenantId } from "../../context"
+import { getDevWorkspaceID, getProdWorkspaceID } from "../../docIds/conversions"
 import env from "../../environment"
 import * as cloudfront from "../cloudfront"
 import * as objectStore from "../objectStore"
@@ -43,25 +44,86 @@ export async function getAppFileUrl(s3Key: string) {
   }
 }
 
-export async function enrichPWAImages(
-  images: PWAManifestImage[]
-): Promise<PWAManifestImage[]> {
-  if (images.length === 0) {
-    return []
+const getAbsoluteAppFilePrefix = () => {
+  if (env.CLOUDFRONT_CDN) {
+    return cloudfront.getUrl("")
   }
+  if (env.MINIO_ENABLED) {
+    return undefined
+  }
+  // ObjectStore uses path-style S3 URLs with the bucket before the key.
+  const endpoint = new URL(
+    env.MINIO_URL || `https://s3.${env.AWS_REGION}.amazonaws.com`
+  )
+  return `${endpoint.href.replace(/\/$/, "")}/${env.APPS_BUCKET_NAME}/`
+}
 
-  try {
-    return await Promise.all(
-      images.map(async image => {
-        return {
-          ...image,
-          src: await getAppFileUrl(image.src),
-          type: image.type || "image/png",
-        }
-      })
-    )
-  } catch (error) {
-    console.error("Error enriching PWA images:", error)
-    return images
+const getPWAIconKey = (src: string) => {
+  const signedIcon = objectStore.extractBucketAndPath(src)
+  if (signedIcon) {
+    return signedIcon.bucket === env.APPS_BUCKET_NAME
+      ? decodeURIComponent(signedIcon.path)
+      : undefined
   }
+  if (!/^https?:\/\//i.test(src)) {
+    return src
+  }
+  const prefix = getAbsoluteAppFilePrefix()
+  if (!prefix || !src.startsWith(prefix)) {
+    return undefined
+  }
+  return decodeURIComponent(src.slice(prefix.length).split("?")[0])
+}
+
+export function getPWAIconSource({
+  src,
+  workspaceId,
+}: {
+  src: string
+  workspaceId: string
+}): string | undefined {
+  try {
+    const key = getPWAIconKey(src)
+    if (!key || !/\.(png|jpe?g|webp)$/i.test(key)) {
+      return undefined
+    }
+
+    const sanitizedKey = objectStore.sanitizeKey(key)
+    const prodWorkspaceId = getProdWorkspaceID(workspaceId)
+    const prefix = `${prodWorkspaceId}/pwa/`
+    const devPrefix = `${getDevWorkspaceID(prodWorkspaceId)}/pwa/`
+    const normalizedKey = key.startsWith(devPrefix)
+      ? `${prefix}${key.slice(devPrefix.length)}`
+      : key
+    if (sanitizedKey === normalizedKey && sanitizedKey.startsWith(prefix)) {
+      return sanitizedKey
+    }
+  } catch (_error) {
+    return undefined
+  }
+  return undefined
+}
+
+export async function enrichPWAImages({
+  images,
+  workspaceId,
+}: {
+  images: PWAManifestImage[]
+  workspaceId: string
+}): Promise<PWAManifestImage[]> {
+  const validImages = images.flatMap(image => {
+    const src = getPWAIconSource({ src: image.src, workspaceId })
+    return src ? [{ ...image, src }] : []
+  })
+
+  const signedImages = await Promise.allSettled(
+    validImages.map(async image => ({
+      ...image,
+      src: await getAppFileUrl(image.src),
+      type: image.type || "image/png",
+    }))
+  )
+  return signedImages.flatMap(result =>
+    result.status === "fulfilled" ? [result.value] : []
+  )
 }

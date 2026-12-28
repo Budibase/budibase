@@ -11,22 +11,31 @@
   import { downloadFile } from "@budibase/frontend-core"
   import { createValidationStore } from "@budibase/frontend-core/src/utils/validation/yup"
   import { sdk } from "@budibase/shared-core"
+  import { getErrorMessage } from "@/helpers/errors"
 
-  export let appId: string
-  export let published
-  let includeInternalTablesRows = true
-  let encrypt = true
+  interface Props {
+    appId: string
+    published: boolean
+  }
 
-  let password: string | null = null
+  let { appId, published }: Props = $props()
+  let includeInternalTablesRows = $state(true)
+  let encrypt = $state(true)
+
+  let password = $state<string | null>(null)
   const validation = createValidationStore()
   validation.addValidatorType("password", "password", true, { minLength: 12 })
-  $: validation.observe("password", password)
+  $effect(() => {
+    validation.observe("password", password)
+  })
 
-  const Step = { CONFIG: "config", SET_PASSWORD: "set_password" }
-  let currentStep = Step.CONFIG
+  const Step = { CONFIG: "config", SET_PASSWORD: "set_password" } as const
+  let currentStep = $state<(typeof Step)[keyof typeof Step]>(Step.CONFIG)
 
-  $: exportButtonText = published ? "Export published" : "Export latest"
-  $: stepConfig = {
+  const exportButtonText = $derived(
+    published ? "Export published" : "Export latest"
+  )
+  const stepConfig = $derived({
     [Step.CONFIG]: {
       title: published
         ? `Export published workspace`
@@ -54,7 +63,7 @@
       },
       isValid: $validation.valid,
     },
-  }
+  })
 
   const exportWorkspace = async () => {
     const id = published
@@ -70,9 +79,9 @@
       if (!downloaded) {
         notifications.error(`Error exporting the workspace.`)
       }
-    } catch (error: any) {
+    } catch (error) {
       notifications.error(
-        error.message || `Error downloading the exported workspace`
+        getErrorMessage(error) || "Error downloading the exported workspace"
       )
     }
   }

@@ -231,12 +231,17 @@ fileContentTests:
     expectedContents:
       - "dir=DATA_DIR/search"
 
-  # runner.sh renders exactly these two variables with envsubst.
   - name: "nginx config keeps its rate limit placeholders"
     path: "/etc/nginx/nginx.conf"
     expectedContents:
       - '\$\{PROXY_RATE_LIMIT_API_PER_SECOND\}'
       - '\$\{PROXY_RATE_LIMIT_WEBHOOKS_PER_SECOND\}'
+
+  - name: "signed file types use the configured plugin bucket"
+    path: "/etc/nginx/signed-file-types.conf.template"
+    expectedContents:
+      - '\$\{PLUGIN_BUCKET_NAME\}'
+      - 'application/octet-stream'
 
   - name: "litellm stores models in the database"
     path: "/litellm/config.yaml"

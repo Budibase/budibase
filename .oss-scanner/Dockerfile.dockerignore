@@ -1,0 +1,7 @@
+.git
+.nx
+node_modules
+packages/*/node_modules
+packages/*/dist
+packages/server/builder
+packages/server/client

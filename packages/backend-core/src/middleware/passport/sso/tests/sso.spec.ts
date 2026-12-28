@@ -177,6 +177,17 @@ describe("sso", () => {
           )
         })
 
+        it("rejects inactive users before saving", async () => {
+          existingUser.status = UserStatus.INACTIVE
+
+          await sso.authenticate(details, false, mockDone, mockSaveUser)
+
+          expect(mockSaveUser).not.toHaveBeenCalled()
+          expect(mockDone).toHaveBeenCalledWith(undefined, null, {
+            message: "Invalid credentials",
+          })
+        })
+
         it("syncs and authenticates the user", async () => {
           const ssoUser = structures.users.ssoUser({
             user: existingUser,
@@ -205,6 +216,17 @@ describe("sso", () => {
         beforeEach(() => {
           existingUser._id = "us_" + details.userId
           users.getById.mockReturnValueOnce(Promise.resolve(existingUser))
+        })
+
+        it("rejects inactive users before saving", async () => {
+          existingUser.status = UserStatus.INACTIVE
+
+          await sso.authenticate(details, false, mockDone, mockSaveUser)
+
+          expect(mockSaveUser).not.toHaveBeenCalled()
+          expect(mockDone).toHaveBeenCalledWith(undefined, null, {
+            message: "Invalid credentials",
+          })
         })
 
         it("syncs and authenticates the user", async () => {
@@ -593,6 +615,26 @@ describe("sso", () => {
         expect(getErrorMessage()).toContain(
           "Email verification is required to accept this invite."
         )
+      })
+
+      it("rejects an inactive account found after a concurrent invite claim", async () => {
+        details.emailVerified = true
+        mockInvite.getCode.mockReset()
+        mockInvite.getCode.mockRejectedValueOnce(new Error("invalid invite"))
+        users.getById.mockResolvedValueOnce(
+          structures.users.user({
+            _id: "us_" + details.userId,
+            email: details.email,
+            status: UserStatus.INACTIVE,
+          })
+        )
+
+        await sso.authenticate(details, false, mockDone, mockSaveUser)
+
+        expect(mockSaveUser).not.toHaveBeenCalled()
+        expect(mockDone).toHaveBeenCalledWith(undefined, null, {
+          message: "Invalid credentials",
+        })
       })
 
       it("reuses the account when the same identity's own concurrent login already claimed the invite", async () => {

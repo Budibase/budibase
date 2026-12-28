@@ -35,7 +35,6 @@ import {
   TriggerAutomationStepOutputs,
   UpdateRowStepInputs,
   UpdateRowStepOutputs,
-  OutgoingWebhookStepInputs,
   ExternalAppStepOutputs,
   DiscordStepInputs,
   SlackStepInputs,
@@ -147,10 +146,6 @@ export type ActionImplementations<T extends Hosting> = {
   [AutomationActionStepId.UPDATE_ROW]: ActionImplementation<
     UpdateRowStepInputs,
     UpdateRowStepOutputs
-  >
-  [AutomationActionStepId.OUTGOING_WEBHOOK]: ActionImplementation<
-    OutgoingWebhookStepInputs,
-    ExternalAppStepOutputs
   >
   [AutomationActionStepId.discord]: ActionImplementation<
     DiscordStepInputs,
@@ -276,47 +271,45 @@ export type AutomationStepInputs<T extends AutomationActionStepId> =
                               ? TriggerAutomationStepInputs
                               : T extends AutomationActionStepId.UPDATE_ROW
                                 ? UpdateRowStepInputs
-                                : T extends AutomationActionStepId.OUTGOING_WEBHOOK
-                                  ? OutgoingWebhookStepInputs
-                                  : T extends AutomationActionStepId.discord
-                                    ? DiscordStepInputs
-                                    : T extends AutomationActionStepId.slack
-                                      ? SlackStepInputs
-                                      : T extends AutomationActionStepId.zapier
-                                        ? ZapierStepInputs
-                                        : T extends AutomationActionStepId.integromat
-                                          ? MakeIntegrationInputs
-                                          : T extends AutomationActionStepId.n8n
-                                            ? n8nStepInputs
-                                            : T extends AutomationActionStepId.EXECUTE_BASH
-                                              ? BashStepInputs
-                                              : T extends AutomationActionStepId.OPENAI
-                                                ? OpenAIStepInputs
-                                                : T extends AutomationActionStepId.LOOP
-                                                  ? LoopStepInputs
-                                                  : T extends AutomationActionStepId.BRANCH
-                                                    ? BranchStepInputs
-                                                    : T extends AutomationActionStepId.CLASSIFY_CONTENT
-                                                      ? ClassifyContentStepInputs
-                                                      : T extends AutomationActionStepId.PROMPT_LLM
-                                                        ? PromptLLMStepInputs
-                                                        : T extends AutomationActionStepId.TRANSLATE
-                                                          ? TranslateStepInputs
-                                                          : T extends AutomationActionStepId.SUMMARISE
-                                                            ? SummariseStepInputs
-                                                            : T extends AutomationActionStepId.GENERATE_TEXT
-                                                              ? GenerateTextStepInputs
-                                                              : T extends AutomationActionStepId.EXTRACT_FILE_DATA
-                                                                ? ExtractFileDataStepInputs
-                                                                : T extends AutomationActionStepId.EXTRACT_STATE
-                                                                  ? ExtractStateStepInputs
-                                                                  : T extends AutomationActionStepId.LOOP_V2
-                                                                    ? LoopV2StepInputs
-                                                                    : T extends AutomationActionStepId.AGENT
-                                                                      ? AgentStepInputs
-                                                                      : T extends AutomationActionStepId.ESCALATION
-                                                                        ? EscalationStepInputs
-                                                                        : never
+                                : T extends AutomationActionStepId.discord
+                                  ? DiscordStepInputs
+                                  : T extends AutomationActionStepId.slack
+                                    ? SlackStepInputs
+                                    : T extends AutomationActionStepId.zapier
+                                      ? ZapierStepInputs
+                                      : T extends AutomationActionStepId.integromat
+                                        ? MakeIntegrationInputs
+                                        : T extends AutomationActionStepId.n8n
+                                          ? n8nStepInputs
+                                          : T extends AutomationActionStepId.EXECUTE_BASH
+                                            ? BashStepInputs
+                                            : T extends AutomationActionStepId.OPENAI
+                                              ? OpenAIStepInputs
+                                              : T extends AutomationActionStepId.LOOP
+                                                ? LoopStepInputs
+                                                : T extends AutomationActionStepId.BRANCH
+                                                  ? BranchStepInputs
+                                                  : T extends AutomationActionStepId.CLASSIFY_CONTENT
+                                                    ? ClassifyContentStepInputs
+                                                    : T extends AutomationActionStepId.PROMPT_LLM
+                                                      ? PromptLLMStepInputs
+                                                      : T extends AutomationActionStepId.TRANSLATE
+                                                        ? TranslateStepInputs
+                                                        : T extends AutomationActionStepId.SUMMARISE
+                                                          ? SummariseStepInputs
+                                                          : T extends AutomationActionStepId.GENERATE_TEXT
+                                                            ? GenerateTextStepInputs
+                                                            : T extends AutomationActionStepId.EXTRACT_FILE_DATA
+                                                              ? ExtractFileDataStepInputs
+                                                              : T extends AutomationActionStepId.EXTRACT_STATE
+                                                                ? ExtractStateStepInputs
+                                                                : T extends AutomationActionStepId.LOOP_V2
+                                                                  ? LoopV2StepInputs
+                                                                  : T extends AutomationActionStepId.AGENT
+                                                                    ? AgentStepInputs
+                                                                    : T extends AutomationActionStepId.ESCALATION
+                                                                      ? EscalationStepInputs
+                                                                      : never
 
 export type AutomationStepOutputs<T extends AutomationActionStepId> =
   T extends AutomationActionStepId.COLLECT
@@ -349,43 +342,41 @@ export type AutomationStepOutputs<T extends AutomationActionStepId> =
                               ? TriggerAutomationStepOutputs
                               : T extends AutomationActionStepId.UPDATE_ROW
                                 ? UpdateRowStepOutputs
-                                : T extends AutomationActionStepId.OUTGOING_WEBHOOK
+                                : T extends AutomationActionStepId.discord
                                   ? ExternalAppStepOutputs
-                                  : T extends AutomationActionStepId.discord
+                                  : T extends AutomationActionStepId.slack
                                     ? ExternalAppStepOutputs
-                                    : T extends AutomationActionStepId.slack
-                                      ? ExternalAppStepOutputs
-                                      : T extends AutomationActionStepId.zapier
-                                        ? ZapierStepOutputs
-                                        : T extends AutomationActionStepId.integromat
-                                          ? ExternalAppStepOutputs
-                                          : T extends AutomationActionStepId.EXECUTE_BASH
-                                            ? BashStepOutputs
-                                            : T extends AutomationActionStepId.OPENAI
-                                              ? OpenAIStepOutputs
-                                              : T extends AutomationActionStepId.LOOP
-                                                ? BaseAutomationOutputs
-                                                : T extends AutomationActionStepId.CLASSIFY_CONTENT
-                                                  ? ClassifyContentStepOutputs
-                                                  : T extends AutomationActionStepId.PROMPT_LLM
-                                                    ? PromptLLMStepOutputs
-                                                    : T extends AutomationActionStepId.TRANSLATE
-                                                      ? TranslateStepOutputs
-                                                      : T extends AutomationActionStepId.SUMMARISE
-                                                        ? SummariseStepOutputs
-                                                        : T extends AutomationActionStepId.GENERATE_TEXT
-                                                          ? GenerateTextStepOutputs
-                                                          : T extends AutomationActionStepId.EXTRACT_FILE_DATA
-                                                            ? ExtractFileDataStepOutputs
-                                                            : T extends AutomationActionStepId.EXTRACT_STATE
-                                                              ? ExtractStateStepOutputs
-                                                              : T extends AutomationActionStepId.LOOP_V2
-                                                                ? LoopV2StepOutputs
-                                                                : T extends AutomationActionStepId.AGENT
-                                                                  ? AgentStepOutputs
-                                                                  : T extends AutomationActionStepId.ESCALATION
-                                                                    ? EscalationStepOutputs
-                                                                    : never
+                                    : T extends AutomationActionStepId.zapier
+                                      ? ZapierStepOutputs
+                                      : T extends AutomationActionStepId.integromat
+                                        ? ExternalAppStepOutputs
+                                        : T extends AutomationActionStepId.EXECUTE_BASH
+                                          ? BashStepOutputs
+                                          : T extends AutomationActionStepId.OPENAI
+                                            ? OpenAIStepOutputs
+                                            : T extends AutomationActionStepId.LOOP
+                                              ? BaseAutomationOutputs
+                                              : T extends AutomationActionStepId.CLASSIFY_CONTENT
+                                                ? ClassifyContentStepOutputs
+                                                : T extends AutomationActionStepId.PROMPT_LLM
+                                                  ? PromptLLMStepOutputs
+                                                  : T extends AutomationActionStepId.TRANSLATE
+                                                    ? TranslateStepOutputs
+                                                    : T extends AutomationActionStepId.SUMMARISE
+                                                      ? SummariseStepOutputs
+                                                      : T extends AutomationActionStepId.GENERATE_TEXT
+                                                        ? GenerateTextStepOutputs
+                                                        : T extends AutomationActionStepId.EXTRACT_FILE_DATA
+                                                          ? ExtractFileDataStepOutputs
+                                                          : T extends AutomationActionStepId.EXTRACT_STATE
+                                                            ? ExtractStateStepOutputs
+                                                            : T extends AutomationActionStepId.LOOP_V2
+                                                              ? LoopV2StepOutputs
+                                                              : T extends AutomationActionStepId.AGENT
+                                                                ? AgentStepOutputs
+                                                                : T extends AutomationActionStepId.ESCALATION
+                                                                  ? EscalationStepOutputs
+                                                                  : never
 
 export interface AutomationStepInputSettings {
   continueOnError?: boolean
@@ -437,9 +428,6 @@ export type TriggerAutomationRunStep =
 
 export type UpdateRowStep =
   AutomationStepSchema<AutomationActionStepId.UPDATE_ROW>
-
-export type OutgoingWebhookStep =
-  AutomationStepSchema<AutomationActionStepId.OUTGOING_WEBHOOK>
 
 export type DiscordStep = AutomationStepSchema<AutomationActionStepId.discord>
 
@@ -507,7 +495,6 @@ export type AutomationStep =
   | ServerLogStep
   | TriggerAutomationRunStep
   | UpdateRowStep
-  | OutgoingWebhookStep
   | DiscordStep
   | SlackStep
   | ZapierStep

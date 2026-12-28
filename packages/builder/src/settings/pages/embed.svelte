@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte"
   import {
     Layout,
     Button,
@@ -22,11 +23,10 @@
   import { workspaceStore, workspaceAppStore } from "@/stores/builder"
   import { licensing } from "@/stores/portal/licensing"
   import LockedFeature from "@/pages/builder/_components/LockedFeature.svelte"
-  import { onMount } from "svelte"
 
-  let selectedApp: UIWorkspaceApp | undefined
+  let selectedApp = $state.raw<UIWorkspaceApp>()
 
-  $: allowedOrigins = $workspaceStore.embedAllowedOrigins || []
+  const allowedOrigins = $derived($workspaceStore.embedAllowedOrigins || [])
 
   const updateAllowedOrigins = async (origins: string[]) => {
     try {
@@ -43,16 +43,16 @@
     { label: "HS256 (shared secret)", value: "HS256" },
   ]
 
-  let ssoEnabled = false
-  let ssoAlgorithm: EmbedSSOAlgorithm = "ES256"
-  let ssoKey = ""
-  let ssoAudience = ""
-  let ssoIssuer = ""
-  let ssoEmailClaim = ""
+  let ssoEnabled = $state(false)
+  let ssoAlgorithm = $state<EmbedSSOAlgorithm>("ES256")
+  let ssoKey = $state("")
+  let ssoAudience = $state("")
+  let ssoIssuer = $state("")
+  let ssoEmailClaim = $state("")
   // whether a key is already stored (server returns it masked)
-  let ssoKeySet = false
+  let ssoKeySet = $state(false)
   // the algorithm the stored key was created for
-  let originalAlgorithm: EmbedSSOAlgorithm = "ES256"
+  let originalAlgorithm = $state<EmbedSSOAlgorithm>("ES256")
 
   onMount(() => {
     const config = $workspaceStore.embedSSO
@@ -67,10 +67,12 @@
     }
   })
 
-  $: isSecretAlgorithm = ssoAlgorithm === "HS256"
+  const isSecretAlgorithm = $derived(ssoAlgorithm === "HS256")
   // the stored key is tied to its algorithm, so it can only be reused while the
   // algorithm is unchanged - otherwise a new key must be entered
-  $: canReuseStoredKey = ssoKeySet && ssoAlgorithm === originalAlgorithm
+  const canReuseStoredKey = $derived(
+    ssoKeySet && ssoAlgorithm === originalAlgorithm
+  )
 
   const onSSOToggle = () => {
     if (!$licensing.embedAuthEnabled) {
@@ -118,20 +120,24 @@
     }
   }
 
-  $: filteredApps = $workspacesStore.apps.filter(
-    app => app.devId == $workspaceStore.appId
+  const workspace = $derived(
+    $workspacesStore.apps.find(app => app.devId === $workspaceStore.appId)
   )
-  $: workspace = filteredApps[0]
-  $: workspaceBaseUrl = `${window.origin}/embed${workspace?.url}`
-  $: workspaceUrl =
+  const workspaceBaseUrl = $derived(`${window.origin}/embed${workspace?.url}`)
+  const workspaceUrl = $derived(
     !selectedApp || selectedApp?.isDefault
       ? workspaceBaseUrl
       : `${workspaceBaseUrl}${selectedApp.url}`
-  $: appDeployed = workspace?.status === AppStatus.DEPLOYED
-  $: defaultApp = $workspaceAppStore.workspaceApps.find(a => a.isDefault)
-  $: embedTitle = selectedApp?.name || workspace?.name || ""
+  )
+  const appDeployed = $derived(workspace?.status === AppStatus.DEPLOYED)
+  const defaultApp = $derived(
+    $workspaceAppStore.workspaceApps.find(a => a.isDefault)
+  )
+  const embedTitle = $derived(selectedApp?.name || workspace?.name || "")
 
-  $: embed = `<iframe title="${embedTitle}" width="800" height="600" frameborder="0" allow="clipboard-write;camera;geolocation;fullscreen" src="${workspaceUrl}"> </iframe>`
+  const embed = $derived(
+    `<iframe title="${embedTitle}" width="800" height="600" frameborder="0" allow="clipboard-write;camera;geolocation;fullscreen" src="${workspaceUrl}"> </iframe>`
+  )
 </script>
 
 <Layout noPadding>

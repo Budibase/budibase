@@ -7,6 +7,7 @@ import {
 import { automations as sharedAutomations } from "@budibase/shared-core"
 import {
   Automation,
+  DocumentType,
   EmailTriggerAuthType,
   EmailTriggerInputs,
   MetadataType,
@@ -19,6 +20,7 @@ import automations from "."
 import cloneDeep from "lodash/cloneDeep"
 import { generateAutomationID, getAutomationParams } from "../../../db/utils"
 import { deleteEntityMetadata } from "../../../utilities"
+import { assertDocumentIdType } from "../../../utilities/documentId"
 import { deleteAutomationMailboxState } from "../../../automations/email/state"
 import { isMaskedPassword, PASSWORD_DISPLAY_MASK } from "./utils"
 
@@ -126,6 +128,7 @@ export async function create(automation: Automation) {
   if (!automation._id) {
     automation._id = generateAutomationID()
   }
+  assertDocumentIdType(automation._id, DocumentType.AUTOMATION)
 
   automation.type = "automation"
   automation = hydrateAutomationSecrets(automation)
@@ -150,6 +153,7 @@ export async function update(automation: Automation) {
   if (!automation._id || !automation._rev) {
     throw new HTTPError("_id or _rev fields missing", 400)
   }
+  assertDocumentIdType(automation._id, DocumentType.AUTOMATION)
 
   const db = getDb()
 
@@ -194,6 +198,7 @@ export async function update(automation: Automation) {
 }
 
 export async function remove(automationId: string, rev: string) {
+  assertDocumentIdType(automationId, DocumentType.AUTOMATION)
   const db = getDb()
   const existing = await db.get<Automation>(automationId)
   await checkForWebhooks({

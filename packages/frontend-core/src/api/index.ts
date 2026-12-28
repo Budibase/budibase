@@ -170,7 +170,11 @@ export const createAPIClient = (config: APIClientConfig = {}): APIClient => {
       headers["Content-Type"] = "application/json"
     }
     if (config?.attachHeaders) {
-      config.attachHeaders(headers, { url, method })
+      config.attachHeaders(headers, {
+        url,
+        method,
+        workspaceId: callConfig.workspaceId,
+      })
     }
 
     // Build request body

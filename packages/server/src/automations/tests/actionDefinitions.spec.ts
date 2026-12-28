@@ -1,8 +1,9 @@
-import { PluginType } from "@budibase/types"
-import env, { setEnv } from "../../environment"
+import { AutomationActionStepId, PluginType } from "@budibase/types"
+import env, { setEnv, withEnv } from "../../environment"
 import sdk from "../../sdk"
 import { getAction, getActionDefinitions } from "../actions"
 import { getAutomationPlugin } from "../../utilities/fileSystem"
+import { run as runBash } from "../steps/bash"
 
 jest.mock("../../sdk", () => ({
   plugins: {
@@ -35,6 +36,61 @@ describe("getActionDefinitions", () => {
       restoreEnv()
     }
   })
+
+  it.each([
+    { selfHosted: "1", flag: undefined },
+    { selfHosted: "1", flag: "false" },
+    { selfHosted: "1", flag: "0" },
+    { selfHosted: "1", flag: "invalid" },
+    { selfHosted: undefined, flag: "true" },
+    { selfHosted: undefined, flag: "1" },
+  ])(
+    "blocks Bash for SELF_HOSTED=$selfHosted and flag=$flag",
+    async ({ selfHosted, flag }) => {
+      mockPluginFetch.mockResolvedValue([
+        { schema: { schema: { stepId: AutomationActionStepId.EXECUTE_BASH } } },
+      ])
+
+      await withEnv(
+        { SELF_HOSTED: selfHosted, DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: flag },
+        async () => {
+          const definitions = await getActionDefinitions()
+
+          expect(definitions.EXECUTE_BASH).toBeUndefined()
+          expect(
+            await getAction(AutomationActionStepId.EXECUTE_BASH)
+          ).toBeUndefined()
+          await expect(
+            runBash({
+              inputs: { command: "echo", args: ["hello"] },
+              context: {},
+            })
+          ).rejects.toThrow("Bash automation steps are disabled")
+        }
+      )
+    }
+  )
+
+  it.each(["true", "1"])(
+    "exposes Bash when explicitly enabled with %s",
+    async flag => {
+      mockPluginFetch.mockResolvedValue([])
+      await withEnv(
+        {
+          SELF_HOSTED: "1",
+          DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: flag,
+        },
+        async () => {
+          const definitions = await getActionDefinitions()
+
+          expect(definitions.EXECUTE_BASH).toBeDefined()
+          expect(await getAction(AutomationActionStepId.EXECUTE_BASH)).toBe(
+            runBash
+          )
+        }
+      )
+    }
+  )
 
   it("includes the agent action", async () => {
     const restoreEnv = setEnv({ SELF_HOSTED: undefined })

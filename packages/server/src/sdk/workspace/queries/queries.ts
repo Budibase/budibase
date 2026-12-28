@@ -1,4 +1,5 @@
-import { context } from "@budibase/backend-core"
+import { context, HTTPError } from "@budibase/backend-core"
+import { isQueryId } from "@budibase/shared-core"
 import {
   findHBSBlocks,
   isJSBinding,
@@ -253,6 +254,9 @@ function enrichQueries(input: any) {
 }
 
 export async function find(queryId: string) {
+  if (!isQueryId(queryId)) {
+    throw new HTTPError("Query not found", 404)
+  }
   const db = context.getWorkspaceDB()
   const workspaceId = context.getWorkspaceId()
   const query = enrichQueries(await db.get(queryId))

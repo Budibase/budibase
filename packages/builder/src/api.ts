@@ -13,18 +13,12 @@ import { withProjectAssignmentNotification } from "./helpers/projectAssignmentRe
 const newClient = (opts?: { production?: boolean }): APIClient => {
   const client = createAPIClient({
     attachHeaders: (headers, request) => {
-      const isWorkspaceDeleteRequest =
-        request?.method === "DELETE" &&
-        /^\/api\/applications\/app_dev_/.test(request.url)
-
-      // Attach the workspace ID header from the store.
-      const workspaceId = get(workspaceStore).appId
+      const workspaceId = request?.workspaceId ?? get(workspaceStore).appId
       if (workspaceId) {
-        if (!isWorkspaceDeleteRequest) {
-          headers[Header.WORKSPACE_ID] = opts?.production
+        headers[Header.WORKSPACE_ID] =
+          opts?.production && !request?.workspaceId
             ? sdk.workspaces.getProdWorkspaceID(workspaceId)
             : workspaceId
-        }
         headers[Header.CLIENT] = ClientHeader.BUILDER
       }
 

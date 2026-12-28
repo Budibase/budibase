@@ -4,11 +4,14 @@ import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { basicTable } from "../../../tests/utilities/structures"
 import * as automation from "../../index"
 import { createAutomationBuilder } from "../utilities/AutomationTestBuilder"
+import { setEnv } from "../../../environment"
 
 describe("Lead and incident intake automations", () => {
   const config = new TestConfiguration()
+  let restoreEnv: () => void
 
   beforeAll(async () => {
+    restoreEnv = setEnv({ DANGEROUSLY_ENABLE_BASH_AUTOMATIONS: "true" })
     await config.init()
     await automation.init()
   })
@@ -20,6 +23,7 @@ describe("Lead and incident intake automations", () => {
   afterAll(async () => {
     await automation.shutdown()
     config.end()
+    restoreEnv()
   })
 
   it("turns command output into routed onboarding rows", async () => {

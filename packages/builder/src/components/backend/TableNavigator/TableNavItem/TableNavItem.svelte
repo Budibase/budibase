@@ -15,14 +15,13 @@
   import { DB_TYPE_EXTERNAL } from "@/constants/backend"
   import FavouriteResourceButton from "@/pages/builder/_components/FavouriteResourceButton.svelte"
   import {
-    FeatureFlag,
     WorkspaceResource,
     type Table,
     type UpdateProjectAssignmentRequest,
   } from "@budibase/types"
   import AssignProjectModal from "@/components/projects/AssignProjectModal.svelte"
   import { saveProjectAssignment } from "@/components/projects/assignments"
-  import { auth, featureFlags, projectsStore } from "@/stores/portal"
+  import { auth, projectsStore } from "@/stores/portal"
   import { getErrorMessage } from "@/helpers/errors"
   import type { MenuItem } from "@/types"
 
@@ -45,9 +44,7 @@
   let assignProjectModalKey = 0
 
   $: favourite = tableId ? $favourites[tableId] : undefined
-  $: projectsEnabled = $featureFlags[FeatureFlag.PROJECTS]
   $: canAssignProject =
-    projectsEnabled &&
     $projectsStore.length > 0 &&
     tableId !== TableNames.USERS &&
     table?.sourceType !== DB_TYPE_EXTERNAL

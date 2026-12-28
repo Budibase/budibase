@@ -1,4 +1,13 @@
-<script>
+<script lang="ts">
+  import { onMount } from "svelte"
+  import {
+    Feature,
+    MonthlyQuotaName,
+    type StaticQuotaName,
+    PlanType,
+  } from "@budibase/types"
+  import { sdk, helpers } from "@budibase/shared-core"
+  import { getErrorMessage } from "@/helpers/errors"
   import {
     Body,
     Heading,
@@ -9,202 +18,119 @@
     TooltipWrapper,
     Button,
   } from "@budibase/bbui"
-  import { Feature } from "@budibase/types"
-  import { onMount } from "svelte"
   import { admin } from "@/stores/portal/admin"
   import { auth } from "@/stores/portal/auth"
   import { licensing } from "@/stores/portal/licensing"
-  import { Constants } from "@budibase/frontend-core"
   import { Usage } from "@/components/usage"
   import { PlanModel } from "@/constants"
-  import { sdk, helpers } from "@budibase/shared-core"
   import { getFormattedPlanName } from "@/helpers/planTitle"
 
-  let staticUsage = []
-  let monthlyUsage = []
-  let cancelAt
-  let loaded = false
-  let textRows = []
-  let daysRemainingInMonth
-  let primaryActionText
-
+  let loaded = $state(false)
   const { accountPortalUpgradeUrl, accountPortalBillingUrl } = helpers
-
-  $: upgradeUrl = accountPortalUpgradeUrl($admin.accountPortalUrl)
-  $: manageUrl = accountPortalBillingUrl($admin.accountPortalUrl)
+  const upgradeUrl = $derived(accountPortalUpgradeUrl($admin.accountPortalUrl))
+  const manageUrl = $derived(accountPortalBillingUrl($admin.accountPortalUrl))
 
   const WARN_USAGE = ["Queries", "Automations", "Rows", "Users"]
-  const oneDayInSeconds = 86400
+  const excludedQuotas = new Set([
+    "Day Passes",
+    Feature.AI_CUSTOM_CONFIGS,
+    "Queries",
+    "Automations",
+  ])
+  const excludeQuota = (name: string) =>
+    excludedQuotas.has(name) ||
+    (name === "Creators" && license?.plan.model === PlanModel.PER_USER)
 
-  const EXCLUDE_QUOTAS = {
-    ["Day Passes"]: () => true,
-    [Feature.AI_CUSTOM_CONFIGS]: () => true,
-    Queries: () => true,
-    Automations: () => true,
-    Creators: license => {
-      return license.plan.model === PlanModel.PER_USER
-    },
-  }
+  const license = $derived($auth.user?.license)
+  const usesInvoicing = $derived(license?.plan.usesInvoicing)
+  const accountPortalAccess = $derived($auth.user?.accountPortalAccess)
+  const canManagePlan = $derived(
+    $admin.cloud ? accountPortalAccess : sdk.users.isAdmin($auth.user)
+  )
+  const showButton = $derived(!usesInvoicing && accountPortalAccess)
 
-  function excludeQuota(name) {
-    return EXCLUDE_QUOTAS[name] && EXCLUDE_QUOTAS[name](license)
-  }
+  const quotaUsage = $derived($licensing.quotaUsage)
+  const quotaReset = $derived(
+    quotaUsage?.quotaReset && new Date(quotaUsage.quotaReset)
+  )
+  const daysRemainingInMonth = $derived(
+    quotaReset && ((quotaReset.getTime() - Date.now()) / 86400000).toFixed(0)
+  )
 
-  $: quotaUsage = $licensing.quotaUsage
-
-  $: license = $auth.user?.license
-  $: plan = license?.plan
-  $: usesInvoicing = plan?.usesInvoicing
-
-  $: accountPortalAccess = $auth?.user?.accountPortalAccess
-  $: quotaReset = quotaUsage?.quotaReset
-  $: canManagePlan =
-    ($admin.cloud && accountPortalAccess) ||
-    (!$admin.cloud && sdk.users.isAdmin($auth.user))
-
-  $: showButton = !usesInvoicing && accountPortalAccess
-
-  const setMonthlyUsage = () => {
-    monthlyUsage = []
-    if (quotaUsage.monthly) {
-      for (let [key, value] of Object.entries(license.quotas.usage.monthly)) {
-        if (excludeQuota(value.name)) {
-          continue
-        }
-        const used = quotaUsage.monthly.current[key]
-        if (value.value !== 0) {
-          const isAICredits = value.name === "Budibase AI Credits"
-          const entry = {
-            name: value.name,
-            used: isAICredits ? Math.floor((used ?? 0) / 1000) : (used ?? 0),
-            total: isAICredits ? Math.floor(value.value / 1000) : value.value,
-            quotaKey: key,
-          }
-          if (key === "actions" && $licensing.actionsBreakdown) {
-            entry.breakdown = $licensing.actionsBreakdown
-          }
-          monthlyUsage.push(entry)
-        }
-      }
-    }
-    monthlyUsage = monthlyUsage.sort((a, b) => a.name.localeCompare(b.name))
-  }
-
-  const setStaticUsage = () => {
-    staticUsage = []
-    for (let [key, value] of Object.entries(license.quotas.usage.static)) {
-      if (excludeQuota(value.name)) {
-        continue
-      }
-      const used = quotaUsage.usageQuota[key]
-      if (value.value !== 0) {
-        staticUsage.push({
-          name: value.name === "Apps" ? "Workspaces" : value.name,
-          used: used ? used : 0,
-          total: value.value,
-        })
-      }
-    }
-    staticUsage = staticUsage.sort((a, b) => a.name.localeCompare(b.name))
-  }
-
-  const setCancelAt = () => {
-    cancelAt = license?.billing?.subscription?.cancelAt
-  }
-
-  const getDaysRemaining = timestamp => {
-    if (!timestamp) {
-      return
-    }
-    const diffTime = Math.abs(timestamp - new Date().getTime()) / 1000
-    return Math.floor(diffTime / oneDayInSeconds)
-  }
-
-  const setTextRows = () => {
-    textRows = []
-
-    if (cancelAt && !usesInvoicing) {
-      if (!$licensing.isTrialPlan) {
-        textRows.push({ message: "Subscription has been cancelled" })
-      }
-      textRows.push({
-        message: `${getDaysRemaining(cancelAt)} days remaining`,
-        tooltip: new Date(cancelAt),
+  const monthlyUsage = $derived.by(() => {
+    if (!license || !quotaUsage?.monthly) return []
+    const entries = []
+    for (const [key, quota] of Object.entries(license.quotas.usage.monthly)) {
+      if (excludeQuota(quota.name) || quota.value === 0) continue
+      const used = quotaUsage.monthly.current[key as MonthlyQuotaName] ?? 0
+      const isAICredits = key === MonthlyQuotaName.BUDIBASE_AI_CREDITS
+      entries.push({
+        name: quota.name,
+        used: isAICredits ? Math.floor(used / 1000) : used,
+        total: isAICredits ? Math.floor(quota.value / 1000) : quota.value,
+        quotaKey: key,
+        breakdown:
+          key === MonthlyQuotaName.ACTIONS ? $licensing.actionsBreakdown : null,
       })
     }
-  }
+    return entries.sort((a, b) => a.name.localeCompare(b.name))
+  })
 
-  const setDaysRemainingInMonth = () => {
-    const resetDate = new Date(quotaReset)
-
-    const now = new Date()
-    const difference = resetDate.getTime() - now.getTime()
-
-    // return the difference in days
-    daysRemainingInMonth = (difference / (1000 * 3600 * 24)).toFixed(0)
-  }
+  const staticUsage = $derived.by(() => {
+    if (!license || !quotaUsage) return []
+    const entries = []
+    for (const [key, quota] of Object.entries(license.quotas.usage.static)) {
+      if (excludeQuota(quota.name) || quota.value === 0) continue
+      entries.push({
+        name: quota.name === "Apps" ? "Workspaces" : quota.name,
+        used: quotaUsage.usageQuota[key as StaticQuotaName] ?? 0,
+        total: quota.value,
+      })
+    }
+    return entries.sort((a, b) => a.name.localeCompare(b.name))
+  })
 
   const goToAccountPortal = () => {
-    if (license?.plan.type === Constants.PlanType.FREE) {
+    if (license?.plan.type === PlanType.FREE) {
       window.location.href = upgradeUrl
     } else {
       window.location.href = manageUrl
     }
   }
 
-  const setPrimaryActionText = () => {
+  const primaryActionText = $derived.by(() => {
     if (
+      license &&
       [
-        Constants.PlanType.FREE,
-        Constants.PlanType.PREMIUM_PLUS_TRIAL,
-        Constants.PlanType.ENTERPRISE_BASIC_TRIAL,
-      ].includes(license?.plan.type)
-    ) {
-      primaryActionText = "Upgrade"
-      return
-    }
+        PlanType.FREE,
+        PlanType.PREMIUM_PLUS_TRIAL,
+        PlanType.ENTERPRISE_BASIC_TRIAL,
+      ].includes(license.plan.type)
+    )
+      return "Upgrade"
+    return license?.billing?.subscription?.cancelAt ? "Renew" : "Manage"
+  })
 
-    primaryActionText = cancelAt ? "Renew" : "Manage"
-  }
-
-  const init = async () => {
+  onMount(async () => {
     try {
-      // always load latest
       await licensing.init()
     } catch (e) {
       console.error(e)
-      notifications.error(e)
+      notifications.error(getErrorMessage(e))
+    } finally {
+      loaded = true
     }
-  }
-
-  onMount(async () => {
-    await init()
-    loaded = true
   })
-
-  $: {
-    if (license) {
-      setPrimaryActionText()
-      setCancelAt()
-      setTextRows()
-      setDaysRemainingInMonth()
-
-      if (quotaUsage) {
-        setMonthlyUsage()
-        setStaticUsage()
-      }
-    }
-  }
 </script>
 
-{#if loaded}
+{#if loaded && license}
   <Layout noPadding>
     <div class="usage-heading">
       <div>
         <div class="usage-title">
           <Detail size="S">YOUR CURRENT PLAN</Detail>
         </div>
-        <Heading size="S">{getFormattedPlanName(license?.plan.type)}</Heading>
+        <Heading size="S">{getFormattedPlanName(license.plan.type)}</Heading>
       </div>
       {#if showButton}
         <div>
@@ -228,22 +154,24 @@
           <div class="monthly-section">
             <Layout gap="XS" noPadding>
               <Heading size="XS">Monthly limits</Heading>
-              <div class="detail monthly-reset">
-                <TooltipWrapper tooltip={new Date(quotaReset)}>
-                  <Detail size="M">
-                    Resets in {daysRemainingInMonth} days
-                  </Detail>
-                </TooltipWrapper>
-              </div>
+              {#if quotaReset}
+                <div class="detail monthly-reset">
+                  <TooltipWrapper tooltip={quotaReset.toString()}>
+                    <Detail size="M">
+                      Resets in {daysRemainingInMonth} days
+                    </Detail>
+                  </TooltipWrapper>
+                </div>
+              {/if}
             </Layout>
             <Layout noPadding gap="M">
               {#each monthlyUsage as usage}
                 <Usage
                   {usage}
                   warnWhenFull={WARN_USAGE.includes(usage.name)}
-                  breakdown={usage.breakdown ?? null}
+                  breakdown={usage.breakdown}
                   showPurchaseCreditsLink={usage.quotaKey ===
-                    "budibaseAICredits" &&
+                    MonthlyQuotaName.BUDIBASE_AI_CREDITS &&
                     $admin.cloud &&
                     accountPortalAccess &&
                     !usesInvoicing &&

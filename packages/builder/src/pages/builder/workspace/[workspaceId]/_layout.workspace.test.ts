@@ -3,8 +3,7 @@ import { render, waitFor } from "@testing-library/svelte"
 import { get } from "svelte/store"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import MockSlot from "@/test/mocks/MockSlot.svelte"
-import { FeatureFlag } from "@budibase/types"
-import { auth, featureFlags, projectsStore } from "@/stores/portal"
+import { auth, projectsStore } from "@/stores/portal"
 import { API } from "@/api"
 import {
   initialise,
@@ -74,7 +73,6 @@ vi.mock("@/stores/portal", async () => {
       ...writable({ user: {} }),
       updateLastVisitedWorkspace: vi.fn().mockResolvedValue(undefined),
     },
-    featureFlags: writable({}),
     projectsStore: { fetch: vi.fn() },
   }
 })
@@ -95,7 +93,6 @@ describe("Workspace initialization", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     workspaceStore.reset()
-    featureFlags.update(flags => ({ ...flags, [FeatureFlag.PROJECTS]: false }))
     routeMocks.setParams({ screenId: "screen_first" })
     vi.mocked(API.fetchAppPackage).mockResolvedValue(appPackage())
     vi.mocked(initialise).mockImplementation(async () => {
@@ -135,7 +132,6 @@ describe("Workspace initialization", () => {
     expect(screenStore.syncAppScreens).not.toHaveBeenCalled()
   })
   it("loads projects and records the visit after hydration without repeating on screen changes", async () => {
-    featureFlags.update(flags => ({ ...flags, [FeatureFlag.PROJECTS]: true }))
     render(WorkspaceLayout, { workspaceId: "app_first" })
     await waitFor(() =>
       expect(auth.updateLastVisitedWorkspace).toHaveBeenCalledWith("app_first")
@@ -151,18 +147,5 @@ describe("Workspace initialization", () => {
 
     expect(projectsStore.fetch).toHaveBeenCalledExactlyOnceWith("app_first")
     expect(auth.updateLastVisitedWorkspace).toHaveBeenCalledTimes(1)
-  })
-
-  it("loads projects when the feature flag arrives after hydration", async () => {
-    render(WorkspaceLayout, { workspaceId: "app_first" })
-    await waitFor(() =>
-      expect(auth.updateLastVisitedWorkspace).toHaveBeenCalledWith("app_first")
-    )
-
-    featureFlags.update(flags => ({ ...flags, [FeatureFlag.PROJECTS]: true }))
-
-    await waitFor(() =>
-      expect(projectsStore.fetch).toHaveBeenCalledExactlyOnceWith("app_first")
-    )
   })
 })

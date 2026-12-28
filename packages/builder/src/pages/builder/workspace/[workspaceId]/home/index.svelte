@@ -33,7 +33,6 @@
     agentsStore,
     workspacesStore,
     auth,
-    featureFlags,
     licensing,
     projectsStore,
   } from "@/stores/portal"
@@ -50,7 +49,6 @@
     notifications,
   } from "@budibase/bbui"
   import {
-    FeatureFlag,
     type UpdateProjectAssignmentRequest,
     type UIAutomation,
     type UIWorkspaceApp,
@@ -81,11 +79,7 @@
     getTypeLabel,
     sortHomeRows,
   } from "./_components/rows"
-  import {
-    buildHomeUrl,
-    normaliseHomeSortColumn,
-    type HomeUrlState,
-  } from "./_components/urlState"
+  import { buildHomeUrl, normaliseHomeSortColumn } from "./_components/urlState"
   import {
     buildProjectSetupHomeUrl,
     getProjectSetupRequest,
@@ -94,89 +88,99 @@
 
   import UpdateAgentModal from "../_components/UpdateAgentModal.svelte"
 
-  $: goto = $gotoStore
-  $: url = $urlStore
+  const goto = $derived($gotoStore)
+  const url = $derived($urlStore)
+
+  type Dialog = Pick<ModalAPI, "show" | "hide">
 
   let workspaceAppModal: WorkspaceAppModal
-  let selectedWorkspaceApp: UIWorkspaceApp | undefined
+  let selectedWorkspaceApp = $state.raw<UIWorkspaceApp>()
 
-  let confirmDeleteWorkspaceAppDialog: Pick<ModalAPI, "show" | "hide">
-  let isDuplicatingWorkspaceApp = false
+  let confirmDeleteWorkspaceAppDialog = $state.raw<Dialog>()
+  let isDuplicatingWorkspaceApp = $state(false)
 
   let createAutomationModal: ModalAPI
-  let webhookModal: ModalAPI
+  let webhookModal = $state.raw<ModalAPI>()
 
-  let selectedAutomation: UIAutomation | undefined
-  let updateAutomationModal: Pick<ModalAPI, "show" | "hide">
+  let selectedAutomation = $state.raw<UIAutomation>()
+  let updateAutomationModal = $state.raw<Dialog>()
   let duplicateAutomationModal: ModalAPI
-  let confirmDeleteAutomationDialog: Pick<ModalAPI, "show" | "hide">
+  let confirmDeleteAutomationDialog = $state.raw<Dialog>()
 
   let agentModal: AgentModal
 
   let createTableModal: ModalAPI
-  let tableName = ""
-  let createTableModalKey = 0
+  let tableName = $state("")
+  let createTableModalKey = $state(0)
 
-  let selectedAgent: Agent | undefined
-  let updateAgentModal: Pick<ModalAPI, "show" | "hide">
-  let confirmDeleteAgentDialog: Pick<ModalAPI, "show" | "hide">
-  let selectedRow: HomeRow | null = null
-  let projectAssignmentRow: HomeRow | null = null
+  let selectedAgent = $state.raw<Agent>()
+  let updateAgentModal = $state.raw<Dialog>()
+  let confirmDeleteAgentDialog = $state.raw<Dialog>()
+  let selectedRow = $state.raw<HomeRow | null>(null)
+  let projectAssignmentRow = $state.raw<HomeRow | null>(null)
 
   let createProjectModal: ModalAPI
   let editProjectModal: ModalAPI
-  let confirmDeleteProjectDialog: Pick<ModalAPI, "show" | "hide">
+  let confirmDeleteProjectDialog = $state.raw<Dialog>()
   let assignProjectModal: ModalAPI
-  let confirmRemoveFromProjectDialog: Pick<ModalAPI, "show" | "hide">
-  let projectRemoval: { row: HomeRow; project: ProjectResponse } | undefined
+  let confirmRemoveFromProjectDialog: Dialog
+  let projectRemoval = $state.raw<{ row: HomeRow; project: ProjectResponse }>()
   let exportProjectModal: ModalAPI
   let importProjectModal: ModalAPI
   let importProjectResultModal: ModalAPI
-  let importResult: ImportProjectResponse | undefined
-  let isSetupReview = false
-  let setupSettingsContext:
-    | { workspaceId: string; projectId: string }
-    | undefined
-  let createProjectModalKey = 0
-  let editProjectModalKey = 0
-  let assignProjectModalKey = 0
-  let exportProjectModalKey = 0
-  let importProjectModalKey = 0
+  let importResult = $state.raw<ImportProjectResponse>()
+  let isSetupReview = $state(false)
+  let setupSettingsContext = $state.raw<{
+    workspaceId: string
+    projectId: string
+  }>()
+  let createProjectModalKey = $state(0)
+  let editProjectModalKey = $state(0)
+  let assignProjectModalKey = $state(0)
+  let exportProjectModalKey = $state(0)
+  let importProjectModalKey = $state(0)
 
-  let typeFilter: HomeType = "all"
-  let selectedProjectId = ""
-  let searchTerm = ""
-  let sortColumn: HomeSortColumn = "updated"
-  let sortOrder: HomeSortOrder = "desc"
-  let notesProjectId = ""
+  let typeFilter = $state<HomeType>("all")
+  let selectedProjectId = $state("")
+  let searchTerm = $state("")
+  let sortColumn = $state<HomeSortColumn>("updated")
+  let sortOrder = $state<HomeSortOrder>("desc")
+  let notesProjectId = $state("")
   let workspaceHome: HTMLDivElement
   let resourceScrollTop = 0
 
-  let highlightedRowId: string | null = null
+  let highlightedRowId = $state<string | null>(null)
 
-  let hasMounted = false
+  let hasMounted = $state(false)
 
   const favourites = workspaceFavouriteStore.lookup
-  $: currentUserId = $auth.user?._id || ""
-  $: canEditProjectNotes = sdk.users.hasBuilderPermissions($auth.user)
-  $: projectsEnabled = $featureFlags[FeatureFlag.PROJECTS]
-  $: canAssignProject = projectsEnabled && $projectsStore.length > 0
-  $: initialProjectIds = selectedProjectId ? [selectedProjectId] : []
-  $: selectedProjectResource = projectAssignmentRow
-    ? {
-        id: projectAssignmentRow.id,
-        revision: projectAssignmentRow.resource._rev || "",
-        name: projectAssignmentRow.name,
-        typeLabel: getTypeLabel(projectAssignmentRow.type),
-        projectIds: projectAssignmentRow.projectIds,
-      }
-    : null
-  $: if (!projectsEnabled && selectedProjectId) selectedProjectId = ""
-  $: readingProjectNotes =
+  const currentUserId = $derived($auth.user?._id || "")
+  const canEditProjectNotes = $derived(
+    sdk.users.hasBuilderPermissions($auth.user)
+  )
+  const canAssignProject = $derived($projectsStore.length > 0)
+  const initialProjectIds = $derived(
+    selectedProjectId ? [selectedProjectId] : []
+  )
+  const selectedProjectResource = $derived(
+    projectAssignmentRow
+      ? {
+          id: projectAssignmentRow.id,
+          revision: projectAssignmentRow.resource._rev || "",
+          name: projectAssignmentRow.name,
+          typeLabel: getTypeLabel(projectAssignmentRow.type),
+          projectIds: projectAssignmentRow.projectIds,
+        }
+      : null
+  )
+  const readingProjectNotes = $derived(
     !!notesProjectId && notesProjectId === selectedProjectId
-  $: if (notesProjectId && notesProjectId !== selectedProjectId) {
-    backToResources()
-  }
+  )
+  $effect(() => {
+    if (notesProjectId && notesProjectId !== selectedProjectId) {
+      backToResources()
+    }
+  })
 
   const readProjectNotes = async () => {
     if (!selectedProjectId) {
@@ -211,12 +215,10 @@
     return project
   }
 
-  let getFavourite: (
+  const getFavourite = (
     resourceType: WorkspaceResource,
     resourceId: string
-  ) => WorkspaceFavourite
-
-  $: getFavourite = (resourceType, resourceId) => {
+  ): WorkspaceFavourite => {
     const existing = $favourites?.[resourceId]
     if (existing) {
       return existing
@@ -252,15 +254,6 @@
   }
 
   const readUrlState = () => {
-    if (typeof window === "undefined") {
-      return {
-        q: "",
-        type: null as HomeType | null,
-        project: "",
-        sort: null as HomeSortColumn | null,
-        order: null as HomeSortOrder | null,
-      }
-    }
     const params = new URLSearchParams(window.location.search)
     const q = params.get("q") ?? ""
     const type = normaliseType(params.get("type"))
@@ -268,18 +261,6 @@
     const sort = normaliseHomeSortColumn(params.get("sort"))
     const order = normaliseSortOrder(params.get("order"))
     return { q, type, project, sort, order }
-  }
-
-  const writeUrlState = (state: HomeUrlState) => {
-    if (!hasMounted || typeof window === "undefined") {
-      return
-    }
-    const next = buildHomeUrl(
-      window.location.pathname,
-      window.location.search,
-      state
-    )
-    history.replaceState({}, "", next)
   }
 
   const goToResource = (route: string) => {
@@ -378,7 +359,7 @@
   }
 
   const openLiveWorkspaceApp = (liveUrl: string | null) => {
-    if (!liveUrl || typeof window === "undefined") {
+    if (!liveUrl) {
       return
     }
     window.open(liveUrl, "_blank", "noopener,noreferrer")
@@ -467,7 +448,7 @@
   }
 
   const assignProject = async (selection: UpdateProjectAssignmentRequest) => {
-    if (!projectsEnabled || !projectAssignmentRow) {
+    if (!projectAssignmentRow) {
       return keepOpen
     }
 
@@ -762,7 +743,7 @@
           icon: "trash",
           name: "Delete",
           visible: true,
-          callback: () => confirmDeleteWorkspaceAppDialog.show(),
+          callback: () => confirmDeleteWorkspaceAppDialog?.show(),
         },
         {
           icon: "copy",
@@ -783,7 +764,7 @@
         name: "Edit",
         visible: true,
         disabled: !automation.definition.trigger,
-        callback: () => updateAutomationModal.show(),
+        callback: () => updateAutomationModal?.show(),
       }
 
       const pause = {
@@ -822,7 +803,7 @@
           name: "Delete",
           visible: true,
           disabled: false,
-          callback: () => confirmDeleteAutomationDialog.show(),
+          callback: () => confirmDeleteAutomationDialog?.show(),
         },
       ]
     }
@@ -833,7 +814,7 @@
           icon: "pencil",
           name: "Edit",
           visible: true,
-          callback: () => updateAgentModal.show(),
+          callback: () => updateAgentModal?.show(),
         },
         {
           icon: "stack",
@@ -853,7 +834,7 @@
           name: "Delete",
           visible: true,
           disabled: false,
-          callback: () => confirmDeleteAgentDialog.show(),
+          callback: () => confirmDeleteAgentDialog?.show(),
         },
       ]
     }
@@ -944,109 +925,120 @@
     }
   }
 
-  $: if (
-    setupSettingsContext &&
-    !$bb.settings.open &&
-    !$bb.settings.pendingPath
-  ) {
-    const { workspaceId, projectId } = setupSettingsContext
-    setupSettingsContext = undefined
+  $effect(() => {
     if (
-      projectsEnabled &&
-      $workspaceStore.appId === workspaceId &&
-      selectedProjectId === projectId
+      setupSettingsContext &&
+      !$bb.settings.open &&
+      !$bb.settings.pendingPath
     ) {
-      openProjectSetup()
+      const { workspaceId, projectId } = setupSettingsContext
+      setupSettingsContext = undefined
+      if (
+        $workspaceStore.appId === workspaceId &&
+        selectedProjectId === projectId
+      ) {
+        openProjectSetup()
+      }
     }
-  }
-
-  $: baseRows = buildHomeRows({
-    apps: $workspaceAppStore.workspaceApps,
-    automations: $automationStore.automations,
-    agents: $agentsStore.agents,
-    datasources: $datasources.list,
-    tables: $tables.list,
-    getFavourite,
   })
-  $: projectIdsWithResources = Array.from(
-    new Set(baseRows.flatMap(row => row.projectIds || []))
-  )
-  $: selectedProjectExportDisabled =
-    !!selectedProjectId && !projectIdsWithResources.includes(selectedProjectId)
 
-  $: projectLookup = (
-    projectsEnabled
-      ? Object.fromEntries(
-          $projectsStore.map(project => [project._id, project])
-        )
-      : {}
-  ) as Record<string, ProjectResponse>
-  $: selectedProjectName = selectedProjectId
-    ? projectLookup[selectedProjectId]?.name || ""
-    : ""
-  $: selectedProject = selectedProjectId
-    ? projectLookup[selectedProjectId]
-    : undefined
-  $: if (
-    projectsEnabled &&
-    selectedProjectId &&
-    projectsStore.hasFetched() &&
-    !projectLookup[selectedProjectId]
-  ) {
-    selectedProjectId = ""
-  }
+  const baseRows = $derived(
+    buildHomeRows({
+      apps: $workspaceAppStore.workspaceApps,
+      automations: $automationStore.automations,
+      agents: $agentsStore.agents,
+      datasources: $datasources.list,
+      tables: $tables.list,
+      getFavourite,
+    })
+  )
+  const projectIdsWithResources = $derived(
+    Array.from(new Set(baseRows.flatMap(row => row.projectIds || [])))
+  )
+  const selectedProjectExportDisabled = $derived(
+    !!selectedProjectId && !projectIdsWithResources.includes(selectedProjectId)
+  )
+
+  const projectLookup = $derived(
+    Object.fromEntries($projectsStore.map(project => [project._id, project]))
+  )
+  const selectedProject = $derived(
+    selectedProjectId ? projectLookup[selectedProjectId] : undefined
+  )
+  const selectedProjectName = $derived(selectedProject?.name || "")
+  $effect(() => {
+    if (
+      selectedProjectId &&
+      !projectLookup[selectedProjectId] &&
+      projectsStore.hasFetched()
+    ) {
+      selectedProjectId = ""
+    }
+  })
 
   const openUpgradePage = () => {
     licensing.goToUpgradePage()
   }
-  $: allRows = sortHomeRows(baseRows, { sortColumn, sortOrder })
+  const allRows = $derived(sortHomeRows(baseRows, { sortColumn, sortOrder }))
 
-  $: filteredRows = filterHomeRows({
-    rows: allRows,
-    typeFilter,
-    searchTerm,
-  }).filter(
-    row =>
-      !projectsEnabled ||
-      !selectedProjectId ||
-      row.projectIds?.includes(selectedProjectId)
-  )
-  $: targetApp = $workspacesStore.apps.find(
-    app => app.devId === $workspaceStore.appId
-  )
-  $: automationErrorEntries = Object.entries(targetApp?.automationErrors || {})
-    .filter(([, logIds]) => logIds.length > 0)
-    .map(([automationId, logIds]) => ({
-      automationId,
-      errorCount: logIds.length,
-      automation: $automationStore.automations.find(
-        automation => automation._id === automationId
-      ),
-    }))
-  $: automationStopEntries = Object.entries(targetApp?.automationStops || {})
-    .filter(([, logIds]) => logIds.length > 0)
-    .map(([automationId]) => ({
-      automationId,
-      automation: $automationStore.automations.find(
-        automation => automation._id === automationId
-      ),
-    }))
-
-  $: budibaseAICreditLimit =
-    $licensing.license?.quotas?.usage.monthly.budibaseAICredits?.value
-  $: showBudibaseAIMetric =
-    budibaseAICreditLimit != null && budibaseAICreditLimit !== 0
-
-  $: if (hasMounted) {
-    writeUrlState({
-      searchTerm,
+  const filteredRows = $derived(
+    filterHomeRows({
+      rows: allRows,
       typeFilter,
-      selectedProjectId,
-      sortColumn,
-      sortOrder,
-      projectsEnabled,
-    })
-  }
+      searchTerm,
+    }).filter(
+      row => !selectedProjectId || row.projectIds?.includes(selectedProjectId)
+    )
+  )
+  const targetApp = $derived(
+    $workspacesStore.apps.find(app => app.devId === $workspaceStore.appId)
+  )
+  const automationErrorEntries = $derived(
+    Object.entries(targetApp?.automationErrors || {})
+      .filter(([, logIds]) => logIds.length > 0)
+      .map(([automationId, logIds]) => ({
+        automationId,
+        errorCount: logIds.length,
+        automation: $automationStore.automations.find(
+          automation => automation._id === automationId
+        ),
+      }))
+  )
+  const automationStopEntries = $derived(
+    Object.entries(targetApp?.automationStops || {})
+      .filter(([, logIds]) => logIds.length > 0)
+      .map(([automationId]) => ({
+        automationId,
+        automation: $automationStore.automations.find(
+          automation => automation._id === automationId
+        ),
+      }))
+  )
+
+  const budibaseAICreditLimit = $derived(
+    $licensing.license?.quotas?.usage.monthly.budibaseAICredits?.value
+  )
+  const showBudibaseAIMetric = $derived(
+    budibaseAICreditLimit != null && budibaseAICreditLimit !== 0
+  )
+
+  $effect(() => {
+    if (!hasMounted) {
+      return
+    }
+    const next = buildHomeUrl(
+      window.location.pathname,
+      window.location.search,
+      {
+        searchTerm,
+        typeFilter,
+        selectedProjectId,
+        sortColumn,
+        sortOrder,
+      }
+    )
+    history.replaceState({}, "", next)
+  })
 
   const goToAutomationError = (automationId: string) => {
     goToResource(`../automation/${automationId}`)
@@ -1101,35 +1093,22 @@
     if (project) {
       selectedProjectId = project
     }
-    const sortAllowed = sort && (projectsEnabled || sort !== "projects")
-    if (sortAllowed) {
-      sortColumn = sort
-    } else {
-      sortColumn = "updated"
-    }
-    if (order && sortAllowed) {
+    sortColumn = sort ?? "updated"
+    if (order && sort) {
       sortOrder = order
     }
 
     hasMounted = true
-    writeUrlState({
-      searchTerm,
-      typeFilter,
-      selectedProjectId,
-      sortColumn,
-      sortOrder,
-      projectsEnabled,
-    })
 
     await agentsStore.fetchAgents()
-    if (setupRequest && projectsEnabled && projectsStore.hasFetched()) {
+    if (setupRequest && projectsStore.hasFetched()) {
       await openProjectSetup({ refresh: false })
     }
   })
 </script>
 
 <div class="workspace-home" bind:this={workspaceHome}>
-  <div class="content" class:content--projects={projectsEnabled}>
+  <div class="content">
     <div class="header">
       <div class="title">
         <Body
@@ -1190,223 +1169,165 @@
       <HomeMetrics {showBudibaseAIMetric} />
     {/if}
 
-    {#if projectsEnabled}
-      <div class="project-resources">
-        <HomeProjectTabs
-          projects={$projectsStore}
-          {selectedProjectId}
-          onSelect={projectId => (selectedProjectId = projectId)}
-          onCreateProject={createProject}
-          onEditProject={editProject}
-          onDeleteProject={() => confirmDeleteProjectDialog?.show()}
-          onImportProject={importProject}
-          onExportProject={exportProject}
-          onSetupProject={openProjectSetup}
-          showReadProjectNotes={!readingProjectNotes &&
-            !!selectedProject &&
-            (!!selectedProject.readme?.trim() || canEditProjectNotes)}
-          onReadProjectNotes={readProjectNotes}
-          exportProjectDisabled={selectedProjectExportDisabled}
-        />
+    <div class="project-resources">
+      <HomeProjectTabs
+        projects={$projectsStore}
+        {selectedProjectId}
+        onSelect={projectId => (selectedProjectId = projectId)}
+        onCreateProject={createProject}
+        onEditProject={editProject}
+        onDeleteProject={() => confirmDeleteProjectDialog?.show()}
+        onImportProject={importProject}
+        onExportProject={exportProject}
+        onSetupProject={openProjectSetup}
+        showReadProjectNotes={!readingProjectNotes &&
+          !!selectedProject &&
+          (!!selectedProject.readme?.trim() || canEditProjectNotes)}
+        onReadProjectNotes={readProjectNotes}
+        exportProjectDisabled={selectedProjectExportDisabled}
+      />
 
-        {#if !readingProjectNotes}
-          <HomeResourcePanel>
-            {#snippet toolbar()}
-              <div class="panel-toolbar">
-                <HomeControls
-                  {typeFilter}
-                  variant="panel"
-                  onTypeChange={setTypeFilter}
-                />
-                <div class="panel-toolbar__right">
-                  <div class="search-wrapper">
-                    <Icon name="magnifying-glass" size="S" />
-                    <input
-                      class="search-input"
-                      type="text"
-                      placeholder="Search"
-                      bind:value={searchTerm}
-                    />
-                  </div>
-                  <HomeCreateMenu
-                    variant="pill"
-                    onCreateAgent={createAgent}
-                    onCreateAutomation={createAutomation}
-                    onCreateApp={createApp}
-                    onCreateConnection={() => bb.settings("/connections/apis")}
-                    onCreateTable={openCreateTable}
-                    onCreateApi={() => goToCreate("apis/new")}
+      {#if !readingProjectNotes}
+        <HomeResourcePanel>
+          {#snippet toolbar()}
+            <div class="panel-toolbar">
+              <HomeControls {typeFilter} onTypeChange={setTypeFilter} />
+              <div class="panel-toolbar__right">
+                <div class="search-wrapper">
+                  <Icon name="magnifying-glass" size="S" />
+                  <input
+                    class="search-input"
+                    type="text"
+                    placeholder="Search"
+                    bind:value={searchTerm}
                   />
                 </div>
+                <HomeCreateMenu
+                  variant="pill"
+                  onCreateAgent={createAgent}
+                  onCreateAutomation={createAutomation}
+                  onCreateApp={createApp}
+                  onCreateConnection={() => bb.settings("/connections/apis")}
+                  onCreateTable={openCreateTable}
+                  onCreateApi={() => goToCreate("apis/new")}
+                />
               </div>
-            {/snippet}
+            </div>
+          {/snippet}
 
-            <HomeTable
-              rows={filteredRows}
-              allRowsCount={allRows.length}
-              {typeFilter}
-              {searchTerm}
-              {projectsEnabled}
-              {selectedProjectName}
-              {sortColumn}
-              {sortOrder}
-              {highlightedRowId}
-              variant="panel"
-              onOpenRow={openRow}
-              onOpenContextMenu={openHomeContextMenu}
-              onClearSearch={() => (searchTerm = "")}
-              onResetFilters={() => {
-                typeFilter = "all"
-                selectedProjectId = ""
-              }}
-              onSortChange={setSort}
-              onCreateAgent={createAgent}
-              onCreateAutomation={createAutomation}
-              onCreateApp={createApp}
-            />
-          </HomeResourcePanel>
-        {/if}
-
-        <ProjectReadme
-          project={selectedProject}
-          canEdit={canEditProjectNotes}
-          focused={readingProjectNotes}
-          onBack={backToResources}
-          onSave={saveProjectNotes}
-          onReload={reloadProjectNotes}
-        />
-      </div>
-    {:else}
-      <div class="controls-row">
-        <HomeControls {typeFilter} onTypeChange={setTypeFilter} />
-        <div class="controls-right">
-          <div class="search-wrapper">
-            <Icon name="magnifying-glass" size="S" />
-            <input
-              class="search-input"
-              type="text"
-              placeholder="Search"
-              bind:value={searchTerm}
-            />
-          </div>
-          <div class="create-popover-container"></div>
-          <HomeCreateMenu
-            portalTarget=".workspace-home .create-popover-container"
+          <HomeTable
+            rows={filteredRows}
+            allRowsCount={allRows.length}
+            {typeFilter}
+            {searchTerm}
+            {selectedProjectName}
+            {sortColumn}
+            {sortOrder}
+            {highlightedRowId}
+            onOpenRow={openRow}
+            onOpenContextMenu={openHomeContextMenu}
+            onClearSearch={() => (searchTerm = "")}
+            onResetFilters={() => {
+              typeFilter = "all"
+              selectedProjectId = ""
+            }}
+            onSortChange={setSort}
             onCreateAgent={createAgent}
             onCreateAutomation={createAutomation}
             onCreateApp={createApp}
-            onCreateConnection={() => bb.settings("/connections/apis")}
-            onCreateTable={openCreateTable}
-            onCreateApi={() => goToCreate("apis/new")}
           />
-        </div>
-      </div>
+        </HomeResourcePanel>
+      {/if}
 
-      <HomeTable
-        rows={filteredRows}
-        allRowsCount={allRows.length}
-        {typeFilter}
-        {searchTerm}
-        {projectsEnabled}
-        {selectedProjectName}
-        {sortColumn}
-        {sortOrder}
-        {highlightedRowId}
-        onOpenRow={openRow}
-        onOpenContextMenu={openHomeContextMenu}
-        onClearSearch={() => (searchTerm = "")}
-        onResetFilters={() => {
-          typeFilter = "all"
-          selectedProjectId = ""
-        }}
-        onSortChange={setSort}
-        onCreateAgent={createAgent}
-        onCreateAutomation={createAutomation}
-        onCreateApp={createApp}
+      <ProjectReadme
+        project={selectedProject}
+        canEdit={canEditProjectNotes}
+        focused={readingProjectNotes}
+        onBack={backToResources}
+        onSave={saveProjectNotes}
+        onReload={reloadProjectNotes}
       />
-    {/if}
+    </div>
   </div>
 </div>
 
-{#if projectsEnabled}
-  <ConfirmDialog
-    bind:this={confirmRemoveFromProjectDialog}
-    title="Remove from project"
-    okText="Remove"
-    onOk={removeResourceFromProject}
-    warning={false}
-  >
-    Remove <b>{projectRemoval?.row.name}</b> from
-    <b>{projectRemoval?.project.name}</b>? The resource will remain available in
-    the workspace and any other projects.
-  </ConfirmDialog>
+<ConfirmDialog
+  bind:this={confirmRemoveFromProjectDialog}
+  title="Remove from project"
+  okText="Remove"
+  onOk={removeResourceFromProject}
+  warning={false}
+>
+  Remove <b>{projectRemoval?.row.name}</b> from
+  <b>{projectRemoval?.project.name}</b>? The resource will remain available in
+  the workspace and any other projects.
+</ConfirmDialog>
 
-  <Modal bind:this={createProjectModal}>
-    {#key createProjectModalKey}
-      <CreateProjectModal onConfirm={handleCreateProject} />
-    {/key}
-  </Modal>
+<Modal bind:this={createProjectModal}>
+  {#key createProjectModalKey}
+    <CreateProjectModal onConfirm={handleCreateProject} />
+  {/key}
+</Modal>
 
-  <Modal bind:this={assignProjectModal}>
-    {#key assignProjectModalKey}
-      {#if selectedProjectResource}
-        <AssignProjectModal
-          resource={selectedProjectResource}
-          onPreview={projectsStore.previewAssignment}
-          onConfirm={assignProject}
-        />
-      {/if}
-    {/key}
-  </Modal>
-
-  <Modal bind:this={editProjectModal}>
-    {#key editProjectModalKey}
-      <CreateProjectModal
-        project={selectedProject}
-        onConfirm={handleUpdateProject}
-      />
-    {/key}
-  </Modal>
-
-  {#if selectedProject}
-    <ConfirmDialog
-      bind:this={confirmDeleteProjectDialog}
-      okText="Delete Project"
-      onOk={deleteProject}
-      title="Confirm Deletion"
-    >
-      Deleting <b>{selectedProject.name}</b> will clear its resource assignments.
-      The resources themselves will not be deleted. Are you sure?
-    </ConfirmDialog>
-  {/if}
-
-  <Modal bind:this={exportProjectModal}>
-    {#key exportProjectModalKey}
-      <ExportProjectModal
-        projects={$projectsStore}
-        {selectedProjectId}
-        {projectIdsWithResources}
-        onConfirm={handleExportProject}
-      />
-    {/key}
-  </Modal>
-
-  <Modal bind:this={importProjectModal}>
-    {#key importProjectModalKey}
-      <ImportProjectModal onConfirm={handleImportProject} />
-    {/key}
-  </Modal>
-
-  <Modal bind:this={importProjectResultModal}>
-    {#if importResult}
-      <ImportProjectResultModal
-        response={importResult}
-        {isSetupReview}
-        onOpenResource={openImportedResource}
+<Modal bind:this={assignProjectModal}>
+  {#key assignProjectModalKey}
+    {#if selectedProjectResource}
+      <AssignProjectModal
+        resource={selectedProjectResource}
+        onPreview={projectsStore.previewAssignment}
+        onConfirm={assignProject}
       />
     {/if}
-  </Modal>
+  {/key}
+</Modal>
+
+<Modal bind:this={editProjectModal}>
+  {#key editProjectModalKey}
+    <CreateProjectModal
+      project={selectedProject}
+      onConfirm={handleUpdateProject}
+    />
+  {/key}
+</Modal>
+
+{#if selectedProject}
+  <ConfirmDialog
+    bind:this={confirmDeleteProjectDialog}
+    okText="Delete Project"
+    onOk={deleteProject}
+    title="Confirm Deletion"
+  >
+    Deleting <b>{selectedProject.name}</b> will clear its resource assignments. The
+    resources themselves will not be deleted. Are you sure?
+  </ConfirmDialog>
 {/if}
+
+<Modal bind:this={exportProjectModal}>
+  {#key exportProjectModalKey}
+    <ExportProjectModal
+      projects={$projectsStore}
+      {selectedProjectId}
+      {projectIdsWithResources}
+      onConfirm={handleExportProject}
+    />
+  {/key}
+</Modal>
+
+<Modal bind:this={importProjectModal}>
+  {#key importProjectModalKey}
+    <ImportProjectModal onConfirm={handleImportProject} />
+  {/key}
+</Modal>
+
+<Modal bind:this={importProjectResultModal}>
+  {#if importResult}
+    <ImportProjectResultModal
+      response={importResult}
+      {isSetupReview}
+      onOpenResource={openImportedResource}
+    />
+  {/if}
+</Modal>
 
 <WorkspaceAppModal
   bind:this={workspaceAppModal}
@@ -1504,10 +1425,6 @@
     padding: var(--spacing-xl) 0;
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-xl);
-  }
-
-  .content--projects {
     gap: 20px;
   }
 
@@ -1577,52 +1494,6 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--spacing-l);
-  }
-
-  .controls-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-m) var(--spacing-l);
-    flex-wrap: wrap;
-    position: relative;
-  }
-
-  .controls-row .controls-right {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-m);
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    max-width: 100%;
-  }
-
-  .controls-row .search-wrapper {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-s);
-    border: 1px solid var(--spectrum-global-color-gray-300);
-    border-radius: var(--border-radius-s);
-    padding: var(--spacing-xs) var(--spacing-s);
-    min-width: 140px;
-    height: 32px;
-    box-sizing: border-box;
-    flex: 1 1 160px;
-    max-width: 240px;
-  }
-
-  .controls-row .search-input {
-    background: transparent;
-    border: none;
-    outline: none;
-    flex: 1;
-    font-family: var(--font-sans);
-    font-size: var(--font-size-s);
-    color: var(--spectrum-global-color-gray-900);
-  }
-
-  .controls-row .search-input::placeholder {
-    color: var(--spectrum-global-color-gray-600);
   }
 
   .create-popover-container {

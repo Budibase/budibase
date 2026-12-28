@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte"
+  import { SvelteSet } from "svelte/reactivity"
+  import { getErrorMessage } from "@/helpers/errors"
   import { API } from "@/api"
   import { TableNames } from "@/constants"
   import {
@@ -18,7 +21,10 @@
     notifications,
     Select,
   } from "@budibase/bbui"
-  import type { AnyDocument, UsedResource } from "@budibase/types"
+  import type {
+    AnyDocument,
+    ResourceDependenciesResponse,
+  } from "@budibase/types"
   import {
     INTERNAL_TABLE_SOURCE_ID,
     ResourceType,
@@ -26,79 +32,51 @@
   } from "@budibase/types"
 
   let modal: Modal
-  let isOpen = false
+  let isOpen = $state(false)
+  let toWorkspaceId = $state<string>()
+  let copyRows = $state(false)
+  const selectedIds = new SvelteSet<string>()
+  let info = $state.raw<ResourceDependenciesResponse>()
 
   export const show = () => {
-    isOpen = true
     toWorkspaceId = undefined
     copyRows = false
-    selectedResources = {
-      [ResourceType.PROJECT]: [],
-      [ResourceType.AGENT]: [],
-      [ResourceType.DATASOURCE]: [],
-      [ResourceType.TABLE]: [],
-      [ResourceType.ROW_ACTION]: [],
-      [ResourceType.QUERY]: [],
-      [ResourceType.AUTOMATION]: [],
-      [ResourceType.WORKSPACE_APP]: [],
-      [ResourceType.SCREEN]: [],
-    }
+    selectedIds.clear()
+    info = undefined
+    isOpen = true
     modal.show()
   }
 
   interface DataType {
     _id: string
     name: string
-    direct: boolean
-    __disabled: boolean
   }
 
-  let toWorkspaceId: string | undefined
-  let copyRows = false
-
-  let selectedResources: Record<ResourceType, DataType[]> = {
-    [ResourceType.PROJECT]: [],
-    [ResourceType.AGENT]: [],
-    [ResourceType.DATASOURCE]: [],
-    [ResourceType.TABLE]: [],
-    [ResourceType.ROW_ACTION]: [],
-    [ResourceType.QUERY]: [],
-    [ResourceType.AUTOMATION]: [],
-    [ResourceType.WORKSPACE_APP]: [],
-    [ResourceType.SCREEN]: [],
-  }
-
-  $: otherWorkspaces = $workspacesStore.apps.filter(
-    a => a.devId !== $workspaceStore.appId
+  const otherWorkspaces = $derived(
+    $workspacesStore.apps
+      .filter(a => a.devId !== $workspaceStore.appId)
+      .sort((a, b) => a.name.localeCompare(b.name))
   )
 
   async function onConfirm() {
-    await API.resource
-      .duplicateResourceToWorkspace({
-        resources: resourcesToBeCopied.map(r => r._id),
-        toWorkspace: toWorkspaceId!,
+    if (!toWorkspaceId || !info) return
+    try {
+      await API.resource.duplicateResourceToWorkspace({
+        resources: [...resourcesToBeCopied],
+        toWorkspace: toWorkspaceId,
         copyRows,
       })
-      .then(() => {
-        notifications.success("Resources copied successfully")
-        isOpen = false
-        modal.hide()
-      })
-      .catch(err => {
-        notifications.error(err.message)
-      })
+      notifications.success("Resources copied successfully")
+      isOpen = false
+      modal.hide()
+    } catch (error) {
+      notifications.error(getErrorMessage(error))
+    }
   }
-
-  let dependantResources: Record<
-    string,
-    Partial<Record<ResourceType, UsedResource[]>>
-  > = {}
 
   const mapToDataType = (d: AnyDocument): DataType => ({
     _id: d._id!,
     name: d.name,
-    direct: true,
-    __disabled: false,
   })
 
   const sortResources = (resources: DataType[]) =>
@@ -106,43 +84,12 @@
       a.name.toLocaleLowerCase().localeCompare(b.name.toLowerCase())
     )
 
-  const isResourceSelected = (type: ResourceType, id: string) =>
-    selectedResources[type].some(resource => resource._id === id)
+  $effect(() => {
+    const list = $tables.list
+    untrack(() => list.forEach(t => rowActions.refreshRowActions(t._id!)))
+  })
 
-  const toggleResourceSelection = (
-    type: ResourceType,
-    resource: DataType,
-    value: boolean
-  ) => {
-    if (resource.__disabled) {
-      return
-    }
-
-    const selected = selectedResources[type]
-    const exists = selected.find(item => item._id === resource._id)
-
-    if (value && !exists) {
-      selectedResources[type] = [...selected, { ...resource, direct: true }]
-      return
-    }
-
-    if (!value && exists) {
-      selectedResources[type] = selected.filter(
-        item => item._id !== resource._id
-      )
-    }
-  }
-
-  $: $tables.list.forEach(t => rowActions.refreshRowActions(t._id!))
-
-  let resourceTypesToDisplay: Partial<{
-    [K in ResourceType]: {
-      displayName: string
-      type: K
-      data: DataType[]
-    }
-  }>
-  $: resourceTypesToDisplay = {
+  const resourceTypesToDisplay = $derived({
     [ResourceType.TABLE]: {
       displayName: "Tables",
       data: $tables.list
@@ -152,139 +99,78 @@
             t._id !== TableNames.USERS
         )
         .map(mapToDataType),
-      type: ResourceType.TABLE,
     },
     [ResourceType.WORKSPACE_APP]: {
       displayName: "Apps",
       data: $workspaceAppStore.workspaceApps.map(mapToDataType),
-      type: ResourceType.WORKSPACE_APP,
     },
     [ResourceType.AUTOMATION]: {
       displayName: "Automations",
       data: $automationStore.automations.map(mapToDataType),
-      type: ResourceType.AUTOMATION,
     },
     [ResourceType.DATASOURCE]: {
       displayName: "Datasources",
       data: $datasources.list
         .filter(d => d._id !== INTERNAL_TABLE_SOURCE_ID)
         .map(mapToDataType),
-      type: ResourceType.DATASOURCE,
     },
     [ResourceType.QUERY]: {
       displayName: "Queries",
       data: $queries.list.map(mapToDataType),
-      type: ResourceType.QUERY,
     },
     [ResourceType.ROW_ACTION]: {
       displayName: "Row actions",
       data: [],
-      type: ResourceType.ROW_ACTION,
     },
     [ResourceType.SCREEN]: {
       displayName: "Screens",
       data: [],
-      type: ResourceType.SCREEN,
     },
-  }
+  })
 
-  $: isOpen &&
-    API.resource
-      .getResourcesInfo()
-      .then(res => {
-        dependantResources = Object.entries(res.resources).reduce<
-          typeof dependantResources
-        >((acc, [id, resources]) => {
-          acc[id] = {}
-          for (const resource of resources.dependencies) {
-            acc[id][resource.type] = [
-              ...(acc[id][resource.type] || []),
-              resource,
-            ]
-          }
-          return acc
-        }, {})
-      })
-      .catch(err => {
-        notifications.error(err.message)
-      })
-
-  function calculateDependants(
-    selectedId: string[],
-    dependantResources: Record<
-      string,
-      Partial<Record<ResourceType, UsedResource[]>>
-    >
-  ) {
-    for (const type of Object.keys(selectedResources)) {
-      const castedType = type as keyof typeof selectedResources
-      selectedResources[castedType] = selectedResources[castedType].filter(
-        x => x.direct
-      )
-    }
-
-    for (const id of selectedId) {
-      for (const [type, resources] of Object.entries(
-        dependantResources[id] || []
-      )) {
-        const castedType = type as ResourceType
-        for (const resource of resources) {
-          if (selectedResources[castedType].find(x => x._id === resource.id)) {
-            continue
-          }
-          selectedResources[castedType].push({
-            _id: resource.id,
-            name: resource.name,
-            direct: false,
-            __disabled: true,
-          })
-        }
+  $effect(() => {
+    if (!isOpen) return
+    let cancelled = false
+    const loadResources = async () => {
+      try {
+        const result = await API.resource.getResourcesInfo()
+        if (!cancelled) info = result
+      } catch (error) {
+        if (!cancelled) notifications.error(getErrorMessage(error))
       }
     }
+    untrack(loadResources)
+    return () => {
+      cancelled = true
+    }
+  })
 
-    for (const type of Object.keys(selectedResources)) {
-      const castedType = type as ResourceType
-      const indirectlySelected = new Set(
-        selectedResources[castedType].filter(x => !x.direct).map(x => x._id)
-      )
-
-      if (resourceTypesToDisplay[castedType]?.data.length) {
-        resourceTypesToDisplay[castedType].data = resourceTypesToDisplay[
-          castedType
-        ].data.map(x => ({ ...x, __disabled: indirectlySelected.has(x._id) }))
+  const resourcesToBeCopied = $derived.by(() => {
+    const ids = new Set(selectedIds)
+    for (const id of selectedIds) {
+      for (const dependency of info?.resources[id]?.dependencies ?? []) {
+        ids.add(dependency.id)
       }
     }
-  }
+    return ids
+  })
 
-  $: calculateDependants(
-    Object.values(selectedResources)
-      .flatMap(x => x)
-      .filter(x => x.direct)
-      .map(a => a._id),
-    dependantResources
+  const visibleIds = $derived(
+    new Set(
+      Object.values(resourceTypesToDisplay).flatMap(group =>
+        group.data.map(item => item._id)
+      )
+    )
   )
-
-  $: resourceTypesToDisplayIds = new Set(
-    Object.values(resourceTypesToDisplay)
-      .flatMap(x => x.data)
-      .map(x => x._id)
+  const count = $derived(
+    [...resourcesToBeCopied].filter(id => visibleIds.has(id)).length
   )
-  $: resourcesToBeCopied = Object.values(selectedResources).flatMap(x => x)
-  $: resourcesToBeCopiedCount = resourcesToBeCopied.filter(
-    r => resourceTypesToDisplayIds.has(r._id) // Don't display hidden dependencies
-  ).length
-
-  $: disabled = !resourcesToBeCopiedCount || !toWorkspaceId
-
-  let confirmText: string | undefined
-  $: confirmText = resourcesToBeCopiedCount
-    ? `Copy ${resourcesToBeCopiedCount} resources`
-    : "Copy"
+  const disabled = $derived(!info || !count || !toWorkspaceId)
+  const confirmText = $derived(count ? `Copy ${count} resources` : "Copy")
 </script>
 
 <Modal
   bind:this={modal}
-  on:hide
   on:hide={() => {
     isOpen = false
   }}
@@ -294,21 +180,25 @@
     <div class="copy-resources-subtitle">
       Select resources from this workspace
     </div>
-    {#each Object.values(resourceTypesToDisplay) as { displayName, data, type }}
+    {#each Object.entries(resourceTypesToDisplay) as [type, { displayName, data }]}
       {#if data.length}
         <div class="resource-section">
           <p class="resource-title">{displayName}</p>
           <div class="resource-list">
             {#each sortResources(data) as resource}
+              {@const selected = resourcesToBeCopied.has(resource._id)}
+              {@const automatic = selected && !selectedIds.has(resource._id)}
               <div class="resource-item">
                 <Checkbox
-                  value={isResourceSelected(type, resource._id)}
-                  on:change={({ detail }) =>
-                    toggleResourceSelection(type, resource, detail)}
+                  value={selected}
+                  on:change={({ detail }) => {
+                    if (detail) selectedIds.add(resource._id)
+                    else selectedIds.delete(resource._id)
+                  }}
                   text={resource.name}
-                  disabled={resource.__disabled}
+                  disabled={automatic}
                 />
-                {#if resource.__disabled}
+                {#if automatic}
                   <span class="resource-note">Included automatically</span>
                 {/if}
               </div>
@@ -332,7 +222,7 @@
     <p class="workspace-selection-label">Select the destination workspace:</p>
     <Select
       bind:value={toWorkspaceId}
-      options={otherWorkspaces.sort((a, b) => a.name.localeCompare(b.name))}
+      options={otherWorkspaces}
       getOptionLabel={w => w.name.trim()}
       getOptionValue={w => w.devId}
       getOptionIcon={() => undefined}

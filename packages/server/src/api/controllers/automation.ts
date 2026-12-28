@@ -14,6 +14,8 @@ import {
   Automation,
   AutomationActionStepId,
   AutomationStatus,
+  type AutomationStep,
+  type AutomationTrigger,
   ClearAutomationLogRequest,
   ClearAutomationLogResponse,
   CreateAutomationRequest,
@@ -62,6 +64,7 @@ import { getValidProjectIdsForDuplication } from "../../sdk/workspace/projects/u
 import { isQsTrue } from "../../utilities"
 import { projectAssignmentResult } from "../../utilities/projects"
 import { withTestFlag } from "../../utilities/redis"
+import { assertDocumentIdType } from "../../utilities/documentId"
 import { builderSocket } from "../../websockets"
 
 /*************************
@@ -69,6 +72,49 @@ import { builderSocket } from "../../websockets"
  *   BUILDER FUNCTIONS   *
  *                       *
  *************************/
+
+const getBashStepIds = ({ definition }: Automation) => {
+  const collect = (step: AutomationStep | AutomationTrigger): string[] => {
+    switch (step?.stepId) {
+      case AutomationActionStepId.EXECUTE_BASH:
+        return [step.id]
+      case AutomationActionStepId.BRANCH:
+        return Object.values(step.inputs?.children ?? {}).flatMap(children =>
+          children.flatMap(collect)
+        )
+      case AutomationActionStepId.LOOP_V2:
+        return step.inputs?.children?.flatMap(collect) ?? []
+      default:
+        return []
+    }
+  }
+  return [definition.trigger, ...definition.steps].flatMap(collect)
+}
+
+const validateBashSteps = ({
+  automation,
+  existingAutomation,
+}: {
+  automation: Automation
+  existingAutomation?: Automation
+}) => {
+  if (env.isBashAutomationEnabled()) {
+    return
+  }
+
+  const savedIds = new Set(
+    existingAutomation && getBashStepIds(existingAutomation)
+  )
+  for (const id of getBashStepIds(automation)) {
+    // Consume each saved ID once so copying a step cannot add another one.
+    if (!savedIds.delete(id)) {
+      throw new HTTPError(
+        "Invalid body - Bash automation steps are disabled",
+        400
+      )
+    }
+  }
+}
 
 async function createUnlocked(
   ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
@@ -82,6 +128,9 @@ async function createUnlocked(
   }
 
   const restoringDeletedAutomation = ctx.method === "PUT" && !!automation._id
+  if (!restoringDeletedAutomation) {
+    validateBashSteps({ automation })
+  }
   const sourceAutomation =
     sourceAutomationId && !restoringDeletedAutomation
       ? await sdk.automations.get(sourceAutomationId)
@@ -149,6 +198,7 @@ async function updateUnlocked(
   }
 
   const existingAutomation = await sdk.automations.get(automation._id)
+  validateBashSteps({ automation, existingAutomation })
   automation.projectIds = await sdk.projects.resolveUpdatedProjectIds({
     projectIds: automation.projectIds,
     currentProjectIds: existingAutomation.projectIds,
@@ -176,17 +226,13 @@ async function updateUnlocked(
 export async function create(
   ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
 ) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    createUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => createUnlocked(ctx))
 }
 
 export async function update(
   ctx: UserCtx<UpdateAutomationRequest, UpdateAutomationResponse>
 ) {
-  await sdk.projects.doWithProjectAssignmentsLockIfEnabled(() =>
-    updateUnlocked(ctx)
-  )
+  await sdk.projects.doWithProjectAssignmentsLock(() => updateUnlocked(ctx))
 }
 
 export async function fetch(ctx: UserCtx<void, FetchAutomationResponse>) {
@@ -200,6 +246,7 @@ export async function find(ctx: UserCtx<void, FindAutomationResponse>) {
 
 export async function destroy(ctx: UserCtx<void, DeleteAutomationResponse>) {
   const automationId = ctx.params.id
+  assertDocumentIdType(automationId, DocumentType.AUTOMATION)
 
   const automation = await sdk.automations.get(ctx.params.id)
   if (coreSdk.automations.isRowAction(automation)) {

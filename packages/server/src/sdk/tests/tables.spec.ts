@@ -24,7 +24,7 @@ describe("tables", () => {
 
     it("shouldn't fail when retrieving tables that don't exist", async () => {
       await config.doInContext(config.devWorkspaceId, async () => {
-        const tables = await sdk.tables.getTables(["unknown"])
+        const tables = await sdk.tables.getTables(["ta_unknown"])
         expect(tables.length).toBe(0)
       })
     })

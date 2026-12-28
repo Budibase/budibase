@@ -1,5 +1,6 @@
-import type { MatchedRoute } from "@/types/routing"
 import { get } from "svelte/store"
+import { resolvePathParams } from "@/settings/routeHelpers"
+import type { MatchedRoute } from "@/types/routing"
 import { BudiStore } from "./BudiStore"
 
 type SettingsRouteResolver = (path: string) => MatchedRoute | null
@@ -8,16 +9,6 @@ let settingsRouteResolver: SettingsRouteResolver | null = null
 
 export const setSettingsRouteResolver = (resolver: SettingsRouteResolver) => {
   settingsRouteResolver = resolver
-}
-
-const resolvePathParams = (
-  path: string | undefined,
-  params: Record<string, string>
-) => {
-  if (!path) {
-    return path
-  }
-  return path.replace(/:([^/]+)/g, (_match, key) => params[key] ?? `:${key}`)
 }
 
 export type SettingsLocked = "self" | "subtree"

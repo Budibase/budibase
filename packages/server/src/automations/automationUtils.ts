@@ -21,6 +21,7 @@ import {
   LoopV2Step,
   PlatformActionSessionStatus,
   Row,
+  SupportedFileType,
 } from "@budibase/types"
 import { cloneDeep, isPlainObject } from "lodash"
 import path from "path"
@@ -256,11 +257,18 @@ export async function sendAutomationAttachmentsToStorage(
 async function generateAttachmentRow(attachment: AutomationAttachment) {
   const prodAppId = context.getProdWorkspaceId()
 
-  async function uploadToS3(
-    extension: string,
+  const uploadToS3 = async ({
+    extension,
+    content,
+  }: {
+    extension: string
     content: objectStore.StreamTypes
-  ) {
-    const fileName = `${uuid.v4()}${extension}`
+  }) => {
+    // The object store infers content types from the key, so only add supported extraction extensions.
+    const fileType = Object.values(SupportedFileType).find(
+      type => type === extension.toLowerCase()
+    )
+    const fileName = fileType ? `${uuid.v4()}.${fileType}` : uuid.v4()
     const s3Key = `${prodAppId}/attachments/${fileName}`
 
     await objectStore.streamUpload({
@@ -283,10 +291,7 @@ async function generateAttachmentRow(attachment: AutomationAttachment) {
 
   try {
     const { filename } = attachment
-    let extension = path.extname(filename)
-    if (extension.startsWith(".")) {
-      extension = extension.substring(1, extension.length)
-    }
+    const extension = path.extname(filename).slice(1)
     const attachmentResult =
       await objectStore.processAutomationAttachment(attachment)
 
@@ -297,7 +302,7 @@ async function generateAttachmentRow(attachment: AutomationAttachment) {
     ) {
       s3Key = attachmentResult.path
     } else {
-      s3Key = await uploadToS3(extension, attachmentResult.content)
+      s3Key = await uploadToS3({ extension, content: attachmentResult.content })
     }
 
     const size = await getSize(s3Key)
