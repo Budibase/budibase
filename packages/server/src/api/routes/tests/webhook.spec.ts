@@ -1,5 +1,6 @@
 import { mocks } from "@budibase/backend-core/tests"
 import { Webhook } from "@budibase/types"
+import { automationQueue } from "../../../automations"
 import { setEnv } from "../../../environment"
 import * as setup from "./utilities"
 import { checkBuilderEndpoint } from "./utilities/TestFunctions"
@@ -12,7 +13,9 @@ describe("/webhooks", () => {
   let webhook: Webhook
   let cleanupEnv: () => void
 
-  afterAll(() => {
+  afterAll(async () => {
+    // The public webhook responds before its automation finishes.
+    await automationQueue.whenCurrentJobsFinished()
     setup.afterAll()
     cleanupEnv()
   })
