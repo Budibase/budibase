@@ -1,4 +1,4 @@
-import * as automation from "../../../../automations"
+import { queue } from "@budibase/backend-core"
 import TestConfiguration from "../../../../tests/utilities/TestConfiguration"
 import { createAutomationBuilder } from "../../../../automations/tests/utilities/AutomationTestBuilder"
 import {
@@ -83,13 +83,12 @@ describe("AI Tools - Automations", () => {
   }
 
   beforeAll(async () => {
-    await automation.init()
     await config.init()
     await config.api.automation.deleteAll()
   })
 
   afterAll(async () => {
-    await automation.shutdown()
+    await queue.shutdown()
     config.end()
   })
 
