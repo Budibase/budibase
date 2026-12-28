@@ -1,5 +1,5 @@
 import { events, objectStore } from "@budibase/backend-core"
-import { SourceName, type RestTemplate } from "@budibase/types"
+import { RestAuthType, SourceName, type RestTemplate } from "@budibase/types"
 import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import sdk from "../../../sdk"
 import { basicDatasource } from "../../../tests/utilities/structures"
@@ -382,6 +382,47 @@ describe("/rest-templates", () => {
       .expect(404)
   })
 
+  it("imports queries without waiting for datasource redaction", async () => {
+    const template = await uploadExampleTemplate("Import Example API")
+    const secret = "example-rest-token"
+    const datasource = await config.api.datasource.create({
+      type: "datasource",
+      name: "Existing REST API",
+      source: SourceName.REST,
+      config: {
+        url: "https://example.com",
+        authConfigs: [
+          {
+            _id: "auth_example",
+            name: "Bearer",
+            type: RestAuthType.BEARER,
+            config: { token: secret },
+          },
+        ],
+      },
+    })
+    const redact = jest
+      .spyOn(sdk.datasources, "removeSecretSingle")
+      .mockRejectedValue(new Error("Redaction unavailable"))
+    try {
+      const response = await request
+        .post("/api/queries/import")
+        .set(config.defaultHeaders())
+        .send({ restTemplateId: template.id, datasourceId: datasource._id })
+        .expect(200)
+
+      const stored = await config.doInContext(config.getDevWorkspaceId(), () =>
+        sdk.datasources.get(datasource._id!)
+      )
+      expect(response.body.queries).toHaveLength(1)
+      expect(stored.restTemplateId).toBe(template.id)
+      expect(JSON.stringify(stored)).toContain(secret)
+      expect(redact).not.toHaveBeenCalled()
+    } finally {
+      redact.mockRestore()
+    }
+  })
+
   it("does not change an existing datasource when the selected endpoint is missing", async () => {
     const template = await uploadExampleTemplate()
     const existingDatasource = await config.api.datasource.create({
@@ -410,7 +451,7 @@ describe("/rest-templates", () => {
     ).toEqual(originalDatasource)
   })
 
-  it.each(["datasource write", "datasource event", "query event"])(
+  it.each(["datasource write", "query event"])(
     "removes imported queries after a failed %s",
     async failure => {
       const template = await uploadExampleTemplate(`Failed ${failure}`)
@@ -430,12 +471,7 @@ describe("/rest-templates", () => {
           }
           return originalPut.call(this, doc, opts)
         })
-      const datasourceEvent = jest.spyOn(events.datasource, "updated")
       const queryEvent = jest.spyOn(events.query, "imported")
-      if (failure === "datasource event")
-        datasourceEvent.mockRejectedValueOnce(
-          new Error("Datasource event failed")
-        )
       if (failure === "query event")
         queryEvent.mockRejectedValueOnce(new Error("Query event failed"))
       try {
@@ -446,12 +482,41 @@ describe("/rest-templates", () => {
           .expect(500)
       } finally {
         put.mockRestore()
-        datasourceEvent.mockRestore()
         queryEvent.mockRestore()
       }
       expect(await config.api.query.fetch()).toEqual(originalQueries)
     }
   )
+
+  it("keeps imported queries when the datasource event fails after the write", async () => {
+    const template = await uploadExampleTemplate("Failed datasource event")
+    const datasource = await config.api.datasource.create({
+      type: "datasource",
+      name: "Existing API",
+      source: SourceName.REST,
+      config: {},
+    })
+    const originalQueries = await config.api.query.fetch()
+    const datasourceEvent = jest
+      .spyOn(events.datasource, "updated")
+      .mockRejectedValueOnce(new Error("Datasource event failed"))
+    try {
+      await request
+        .post("/api/queries/import")
+        .set(config.defaultHeaders())
+        .send({ restTemplateId: template.id, datasourceId: datasource._id })
+        .expect(500)
+    } finally {
+      datasourceEvent.mockRestore()
+    }
+    const stored = await config.doInContext(config.getDevWorkspaceId(), () =>
+      sdk.datasources.get(datasource._id!)
+    )
+    expect(stored.restTemplateId).toBe(template.id)
+    expect(await config.api.query.fetch()).toHaveLength(
+      originalQueries.length + 1
+    )
+  })
 
   it("rejects missing templates before preparing a datasource", async () => {
     const prepareDatasource = jest

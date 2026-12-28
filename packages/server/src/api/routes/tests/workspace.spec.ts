@@ -1083,7 +1083,7 @@ describe("/applications", () => {
 
       await config.withHeaders({ [Header.WORKSPACE_ID]: workspace.appId }, () =>
         config.api.workspace.getDefinition(workspace.appId, {
-          status: 401,
+          status: 403,
         })
       )
     })
@@ -1121,7 +1121,7 @@ describe("/applications", () => {
           },
           () =>
             config.api.workspace.getAppPackage(appId, {
-              expectations: { status: 401 },
+              expectations: { status: published ? 401 : 403 },
             })
         )
       }

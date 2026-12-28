@@ -10,7 +10,8 @@ export const definition: AutomationStepDefinition = {
   name: "Bash scripting",
   tagline: "Execute a system command",
   icon: "terminal",
-  description: "Run a command with explicit arguments",
+  description:
+    "Runs commands on the server. Only trusted users should write Bash steps and pass trusted inputs.",
   type: AutomationStepType.ACTION,
   internal: true,
   features: {
