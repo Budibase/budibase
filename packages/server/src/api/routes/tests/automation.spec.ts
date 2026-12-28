@@ -29,7 +29,7 @@ import {
 } from "../../../automations"
 import * as emailAutomation from "../../../automations/email"
 import {
-  captureAutomationResults,
+  captureAutomationMessages,
   captureRunMetadata,
 } from "../../../automations/tests/utilities"
 import { createAutomationBuilder } from "../../../automations/tests/utilities/AutomationTestBuilder"
@@ -872,7 +872,8 @@ describe("/automations", () => {
       )
 
       const { _id, firstName, lastName } = config.getUser()
-      expect(metadata.map(run => run?.triggeredBy)).toEqual([
+      const runs = metadata.filter(run => run?.asset?.id === automation._id)
+      expect(runs.map(run => run?.triggeredBy)).toEqual([
         { type: "user", id: _id, label: `${firstName} ${lastName}` },
       ])
     })
@@ -885,12 +886,12 @@ describe("/automations", () => {
         triggeredBy: { type: "schedule" },
       }
 
-      const results = await captureAutomationResults(automation, () =>
+      const messages = await captureAutomationMessages(automation, () =>
         config.api.automation.trigger(automation._id!, request)
       )
 
-      expect(results).toHaveLength(1)
-      expect(results[0].data.event.triggeredBy).toEqual(
+      expect(messages).toHaveLength(1)
+      expect(messages[0].data.event.triggeredBy).toEqual(
         expect.objectContaining({ type: "user", id: config.getUser()._id })
       )
     })
