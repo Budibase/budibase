@@ -1,4 +1,20 @@
+jest.mock("@budibase/backend-core/src/blacklist", () => {
+  const actual = jest.requireActual<
+    typeof import("@budibase/backend-core/src/blacklist")
+  >("@budibase/backend-core/src/blacklist")
+  const hosts = ["api.github.com", "github.com", "registry.npmjs.org"]
+  return {
+    ...actual,
+    resolveAddress: async (hostname: string) =>
+      hosts.includes(hostname)
+        ? ["93.184.216.34"]
+        : actual.resolveAddress(hostname),
+  }
+})
+
 jest.mock("@budibase/backend-core", () => {
+  // Reload outboundFetch with the DNS mock after the shared Jest setup.
+  jest.resetModules()
   const core = jest.requireActual("@budibase/backend-core")
   return {
     ...core,
