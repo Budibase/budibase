@@ -1,4 +1,4 @@
-import { constants, withEnv } from "@budibase/backend-core"
+import { constants, context, withEnv } from "@budibase/backend-core"
 import { generator } from "@budibase/backend-core/tests"
 import { licensing, quotas } from "@budibase/pro"
 import {
@@ -45,8 +45,9 @@ describe("createLiteLLMOpenAI", () => {
     nock.cleanAll()
   })
 
-  it("uses the session id as the LiteLLM trace id", async () => {
+  it("sets the session trace and the workspace's agent identity", async () => {
     const sessionId = "chat-preview:session-id"
+    const workspaceId = "app_dev_test-tenant_1"
     let requestBody: object | undefined
     const getKeySettingsMock = getKeySettings as jest.MockedFunction<
       typeof getKeySettings
@@ -81,29 +82,35 @@ describe("createLiteLLMOpenAI", () => {
       credentialsFields: {},
     }
 
-    await serverWithEnv(
-      {
-        LITELLM_URL: "http://litellm.local/v1",
-      },
-      async () => {
-        const llm = await createLiteLLMOpenAI(aiConfig, sessionId)
-        await llm.chat.doGenerate({
-          prompt: [
-            {
-              role: "user",
-              content: [{ type: "text", text: "hello" }],
-            },
-          ],
-        })
-      }
-    )
-
-    expect(requestBody).toMatchObject({
-      litellm_session_id: sessionId,
-      litellm_trace_id: sessionId,
-      metadata: {
-        session_id: sessionId,
-      },
+    await context.doInWorkspaceContext(workspaceId, async () => {
+      await serverWithEnv(
+        {
+          LITELLM_URL: "http://litellm.local/v1",
+        },
+        async () => {
+          const llm = await createLiteLLMOpenAI(
+            aiConfig,
+            sessionId,
+            undefined,
+            "agent-1"
+          )
+          await llm.chat.doGenerate({
+            providerOptions: { openai: { user: "caller-supplied" } },
+            prompt: [
+              {
+                role: "user",
+                content: [{ type: "text", text: "hello" }],
+              },
+            ],
+          })
+        }
+      )
+      expect(requestBody).toMatchObject({
+        litellm_session_id: sessionId,
+        litellm_trace_id: sessionId,
+        user: `bb-agent-v2:${context.getTenantId()}:${workspaceId}:agent-1`,
+        metadata: { session_id: sessionId },
+      })
     })
   })
 

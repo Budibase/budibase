@@ -229,6 +229,9 @@ jobs:
           key: ${{ runner.os }}-yarn4-node-modules-${{ hashFiles('.nvmrc', '.yarnrc.yml', 'package.json', 'yarn.lock') }}
           fail-on-cache-miss: true
 
+      - name: Check shared dependency versions
+        run: yarn constraints
+
       - name: Check missing deps
         run: yarn check:missing-deps
 

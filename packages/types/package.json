@@ -23,7 +23,7 @@
     "nodemailer": "10.6.1",
     "openai": "6.32.0",
     "rimraf": "3.0.2",
-    "typescript": "catalog:",
+    "typescript": "6.0.3",
     "zod": "^4.2.1"
   },
   "dependencies": {

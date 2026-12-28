@@ -22,7 +22,7 @@
     "dd-trace": "5.131.1",
     "isolated-vm": "^7.0.2",
     "jsonwebtoken": "9.0.2",
-    "koa": "3.1.2",
+    "koa": "3.3.1",
     "lru-cache": "^7.14.1",
     "memorystream": "^0.3.1",
     "node-fetch": "2.6.7",
@@ -36,11 +36,11 @@
     "@types/lodash": "4.14.200",
     "@types/node": "26.6.11",
     "@types/node-fetch": "2.6.4",
-    "jest": "catalog:",
+    "jest": "^30.5.2",
     "rimraf": "3.0.2",
     "timekeeper": "^2.2.0",
     "ts-node": "10.8.1",
-    "typescript": "catalog:"
+    "typescript": "6.0.3"
   },
   "scripts": {
     "setup": "yarn && yarn build",

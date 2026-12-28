@@ -190,9 +190,8 @@ export default class BuilderSocket extends BaseSocket {
   }
 
   emitDatasourceUpdate(ctx: Ctx, datasource: Datasource) {
-    this.emitToRoom(ctx, ctx.appId, BuilderSocketEvent.DatasourceChange, {
+    this.emitToRoom(ctx, ctx.appId, BuilderSocketEvent.DatasourceInvalidated, {
       id: datasource._id,
-      datasource,
     })
   }
 

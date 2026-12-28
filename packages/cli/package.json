@@ -35,7 +35,7 @@
     "posthog-node": "4.0.1",
     "pouchdb": "9.0.0",
     "randomstring": "1.1.5",
-    "tar": "8.0.3",
+    "tar": "8.1.1",
     "yaml": "^2.8.3"
   },
   "devDependencies": {
@@ -43,6 +43,6 @@
     "@types/node-fetch": "2.6.4",
     "@types/pouchdb": "^6.4.0",
     "ts-node": "10.8.1",
-    "typescript": "catalog:"
+    "typescript": "6.0.3"
   }
 }

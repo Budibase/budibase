@@ -1,6 +1,5 @@
 import dns from "dns"
 import net from "net"
-import { promisify } from "util"
 import { Address6 } from "ip-address"
 import {
   getTenantId,
@@ -25,7 +24,6 @@ const DEFAULT_BLACKLIST = [
 ] as const
 
 let blackList: net.BlockList | undefined
-const performLookup = promisify(dns.lookup)
 const ipv4CompatiblePrefix = new Address6("::/96")
 const nat64Prefix = new Address6("64:ff9b::/96")
 
@@ -121,7 +119,7 @@ function parseAddress(address: string) {
 
 async function lookup(address: string): Promise<string[]> {
   address = parseAddress(address)
-  const addresses = await performLookup(address, {
+  const addresses = await dns.promises.lookup(address, {
     all: true,
   })
   return addresses.map(addr => addr.address)

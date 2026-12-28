@@ -16,6 +16,7 @@
   } from "@budibase/bbui"
   import { capitalise } from "@/helpers"
   import AccessLevelSelect from "./AccessLevelSelect.svelte"
+  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
   import IntegrationQueryEditor from "@/components/integration/index.svelte"
   import QueryViewerSidePanel from "./QueryViewerSidePanel/index.svelte"
   import { cloneDeep } from "lodash/fp"
@@ -62,6 +63,7 @@
   let transformerModal: Modal
   let nameError: string | null = null
   let canSaveQuery = false
+  let isPublicQuery = false
   let schemaQueryHash = ""
 
   let newQuery: Query
@@ -348,7 +350,16 @@
                 integration.query[verb]?.displayName || capitalise(verb)}
             />
             <Label>Access</Label>
-            <AccessLevelSelect query={newQuery} label={undefined} />
+            <AccessLevelSelect
+              query={newQuery}
+              label={undefined}
+              bind:isPublicQuery
+            />
+            {#if isPublicQuery}
+              <div class="public-query-warning">
+                <PublicAccessWarning resource="query" />
+              </div>
+            {/if}
             {#if integration?.extra && newQuery.queryVerb}
               <ExtraQueryConfig
                 query={newQuery}
@@ -613,6 +624,10 @@
 
   .configField :global(label) {
     color: var(--grey-6);
+  }
+
+  .public-query-warning {
+    grid-column: 1 / -1;
   }
 
   .heading {

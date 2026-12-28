@@ -57,7 +57,7 @@
     "joi": "18.3.1",
     "jsonwebtoken": "9.0.2",
     "knex": "2.4.2",
-    "koa": "3.1.2",
+    "koa": "3.3.1",
     "koa-passport": "^6.0.0",
     "koa-pino-logger": "4.0.0",
     "lodash": "4.18.1",
@@ -76,7 +76,7 @@
     "safe-regex": "2.1.1",
     "sanitize-s3-objectkey": "0.0.1",
     "semver": "^7.5.4",
-    "tar": "8.0.3",
+    "tar": "8.1.1",
     "undici": "^8.5.0",
     "uuid": "^14.0.0"
   },
@@ -94,13 +94,13 @@
     "@types/semver": "7.3.7",
     "chance": "1.1.8",
     "ioredis-mock": "8.13.1",
-    "jest": "catalog:",
+    "jest": "^30.5.2",
     "nock": "^13.5.6",
     "pino-pretty": "10.0.0",
     "pouchdb-adapter-memory": "7.2.2",
     "rimraf": "3.0.2",
     "timekeeper": "2.2.0",
-    "typescript": "catalog:"
+    "typescript": "6.0.3"
   },
   "nx": {
     "targets": {
