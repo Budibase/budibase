@@ -40,7 +40,7 @@
     "lodash": "4.18.1",
     "posthog-js": "^1.118.0",
     "remixicon": "2.5.0",
-    "sanitize-html": "^2.13.0",
+    "sanitize-html": "catalog:",
     "svelte-dnd-action": "^0.9.64",
     "svelte-loading-spinners": "^0.3.6",
     "svelte-portal": "^2.2.1",

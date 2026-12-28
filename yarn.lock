@@ -2753,7 +2753,7 @@ __metadata:
     safe-regex: "npm:2.1.1"
     sanitize-s3-objectkey: "npm:0.0.1"
     semver: "npm:^7.5.4"
-    tar: "npm:8.0.5"
+    tar: "npm:8.1.1"
     timekeeper: "npm:2.2.0"
     typescript: "catalog:"
     undici: "npm:^8.5.0"
@@ -2816,7 +2816,7 @@ __metadata:
     dayjs: "npm:^1.10.8"
     easymde: "npm:^2.16.1"
     nanoid: "npm:6.0.2"
-    sanitize-html: "npm:^2.13.0"
+    sanitize-html: "catalog:"
     svelte: "catalog:"
     svelte-portal: "npm:^2.2.1"
     typescript: "catalog:"
@@ -2866,7 +2866,7 @@ __metadata:
     posthog-js: "npm:^1.118.0"
     remixicon: "npm:2.5.0"
     resize-observer-polyfill: "npm:^1.5.1"
-    sanitize-html: "npm:^2.13.0"
+    sanitize-html: "catalog:"
     svelte: "catalog:"
     svelte-check: "catalog:"
     svelte-dnd-action: "npm:^0.9.64"
@@ -2906,7 +2906,7 @@ __metadata:
     posthog-node: "npm:4.0.1"
     pouchdb: "npm:9.0.0"
     randomstring: "npm:1.1.5"
-    tar: "npm:8.0.5"
+    tar: "npm:8.1.1"
     ts-node: "npm:10.8.1"
     typescript: "catalog:"
     yaml: "npm:^2.8.3"
@@ -2943,7 +2943,7 @@ __metadata:
     html5-qrcode: "npm:^2.3.8"
     jsbarcode: "npm:^3.11.6"
     leaflet: "npm:^1.9.4"
-    sanitize-html: "npm:^2.13.0"
+    sanitize-html: "catalog:"
     screenfull: "npm:^6.0.1"
     svelte: "catalog:"
     svelte-check: "catalog:"
@@ -3201,7 +3201,7 @@ __metadata:
     supertest: "npm:6.3.3"
     svelte: "catalog:"
     swagger-jsdoc: "npm:6.1.0"
-    tar: "npm:8.0.5"
+    tar: "npm:8.1.1"
     timekeeper: "npm:2.2.0"
     tmp: "npm:0.2.7"
     to-json-schema: "npm:0.2.5"
@@ -3226,7 +3226,7 @@ __metadata:
     cron-validate: "npm:1.4.5"
     jest: "catalog:"
     rimraf: "npm:3.0.2"
-    sanitize-html: "npm:2.18.1"
+    sanitize-html: "catalog:"
     typescript: "catalog:"
   languageName: unknown
   linkType: soft
@@ -14181,15 +14181,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cssesc@npm:^3.0.0":
-  version: 3.0.0
-  resolution: "cssesc@npm:3.0.0"
-  bin:
-    cssesc: bin/cssesc
-  checksum: 10c0/6bcfd898662671be15ae7827120472c5667afb3d7429f1f917737f3bf84c4176003228131b643ae74543f17a394446247df090c597bb9a728cce298606ed0aa7
-  languageName: node
-  linkType: hard
-
 "cssom@npm:^0.4.4":
   version: 0.4.4
   resolution: "cssom@npm:0.4.4"
@@ -25043,12 +25034,11 @@ __metadata:
   linkType: hard
 
 "postcss-selector-parser@npm:^7.0.0":
-  version: 7.1.6
-  resolution: "postcss-selector-parser@npm:7.1.6"
+  version: 7.2.1
+  resolution: "postcss-selector-parser@npm:7.2.1"
   dependencies:
-    cssesc: "npm:^3.0.0"
     util-deprecate: "npm:^1.0.2"
-  checksum: 10c0/fc8279859896b96ef25b24d0289b2bfff7bce6647b247aa983939ff872e226663788d1ea57bddf9d1695119c071e5cdcb8b2a364ed4313502efe4b0319879154
+  checksum: 10c0/bb82454497a6d2c8ec302cb53fbdc5c4ca36b8874c5c1b61acc6f9a0d6699135b7de6b1852d8d57c0d3404500e14fa9995595cd5d73b3fcdf48d717c2264784c
   languageName: node
   linkType: hard
 
@@ -26933,9 +26923,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sanitize-html@npm:2.18.1, sanitize-html@npm:^2.13.0":
-  version: 2.18.1
-  resolution: "sanitize-html@npm:2.18.1"
+"sanitize-html@npm:^2.18.2":
+  version: 2.18.2
+  resolution: "sanitize-html@npm:2.18.2"
   dependencies:
     escape-string-regexp: "npm:^4.0.0"
     htmlparser2: "npm:^12.0.0"
@@ -26943,7 +26933,7 @@ __metadata:
     launder: "npm:^1.7.2"
     parse-srcset: "npm:^1.0.2"
     postcss: "npm:^8.5.27"
-  checksum: 10c0/a79474fbd6f4db7a3c54b2c7ac9de8b3046f77fcb951e3f229f456c0b9ef8903bc606e2c73bf35757f5a3bb1470bd75af051fbe6a906005b2251fd6bfbe5d952
+  checksum: 10c0/3ee90656d12f3e9c51caaf02e50b9a441477646e19ff74c9dc85c220b62f2c4322a6ca98e52cf6f2dc36f68bb922e2c28f273c193a9c48c89a6668724e2db83f
   languageName: node
   linkType: hard
 
@@ -28487,10 +28477,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.0.5":
-  version: 8.0.5
-  resolution: "tar@npm:8.0.5"
-  checksum: 10c0/7cd9daf67c4e0892122205185dc76bed338f0c7fde888d87fbb4be3a77dc7ef063eefbf7600da92d12373f0da5d570296ededf201573e09721d83cb225067fc3
+"tar@npm:8.1.1":
+  version: 8.1.1
+  resolution: "tar@npm:8.1.1"
+  checksum: 10c0/c0444164b49d0234f17a89e1e516d00f16f0479cf9dbcb582066ebdc673dc40e8a74abcd7044b108fbb72f5be77f2be28245611647a583225b724702fbff86e3
   languageName: node
   linkType: hard
 

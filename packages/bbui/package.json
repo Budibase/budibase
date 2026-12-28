@@ -83,7 +83,7 @@
     "dayjs": "^1.10.8",
     "easymde": "^2.16.1",
     "nanoid": "6.0.2",
-    "sanitize-html": "^2.13.0",
+    "sanitize-html": "catalog:",
     "svelte-portal": "^2.2.1"
   },
   "nx": {
