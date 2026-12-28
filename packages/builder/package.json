@@ -62,7 +62,7 @@
     "svelte": "5.59.1",
     "svelte-check": "^4.4.8",
     "typescript": "6.0.3",
-    "vite": "7.3.8",
+    "vite": "7.3.7",
     "vite-plugin-static-copy": "^3.1.2",
     "vitest": "^5.0.0"
   },
