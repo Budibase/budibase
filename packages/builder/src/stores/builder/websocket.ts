@@ -83,10 +83,17 @@ export const createBuilderWebsocket = (appId: string) => {
   )
   socket.onOther(
     BuilderSocketEvent.DatasourceChange,
-    ({ id, datasource }: { id: string; datasource: Datasource }) => {
-      datasources.replaceDatasource(id, datasource)
+    ({ id, datasource }: { id: string; datasource: Datasource | null }) => {
+      datasources.replaceDatasource(id, datasource || undefined)
     }
   )
+  socket.onOther(BuilderSocketEvent.DatasourceInvalidated, async () => {
+    try {
+      await datasources.fetch()
+    } catch (error) {
+      console.error("Failed to reload datasources", error)
+    }
+  })
 
   // Role events
   socket.onOther(

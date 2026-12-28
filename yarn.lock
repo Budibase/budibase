@@ -2730,7 +2730,7 @@ __metadata:
     joi: "npm:18.3.1"
     jsonwebtoken: "npm:9.0.2"
     knex: "npm:2.4.2"
-    koa: "npm:3.1.2"
+    koa: "npm:3.3.1"
     koa-passport: "npm:^6.0.0"
     koa-pino-logger: "npm:4.0.0"
     lodash: "npm:4.18.1"
@@ -2753,7 +2753,7 @@ __metadata:
     safe-regex: "npm:2.1.1"
     sanitize-s3-objectkey: "npm:0.0.1"
     semver: "npm:^7.5.4"
-    tar: "npm:8.0.3"
+    tar: "npm:8.0.5"
     timekeeper: "npm:2.2.0"
     typescript: "catalog:"
     undici: "npm:^8.5.0"
@@ -2906,7 +2906,7 @@ __metadata:
     posthog-node: "npm:4.0.1"
     pouchdb: "npm:9.0.0"
     randomstring: "npm:1.1.5"
-    tar: "npm:8.0.3"
+    tar: "npm:8.0.5"
     ts-node: "npm:10.8.1"
     typescript: "catalog:"
     yaml: "npm:^2.8.3"
@@ -3046,7 +3046,7 @@ __metadata:
     isolated-vm: "npm:^7.0.2"
     jest: "catalog:"
     jsonwebtoken: "npm:9.0.2"
-    koa: "npm:3.1.2"
+    koa: "npm:3.3.1"
     lru-cache: "npm:^7.14.1"
     memorystream: "npm:^0.3.1"
     node-fetch: "npm:2.6.7"
@@ -3164,11 +3164,11 @@ __metadata:
     jest-mock: "npm:^30.0.5"
     jest-openapi: "npm:0.14.2"
     joi: "npm:18.3.1"
-    js-yaml: "npm:5.6.0"
+    js-yaml: "npm:5.6.1"
     jsonschema: "npm:1.4.0"
     jsonwebtoken: "npm:9.0.2"
     knex: "npm:2.4.2"
-    koa: "npm:3.1.2"
+    koa: "npm:3.3.1"
     koa-body: "npm:7.0.1"
     koa-compress: "npm:4.0.1"
     koa-send: "npm:5.0.1"
@@ -3179,7 +3179,7 @@ __metadata:
     memorystream: "npm:0.3.1"
     mongodb: "npm:7.9.0"
     mssql: "npm:12.8.3"
-    mysql2: "npm:3.23.1"
+    mysql2: "npm:3.25.0"
     nock: "npm:13.5.4"
     node-fetch: "npm:2.6.7"
     nodemon: "npm:2.0.15"
@@ -3200,7 +3200,7 @@ __metadata:
     supertest: "npm:6.3.3"
     svelte: "catalog:"
     swagger-jsdoc: "npm:6.1.0"
-    tar: "npm:8.0.3"
+    tar: "npm:8.0.5"
     timekeeper: "npm:2.2.0"
     tmp: "npm:0.2.7"
     to-json-schema: "npm:0.2.5"
@@ -3314,7 +3314,7 @@ __metadata:
     jsonwebtoken: "npm:9.0.2"
     keygrip: "npm:~1.1.0"
     knex: "npm:2.4.2"
-    koa: "npm:3.1.2"
+    koa: "npm:3.3.1"
     koa-body: "npm:7.0.1"
     koa-compress: "npm:4.0.1"
     koa-redis: "npm:^4.0.1"
@@ -13902,6 +13902,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"cookies@npm:~0.9.2":
+  version: 0.9.2
+  resolution: "cookies@npm:0.9.2"
+  dependencies:
+    depd: "npm:~2.0.0"
+    keygrip: "npm:~1.1.0"
+  checksum: 10c0/4ca794efd1a916e20b8be89447ee5ad6a65d534a9dc69034ed2445704eed4246cbfc5a089e9429b557ea3f5b1c4f27da0ea2eb517101519ac7d10e8c97370c1e
+  languageName: node
+  linkType: hard
+
 "copyfiles@npm:2.4.1":
   version: 2.4.1
   resolution: "copyfiles@npm:2.4.1"
@@ -17989,9 +17999,9 @@ __metadata:
   linkType: hard
 
 "http-cache-semantics@npm:^4.0.0, http-cache-semantics@npm:^4.1.1":
-  version: 4.1.1
-  resolution: "http-cache-semantics@npm:4.1.1"
-  checksum: 10c0/ce1319b8a382eb3cbb4a37c19f6bfe14e5bb5be3d09079e885e8c513ab2d3cd9214902f8a31c9dc4e37022633ceabfc2d697405deeaf1b8f3552bb4ed996fdfc
+  version: 4.3.0
+  resolution: "http-cache-semantics@npm:4.3.0"
+  checksum: 10c0/b9668e271b4a99cba067bfa6f286b12eff1408a24e090ca16f0f5fa826ac07f67b4b8c7aa6e7458596d890683f3c172f647a00ca516a8f0158c80d7e4ebe0316
   languageName: node
   linkType: hard
 
@@ -19940,14 +19950,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"js-yaml@npm:5.6.0":
-  version: 5.6.0
-  resolution: "js-yaml@npm:5.6.0"
+"js-yaml@npm:5.6.1":
+  version: 5.6.1
+  resolution: "js-yaml@npm:5.6.1"
   dependencies:
     argparse: "npm:^3.0.3"
   bin:
     js-yaml: bin/js-yaml.mjs
-  checksum: 10c0/ce17a1209c69bdba8725dda4e9a2067eba89461dda23ed24cdfec7dab968b39e5fe1610c5d3cf2ab28588a2c93744ca270bbeb6f50dc618f076e5bd10c94e7fd
+  checksum: 10c0/6b73683797aa43b6cc2aacbf6ab1fb1e3e59d9731ebf83d516921ccb2c5b05f19d4ccd296be8b2d3a70d517182cf68acb69a995bc1925cdf284442b16da36fc9
   languageName: node
   linkType: hard
 
@@ -20623,29 +20633,29 @@ __metadata:
   languageName: node
   linkType: hard
 
-"koa@npm:3.1.2":
-  version: 3.1.2
-  resolution: "koa@npm:3.1.2"
+"koa@npm:3.3.1":
+  version: 3.3.1
+  resolution: "koa@npm:3.3.1"
   dependencies:
     accepts: "npm:^1.3.8"
     content-disposition: "npm:~1.0.1"
     content-type: "npm:^1.0.5"
-    cookies: "npm:~0.9.1"
+    cookies: "npm:~0.9.2"
     delegates: "npm:^1.0.0"
     destroy: "npm:^1.2.0"
     encodeurl: "npm:^2.0.0"
     escape-html: "npm:^1.0.3"
     fresh: "npm:~0.5.2"
     http-assert: "npm:^1.5.0"
-    http-errors: "npm:^2.0.0"
+    http-errors: "npm:^2.0.1"
     koa-compose: "npm:^4.1.0"
-    mime-types: "npm:^3.0.1"
-    on-finished: "npm:^2.4.1"
+    mime-types: "npm:^3.0.2"
+    on-finished: "npm:^2.4.2"
     parseurl: "npm:^1.3.3"
     statuses: "npm:^2.0.1"
     type-is: "npm:^2.0.1"
     vary: "npm:^1.1.2"
-  checksum: 10c0/d686eec15cd185106a67ff19c8e2cf6ccef8a8001340bb81fb5d6dd8c0f6418dbbbf2decbfa7bb3a5d00b7d59ac95bb4053ec90e5041c98ea6f972416d9de5be
+  checksum: 10c0/ef55804807f7b8afa4d3e5ae01810f9ebf5780b69163b8e1216b221941d4300b0b5c57a4217c975a5a78d1838a732491810f4f568e1a5201cc355a515d1eab4d
   languageName: node
   linkType: hard
 
@@ -21415,7 +21425,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lru.min@npm:^1.1.0, lru.min@npm:^1.1.4":
+"lru.min@npm:^1.1.5":
   version: 1.1.5
   resolution: "lru.min@npm:1.1.5"
   checksum: 10c0/28580d8d03728ad4dc0fce4a8f56c3a5b8e25fbf51b0c4c64ca0cf7da5a2032b6d7c5ae206b42fbb271a85bc1686b22c9d1a1a675c54b68e797a396f72af9ae4
@@ -22666,21 +22676,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mysql2@npm:3.23.1":
-  version: 3.23.1
-  resolution: "mysql2@npm:3.23.1"
+"mysql2@npm:3.25.0":
+  version: 3.25.0
+  resolution: "mysql2@npm:3.25.0"
   dependencies:
     aws-ssl-profiles: "npm:^1.1.2"
-    denque: "npm:^2.1.0"
     generate-function: "npm:^2.3.1"
-    iconv-lite: "npm:^0.7.2"
+    iconv-lite: "npm:^0.7.3"
     long: "npm:^5.3.2"
-    lru.min: "npm:^1.1.4"
-    named-placeholders: "npm:^1.1.6"
-    sql-escaper: "npm:^1.5.1"
+    lru.min: "npm:^1.1.5"
+    sql-escaper: "npm:^1.10.0"
   peerDependencies:
     "@types/node": ">= 8"
-  checksum: 10c0/67bd75281b6be93a8a8ce6b95640f3596e8bc3de985e56dc5c861a0090dc959cd8b97ee5b3242b1dd4b495a0ddb13683eecc4d0369aaf39058b367937919f9cd
+  checksum: 10c0/b5c92189feb2fc426b0742557e9de2efe887ad3b34fbd9ce99d329f5d35f198681230a4e91f26509dbed03f83a12d7f5774731c82748316c981c81db01ca344e
   languageName: node
   linkType: hard
 
@@ -22692,15 +22700,6 @@ __metadata:
     object-assign: "npm:^4.0.1"
     thenify-all: "npm:^1.0.0"
   checksum: 10c0/103114e93f87362f0b56ab5b2e7245051ad0276b646e3902c98397d18bb8f4a77f2ea4a2c9d3ad516034ea3a56553b60d3f5f78220001ca4c404bd711bd0af39
-  languageName: node
-  linkType: hard
-
-"named-placeholders@npm:^1.1.6":
-  version: 1.1.6
-  resolution: "named-placeholders@npm:1.1.6"
-  dependencies:
-    lru.min: "npm:^1.1.0"
-  checksum: 10c0/65b7ffaf932a371602e4153808601e8f377d7fc85fa15b491ee821418e52ab4950155b840803a6eaf3d5b94d6e8aedc1bee723475541cb4713feb3544dca9336
   languageName: node
   linkType: hard
 
@@ -23543,6 +23542,15 @@ __metadata:
   dependencies:
     ee-first: "npm:1.1.1"
   checksum: 10c0/46fb11b9063782f2d9968863d9cbba33d77aa13c17f895f56129c274318b86500b22af3a160fe9995aa41317efcd22941b6eba747f718ced08d9a73afdb087b4
+  languageName: node
+  linkType: hard
+
+"on-finished@npm:^2.4.2":
+  version: 2.4.2
+  resolution: "on-finished@npm:2.4.2"
+  dependencies:
+    ee-first: "npm:1.1.1"
+  checksum: 10c0/e2cdfcadbdca1421fd62c452b728f62c9dd67f73009b98e58d3340dcfad0367f3c98f18081dc58a54f36b6a13c503aadba72c4ddb6ad13ac0c372f956e9943f4
   languageName: node
   linkType: hard
 
@@ -26963,7 +26971,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"semver@npm:7.8.5, semver@npm:^7.1.1, semver@npm:^7.3.2, semver@npm:^7.3.4, semver@npm:^7.3.5, semver@npm:^7.3.7, semver@npm:^7.3.8, semver@npm:^7.5.3, semver@npm:^7.5.4, semver@npm:^7.6.3, semver@npm:^7.7.2, semver@npm:^7.7.3, semver@npm:^7.8.5":
+"semver@npm:7.8.5":
   version: 7.8.5
   resolution: "semver@npm:7.8.5"
   bin:
@@ -26987,6 +26995,15 @@ __metadata:
   bin:
     semver: bin/semver.js
   checksum: 10c0/210073b9a7ca6e854ae003d2a735937ac9bce09b34975f28e1dd4c9fce41c1ebfa11aa2babf25ed72c1c79037db39ef7cfba441d05888d558745f47becc14c8f
+  languageName: node
+  linkType: hard
+
+"semver@npm:^7.1.1, semver@npm:^7.3.2, semver@npm:^7.3.4, semver@npm:^7.3.5, semver@npm:^7.3.7, semver@npm:^7.3.8, semver@npm:^7.5.3, semver@npm:^7.5.4, semver@npm:^7.6.3, semver@npm:^7.7.2, semver@npm:^7.7.3, semver@npm:^7.8.5":
+  version: 7.8.6
+  resolution: "semver@npm:7.8.6"
+  bin:
+    semver: bin/semver.js
+  checksum: 10c0/bf0a4d16eb067e5391323649e46b4a268644d7f8ee88e37c7668d35e861ec145b6e7df576d898007fc0d9a2cedcbc33f71460aa3bbea18eedfa5af58c064d7fe
   languageName: node
   linkType: hard
 
@@ -27527,10 +27544,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sql-escaper@npm:^1.5.1":
-  version: 1.5.1
-  resolution: "sql-escaper@npm:1.5.1"
-  checksum: 10c0/49986addddfbf86fe041de827abc9a089a6f757d4bec86860576e625468b0fa93a9ee42c5f20ed7d77391c0bbe02c68fb65a73b134367456681fd1a589bed231
+"sql-escaper@npm:^1.10.0":
+  version: 1.10.5
+  resolution: "sql-escaper@npm:1.10.5"
+  checksum: 10c0/896c7a423a579d5693925195e30fc466a27288fd6a1148a1c8aa3f649889fedda3e3c22735b6a695508b479937ff96e08767114a51927e79ea517822864c819d
   languageName: node
   linkType: hard
 
@@ -28364,10 +28381,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.0.3":
-  version: 8.0.3
-  resolution: "tar@npm:8.0.3"
-  checksum: 10c0/6d7653252422b4fd9b0964d2f4880abf605ca180cd9391765cc373d99af2569fe4e8a59c8b8ba85a9ac6fae3c6c905889cbab19c164385ffa6a02b86a2595614
+"tar@npm:8.0.5":
+  version: 8.0.5
+  resolution: "tar@npm:8.0.5"
+  checksum: 10c0/7cd9daf67c4e0892122205185dc76bed338f0c7fde888d87fbb4be3a77dc7ef063eefbf7600da92d12373f0da5d570296ededf201573e09721d83cb225067fc3
   languageName: node
   linkType: hard
 

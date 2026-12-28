@@ -200,18 +200,19 @@ const _import = async (
             const result = await importQueries(
               datasource.config?.staticVariables
             )
+            let response
             try {
-              const response = await context
+              response = await context
                 .getWorkspaceDB()
                 .put(sdk.tables.populateExternalTableSchemas(datasource))
-              datasource._rev = response.rev
-              await events.datasource.updated(datasource)
-              builderSocket?.emitDatasourceUpdate(ctx, datasource)
-              return result
             } catch (error) {
               await importer.rollbackQueries(result.queries)
               throw error
             }
+            datasource._rev = response.rev
+            await events.datasource.updated(datasource)
+            builderSocket?.emitDatasourceUpdate(ctx, datasource)
+            return result
           },
         })
       } else {

@@ -86,6 +86,7 @@
   import ExpandablePanel from "@/components/common/ExpandablePanel.svelte"
   import ConnectionSelect from "./rest/ConnectionSelect.svelte"
   import AccessLevelSelect from "@/components/integration/AccessLevelSelect.svelte"
+  import PublicAccessWarning from "@/components/common/PublicAccessWarning.svelte"
   import { getErrorMessage } from "@/helpers/errors"
   import { confirm } from "@/helpers"
   import {
@@ -137,6 +138,7 @@
   let response: PreviewQueryResponse
   let panelMode: "response" | "request" = "response"
   let editableQuery: Query | undefined
+  let isPublicQuery = false
   let datasource: Datasource | UIInternalDatasource | undefined
   let enabledHeaders: Record<string, boolean> = {}
   let globalDynamicRequestBindings: EnrichedBinding[] = []
@@ -1055,7 +1057,11 @@
         <div class="grouped">
           {#if editableQuery}
             <div class="access">
-              <AccessLevelSelect query={editableQuery} label="Access" />
+              <AccessLevelSelect
+                query={editableQuery}
+                label="Access"
+                bind:isPublicQuery
+              />
             </div>
           {/if}
           {#if endpointDocs}
@@ -1084,6 +1090,9 @@
         </div>
       </div>
     </div>
+    {#if isPublicQuery}
+      <PublicAccessWarning resource="query" />
+    {/if}
     <div class="request" style:--verb-color={endpointVerbColor}>
       <div class="request-top">
         <ConnectionSelect

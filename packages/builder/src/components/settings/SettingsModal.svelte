@@ -220,7 +220,7 @@
                         : undefined}
                       text={route.section || ""}
                       collapsed={settingsSideBarCollapsed}
-                      on:click={() => {
+                      onclick={() => {
                         settingsNav.keepCollapsed()
                         navItemClick(route)
                       }}
@@ -228,7 +228,7 @@
                       iconColor={route.color ||
                         "var(--spectrum-global-color-gray-800)"}
                     >
-                      <svelte:fragment slot="icon">
+                      {#snippet customIcon()}
                         {#if route.icon && isSettingIcon(route.icon)}
                           <div class="custom-icon">
                             <svelte:component
@@ -237,9 +237,9 @@
                             />
                           </div>
                         {/if}
-                      </svelte:fragment>
+                      {/snippet}
 
-                      <svelte:fragment slot="right">
+                      {#snippet right()}
                         {#if route.error?.()}
                           <StatusLight
                             color={"var(--spectrum-global-color-static-red-600)"}
@@ -248,7 +248,7 @@
                         {:else if route.new}
                           <NewPill />
                         {/if}
-                      </svelte:fragment>
+                      {/snippet}
                     </SideNavLink>
                   </span>
                 {/each}

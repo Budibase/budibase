@@ -28,3 +28,7 @@ export function isBrowser(ctx: UserCtx): boolean {
 export function isApiKey(ctx: UserCtx): boolean {
   return ctx.loginMethod === LoginMethod.API_KEY
 }
+
+export function isBrowserNavigation(ctx: UserCtx): boolean {
+  return isBrowser(ctx) && !isApiKey(ctx) && !getPath(ctx).startsWith("/api/")
+}

@@ -6,7 +6,11 @@ import { licensing } from "@budibase/pro"
 import { AGENT_LOG_SESSION_TABLE_ID } from "../sqs/staticTables"
 import environment from "../../../environment"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
-import type { AgentLogSessionIndexDoc } from "@budibase/types"
+import type {
+  AgentLogSessionIndexDoc,
+  LiteLLMRequestRecord,
+} from "@budibase/types"
+import { getExpectedEndUser } from "./agentLogs/shared"
 import {
   addSessionLog,
   clearOldHistory,
@@ -140,20 +144,7 @@ function mockLiteLLMPayload(
   return request.reply(200, payload)
 }
 
-function mockLiteLLMSessionRows(
-  rows: Array<{
-    request_id: string
-    startTime: string
-    endTime: string
-    prompt_tokens?: number
-    completion_tokens?: number
-    spend?: number
-    model?: string
-    end_user?: string
-    status?: string
-    session_id?: string
-  }>
-) {
+function mockLiteLLMSessionRows(rows: LiteLLMRequestRecord[]) {
   return nock(environment.LITELLM_URL)
     .get("/spend/logs/session/ui")
     .query(true)
@@ -166,6 +157,34 @@ function mockLiteLLMSessionRows(
 
 describe("agentLogs", () => {
   const config = new TestConfiguration()
+  const request = {
+    agentId: "agent-1",
+    sessionId: "session-1",
+    requestId: "req-1",
+  }
+
+  function logUsers() {
+    const agent = {
+      agentId: request.agentId,
+      tenantId: config.getTenantId(),
+      workspaceId: config.getProdWorkspaceId(),
+    }
+    return {
+      legacy: "bb-agent:agent-1",
+      omitted: "",
+      production: getExpectedEndUser(agent),
+      development: getExpectedEndUser({
+        ...agent,
+        workspaceId: config.getDevWorkspaceId(),
+      }),
+      otherTenant: getExpectedEndUser({ ...agent, tenantId: "other-tenant" }),
+      otherWorkspace: getExpectedEndUser({
+        ...agent,
+        workspaceId: "app_prod_other",
+      }),
+      otherAgent: getExpectedEndUser({ ...agent, agentId: "agent-2" }),
+    }
+  }
 
   const withEnvironment = async <T>(
     environment: "development" | "production",
@@ -261,7 +280,13 @@ describe("agentLogs", () => {
     jest.useRealTimers()
     let summaryQuery: Record<string, string | string[] | undefined> | undefined
     const summaryScope = mockLiteLLMSummary(
-      [buildLiteLLMSummaryRow({ requestId: "req-1" })],
+      [
+        buildLiteLLMSummaryRow({
+          requestId: "req-1",
+          sessionId: "slack:chatconvo_1",
+          user: logUsers().production,
+        }),
+      ],
       {
         times: 2,
         onQuery: query => {
@@ -304,25 +329,47 @@ describe("agentLogs", () => {
     expect(summaryQuery?.end_date).toBe("2026-03-08 23:59:59")
   })
 
+  it("does not index a request belonging to another tenant", async () => {
+    jest.useRealTimers()
+    const row = buildLiteLLMSummaryRow({
+      ...request,
+      user: logUsers().otherTenant,
+    })
+    const summary = mockLiteLLMSummary([row])
+
+    await expect(
+      withWorkspace(() =>
+        addSessionLog({
+          agentId: request.agentId,
+          sessionId: request.sessionId,
+          requestIds: [request.requestId],
+          startedAt: row.startTime,
+          completedAt: row.endTime,
+        })
+      )
+    ).rejects.toMatchObject({ status: 404 })
+    expect(summary.isDone()).toBe(true)
+    expect(
+      await getSessionDoc(request.agentId, request.sessionId)
+    ).toBeUndefined()
+  })
+
   it("indexes failure-only sessions without a captured request id", async () => {
     jest.useRealTimers()
     const sessionId = "chat-preview:failed-session"
+    const row = {
+      ...buildLiteLLMSummaryRow({ requestId: "req-failed", sessionId }),
+      status: "failure",
+    }
     const sessionScope = mockLiteLLMSessionRows([
-      {
-        request_id: "req-failed",
-        session_id: sessionId,
-        startTime: "2026-03-08T10:00:00.000Z",
-        endTime: "2026-03-08T10:00:10.000Z",
-        end_user: "bb-agent:agent-1",
-        status: "failure",
-      },
+      row,
+      buildLiteLLMSummaryRow({
+        requestId: "req-foreign",
+        sessionId,
+        user: logUsers().otherTenant,
+      }),
     ])
-    const summaryScope = mockLiteLLMSummary([
-      {
-        ...buildLiteLLMSummaryRow({ requestId: "req-failed" }),
-        status: "failure",
-      },
-    ])
+    const summaryScope = mockLiteLLMSummary([row])
 
     await withWorkspace(async () => {
       await addSessionLog({
@@ -401,6 +448,84 @@ describe("agentLogs", () => {
       "req-new",
     ])
     expect(sessionScope.isDone()).toBe(true)
+  })
+
+  it("counts only legacy and current workspace rows in a mixed session", async () => {
+    jest.useRealTimers()
+    const users = logUsers()
+    mockLiteLLMSessionRows([
+      buildLiteLLMSummaryRow({ requestId: "old", user: users.legacy }),
+      buildLiteLLMSummaryRow({ requestId: "new", user: users.production }),
+      buildLiteLLMSummaryRow({ requestId: "foreign", user: users.otherTenant }),
+      buildLiteLLMSummaryRow({ requestId: "dev", user: users.development }),
+    ])
+
+    const detail = await withWorkspace(() =>
+      fetchSessionDetail(request.agentId, request.sessionId, "production")
+    )
+    expect(detail?.operations).toBe(2)
+    expect(detail?.entries.map(entry => entry.requestId)).toEqual([
+      "old",
+      "new",
+    ])
+  })
+
+  it("selects the requested environment when opening development logs", async () => {
+    jest.useRealTimers()
+    mockLiteLLMSessionRows([
+      buildLiteLLMSummaryRow({ ...request, user: logUsers().development }),
+    ])
+
+    const detail = await withWorkspace(() =>
+      fetchSessionDetail(request.agentId, request.sessionId, "development")
+    )
+    expect(detail?.entries).toMatchObject([{ requestId: request.requestId }])
+  })
+
+  it.each(["otherTenant", "otherWorkspace"] as const)(
+    "hides session rows from %s",
+    async source => {
+      jest.useRealTimers()
+      mockLiteLLMSessionRows([
+        buildLiteLLMSummaryRow({ ...request, user: logUsers()[source] }),
+      ])
+      await expect(
+        withWorkspace(() =>
+          fetchSessionDetail(request.agentId, request.sessionId, "production")
+        )
+      ).resolves.toBeNull()
+    }
+  )
+
+  it("rejects inconsistent request and end-user identities", async () => {
+    jest.useRealTimers()
+    const users = logUsers()
+    mockLiteLLMSessionRows([
+      {
+        ...buildLiteLLMSummaryRow({ ...request, user: users.otherTenant }),
+        proxy_server_request: { user: users.production },
+      },
+    ])
+    await expect(
+      withWorkspace(() =>
+        fetchSessionDetail(request.agentId, request.sessionId, "production")
+      )
+    ).resolves.toBeNull()
+  })
+
+  it("does not treat a scoped identity as a legacy agent ID", async () => {
+    jest.useRealTimers()
+    const user = logUsers().otherTenant
+    mockLiteLLMSessionRows([buildLiteLLMSummaryRow({ ...request, user })])
+    await expect(
+      withWorkspace(() =>
+        fetchSessionDetail(
+          user.slice("bb-agent:".length),
+          request.sessionId,
+          "production"
+        )
+      )
+    ).resolves.toBeNull()
   })
 
   it("rejects partially numeric bookmarks when fetching sessions", async () => {
@@ -614,31 +739,57 @@ describe("agentLogs", () => {
     ).resolves.toBeUndefined()
   })
 
-  it("rejects request detail when the returned user belongs to another agent", async () => {
-    jest.useRealTimers()
-    const summaryScope = mockLiteLLMSummary([])
-    const payloadScope = mockLiteLLMPayload(
-      "req-1",
-      buildLiteLLMPayload({
-        requestId: "req-1",
-        user: "bb-agent:agent-2",
-      })
+  describe("action ownership", () => {
+    type User = keyof ReturnType<typeof logUsers>
+
+    async function readAction({
+      summary,
+      payload,
+    }: {
+      summary: User
+      payload: User
+    }) {
+      jest.useRealTimers()
+      await saveAgent(request.agentId)
+      const users = logUsers()
+      mockLiteLLMSummary([
+        buildLiteLLMSummaryRow({ ...request, user: users[summary] }),
+      ])
+      mockLiteLLMPayload(
+        request.requestId,
+        buildLiteLLMPayload({ user: users[payload] })
+      )
+      return withWorkspace(() => fetchRequestDetail(request))
+    }
+
+    it.each([
+      ["production", "otherAgent"],
+      ["production", "legacy"],
+      ["legacy", "otherTenant"],
+      ["production", "development"],
+    ] as const)(
+      "rejects a %s summary with a %s payload",
+      async (summary, payload) => {
+        await expect(readAction({ summary, payload })).rejects.toMatchObject({
+          status: 404,
+          message: "Agent log detail not found",
+        })
+      }
     )
 
-    await expect(
-      withWorkspace(async () => {
-        return await fetchRequestDetail({
-          agentId: "agent-1",
-          sessionId: "session-1",
-          requestId: "req-1",
+    it.each([
+      ["production", "production"],
+      ["development", "development"],
+      ["production", "omitted"],
+    ] as const)(
+      "reads %s actions with a %s payload user",
+      async (summary, payload) => {
+        await expect(readAction({ summary, payload })).resolves.toMatchObject({
+          requestId: request.requestId,
+          response: "ok",
         })
-      })
-    ).rejects.toMatchObject({
-      status: 404,
-      message: "Agent log detail not found",
-    })
-    expect(summaryScope.isDone()).toBe(true)
-    expect(payloadScope.isDone()).toBe(true)
+      }
+    )
   })
 
   it("returns request detail using the real agent lookup path", async () => {
@@ -718,38 +869,46 @@ describe("agentLogs", () => {
     expect(payloadScope.isDone()).toBe(true)
   })
 
-  it("rejects request detail when it belongs to another session", async () => {
-    jest.useRealTimers()
-    const summaryScope = mockLiteLLMSummary([
-      buildLiteLLMSummaryRow({
-        requestId: "req-1",
-        sessionId: "session-2",
-      }),
-    ])
-    const payloadScope = mockLiteLLMPayload(
-      "req-1",
-      buildLiteLLMPayload({ requestId: "req-1" })
-    )
+  it.each([
+    ["missing", () => []],
+    [
+      "another tenant",
+      () => [
+        buildLiteLLMSummaryRow({ ...request, user: logUsers().otherTenant }),
+      ],
+    ],
+    ["another request", () => [buildLiteLLMSummaryRow({ requestId: "req-2" })]],
+    [
+      "another session",
+      () => [buildLiteLLMSummaryRow({ ...request, sessionId: "session-2" })],
+    ],
+  ] as const)(
+    "skips the payload for an invalid summary (%s)",
+    async (_, rows) => {
+      jest.useRealTimers()
+      await saveAgent(request.agentId)
+      const summaryScope = mockLiteLLMSummary(rows())
+      const payloadScope = mockLiteLLMPayload(
+        request.requestId,
+        buildLiteLLMPayload({})
+      )
 
-    await expect(
-      withWorkspace(async () => {
-        return await fetchRequestDetail({
-          agentId: "agent-1",
-          sessionId: "session-1",
-          requestId: "req-1",
-        })
+      await expect(
+        withWorkspace(() => fetchRequestDetail(request))
+      ).rejects.toMatchObject({
+        status: 404,
+        message: "Agent log detail not found",
       })
-    ).rejects.toMatchObject({
-      status: 404,
-      message: "Agent log detail not found",
-    })
-    expect(summaryScope.isDone()).toBe(true)
-    expect(payloadScope.isDone()).toBe(true)
-  })
+      expect(summaryScope.isDone()).toBe(true)
+      expect(payloadScope.isDone()).toBe(false)
+    }
+  )
 
   it("returns not found when LiteLLM does not return request detail", async () => {
     jest.useRealTimers()
-    const summaryScope = mockLiteLLMSummary([])
+    const summaryScope = mockLiteLLMSummary([
+      buildLiteLLMSummaryRow({ requestId: "req-missing" }),
+    ])
     const payloadScope = mockLiteLLMPayload("req-missing", null)
 
     await expect(
@@ -803,6 +962,16 @@ describe("agentLogs", () => {
     expect(sessionScope.isDone()).toBe(true)
   })
 
+  it("returns null when no session rows exist", async () => {
+    jest.useRealTimers()
+    mockLiteLLMSessionRows([])
+    await expect(
+      withWorkspace(() =>
+        fetchSessionDetail(request.agentId, request.sessionId, "production")
+      )
+    ).resolves.toBeNull()
+  })
+
   it("exports session details using the existing session summaries", async () => {
     jest.useRealTimers()
     await saveAgent("agent-1")
@@ -816,13 +985,13 @@ describe("agentLogs", () => {
         completion_tokens: 20,
         spend: 0.01,
         model: "gpt-5",
-        end_user: "bb-agent:agent-1",
+        end_user: logUsers().production,
         status: "success",
       },
     ])
     const payloadScope = mockLiteLLMPayload(
       "req-1",
-      buildLiteLLMPayload({ requestId: "req-1" })
+      buildLiteLLMPayload({ requestId: "req-1", user: logUsers().production })
     )
 
     const result = await withWorkspace(async () => {
@@ -842,30 +1011,42 @@ describe("agentLogs", () => {
     expect(payloadScope.isDone()).toBe(true)
   })
 
-  it("rejects an export when a request belongs to another session", async () => {
+  it("exports legacy rows without a local index or payload user", async () => {
     jest.useRealTimers()
-    await saveAgent("agent-1")
-    const sessionScope = mockLiteLLMSessionRows([
-      {
-        request_id: "req-1",
-        session_id: "session-2",
-        startTime: "2026-03-08T11:00:00.000Z",
-        endTime: "2026-03-08T11:00:10.000Z",
-        end_user: "bb-agent:agent-1",
-        status: "success",
-      },
-    ])
+    await saveAgent(request.agentId)
+    mockLiteLLMSessionRows([buildLiteLLMSummaryRow(request)])
+    mockLiteLLMPayload(request.requestId, buildLiteLLMPayload({ user: "" }))
 
-    await expect(
-      withWorkspace(async () => {
-        return await exportSession("agent-1", "session-1", "production")
-      })
-    ).rejects.toMatchObject({
-      status: 404,
-      message: "Agent log detail not found",
-    })
-    expect(sessionScope.isDone()).toBe(true)
+    const result = await withWorkspace(() =>
+      exportSession(request.agentId, request.sessionId, "production")
+    )
+    expect(result?.actions).toMatchObject([
+      { detail: { requestId: request.requestId, response: "ok" } },
+    ])
   })
+
+  it.each([
+    ["otherTenant", "session-1"],
+    ["production", "session-2"],
+  ] as const)(
+    "excludes %s rows for %s from exports",
+    async (source, sessionId) => {
+      jest.useRealTimers()
+      await saveAgent(request.agentId)
+      mockLiteLLMSessionRows([
+        buildLiteLLMSummaryRow({
+          ...request,
+          sessionId,
+          user: logUsers()[source],
+        }),
+      ])
+      await expect(
+        withWorkspace(() =>
+          exportSession(request.agentId, request.sessionId, "production")
+        )
+      ).resolves.toBeNull()
+    }
+  )
 
   it("returns null when exporting a missing session", async () => {
     jest.useRealTimers()

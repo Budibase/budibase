@@ -69,7 +69,11 @@
 
 ## GitHub
 
-- When asked to upload video attachments to a PR, do it inline and use the gh CLI.
+- Upload videos inline with `gh pr edit <number> --attach ./demo.mp4`. This
+  appends a video player to the existing PR description. To place it within
+  the description, include `![Demo](./demo.mp4)` in the full body and pass
+  `--body-file body.md` alongside `--attach ./demo.mp4`. Check
+  `gh pr edit --help` for attachment support. No media branch is needed.
 - Never create an issue unless explicitly asked to do so.
 
 ## Git

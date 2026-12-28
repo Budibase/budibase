@@ -39,6 +39,7 @@ import {
   RowExportFormat,
   SaveTableRequest,
   SortOrder,
+  SSOProviderType,
   StaticQuotaName,
   Table,
   TableSchema,
@@ -924,6 +925,47 @@ if (descriptions.length) {
                 // For some reason it's null for internal tables, and undefined for
                 // external.
                 expect(row.user == null).toBe(true)
+              })
+
+              it("cannot copy SSO tokens through either current user binding", async () => {
+                const table = await config.api.table.save(
+                  saveTableRequest({
+                    schema: {
+                      userToken: {
+                        name: "userToken",
+                        type: FieldType.STRING,
+                        default: "{{ user.oauth2.accessToken }}",
+                      },
+                      currentUserToken: {
+                        name: "currentUserToken",
+                        type: FieldType.STRING,
+                        default: "{{ [Current User].oauth2.accessToken }}",
+                      },
+                    },
+                  })
+                )
+                const originalUser = config.getUser()
+                const ssoUser = {
+                  ...originalUser,
+                  provider: "example",
+                  providerType: SSOProviderType.OIDC,
+                  oauth2: { accessToken: "private-access-token" },
+                }
+                await config.globalUser(ssoUser)
+
+                try {
+                  const row = await config.api.row.save(table._id!, {})
+                  expect(row.userToken == null).toBe(true)
+                  expect(row.currentUserToken == null).toBe(true)
+                } finally {
+                  const restoredUser = {
+                    ...originalUser,
+                    provider: undefined,
+                    providerType: undefined,
+                    oauth2: undefined,
+                  }
+                  await config.globalUser(restoredUser)
+                }
               })
             })
 
@@ -2650,6 +2692,7 @@ if (descriptions.length) {
                   attachment: initialAttachment,
                 }
               )
+              await config.publish()
 
               // Switch to a non-creator user context (use admin role but not creator)
               await config.loginAsRole(
@@ -2691,6 +2734,7 @@ if (descriptions.length) {
                   },
                 })
               )
+              await config.publish()
 
               // Switch to a non-creator user context
               await config.loginAsRole("ADMIN", async () => {
@@ -4879,6 +4923,7 @@ if (descriptions.length) {
               resourceId: InternalTables.USER_METADATA,
               level: PermissionLevel.READ,
             })
+            await config.publish()
             await config.loginAsRole("BASIC", async () => {
               const { rows } = await config.api.row.search(
                 InternalTables.USER_METADATA,
@@ -4895,6 +4940,7 @@ if (descriptions.length) {
               resourceId: InternalTables.USER_METADATA,
               level: PermissionLevel.READ,
             })
+            await config.publish()
             await config.loginAsRole("POWER", async () => {
               const { rows } = await config.api.row.search(
                 InternalTables.USER_METADATA,

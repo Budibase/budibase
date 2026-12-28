@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Label, notifications } from "@budibase/bbui"
+  import { Label, Link, notifications } from "@budibase/bbui"
   import { datasources, permissions } from "@/stores/builder"
   import { Constants } from "@budibase/frontend-core"
   import RoleSelect from "@/components/design/settings/controls/RoleSelect.svelte"
+  import ConfirmDialog from "@/components/common/ConfirmDialog.svelte"
   import { PermissionLevel, SourceName, type Query } from "@budibase/types"
 
   export let query: Query
@@ -14,23 +15,54 @@
       ?.source === SourceName.MONGODB
 
   let roleId: string, loaded: boolean, fetched: Query | undefined
+  let displayRoleId = ""
+  export let isPublicQuery = false
+  let publicConfirmationDialog: ConfirmDialog
+  // Existing MongoDB queries may still be public, though Public is no longer an option.
+  // Clear the selection so the "Public (existing)" placeholder can describe that state.
+  $: displayRoleId = isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId
+
+  function resetDisplayRole() {
+    displayRoleId = isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId
+  }
+
+  function selectRole(role: string | undefined) {
+    if (role === roleId) {
+      return
+    }
+    if (role === Constants.Roles.PUBLIC) {
+      publicConfirmationDialog.show()
+      return
+    }
+    updateRole(role)
+  }
 
   async function updateRole(role: string | undefined) {
-    try {
+    const queryId = query._id
+    if (!role || !queryId) {
       roleId = role || ""
-      const queryId = query._id
-      if (role && queryId) {
-        for (let level of [PermissionLevel.READ, PermissionLevel.WRITE]) {
-          await permissions.save({
-            level,
-            role,
-            resource: queryId,
-          })
+      return
+    }
+    try {
+      for (let level of [PermissionLevel.READ, PermissionLevel.WRITE]) {
+        await permissions.save({
+          level,
+          role,
+          resource: queryId,
+        })
+        if (query?._id === queryId) {
+          roleId = role
+          // Keep the warning until both permission levels have been saved.
+          isPublicQuery = role === Constants.Roles.PUBLIC || isPublicQuery
         }
+      }
+      if (query?._id === queryId) {
+        isPublicQuery = role === Constants.Roles.PUBLIC
       }
     } catch (error) {
       notifications.error("Error updating role")
     }
+    resetDisplayRole()
   }
 
   async function getPermissions(queryToFetch: Query) {
@@ -41,13 +73,23 @@
     fetched = queryToFetch
     if (!queryToFetch || !queryToFetch._id) {
       roleId = Constants.Roles.BASIC
+      isPublicQuery = false
       loaded = true
       return
     }
     try {
-      roleId = (await permissions.forResource(queryToFetch._id))["read"].role
+      const resourcePermissions = await permissions.forResource(
+        queryToFetch._id
+      )
+      if (query?._id === queryToFetch._id) {
+        roleId = resourcePermissions.read.role
+        isPublicQuery = Object.values(resourcePermissions).some(
+          permission => permission.role === Constants.Roles.PUBLIC
+        )
+      }
     } catch (err) {
       roleId = Constants.Roles.BASIC
+      isPublicQuery = false
     }
     loaded = true
   }
@@ -57,13 +99,49 @@
   {#if label}
     <Label>{label}</Label>
   {/if}
-  <RoleSelect
-    value={isMongo && roleId === Constants.Roles.PUBLIC ? "" : roleId}
-    onChange={updateRole}
-    allowPublic={!isMongo}
-    placeholder={isMongo && roleId === Constants.Roles.PUBLIC
-      ? "Public (existing)"
-      : undefined}
-    autoWidth
-  />
+  <div class="access-control">
+    <RoleSelect
+      bind:value={displayRoleId}
+      onChange={selectRole}
+      allowPublic={!isMongo}
+      placeholder={isMongo && roleId === Constants.Roles.PUBLIC
+        ? "Public (existing)"
+        : undefined}
+      autoWidth
+    />
+  </div>
 {/if}
+
+<ConfirmDialog
+  bind:this={publicConfirmationDialog}
+  title="Are you sure?"
+  body="Making this query public gives everyone access to run it, regardless of how it is used in an app. It may expose or change data."
+  cancelText="Keep restricted"
+  okText="Yes, make public"
+  onCancel={resetDisplayRole}
+  onOk={() => updateRole(Constants.Roles.PUBLIC)}
+>
+  <br /><br />
+  <span class="public-guidance">
+    Learn how to avoid public data access in our
+    <Link
+      href="https://docs.budibase.com/docs/using-public-permissions"
+      target="_blank"
+      rel="noopener noreferrer">using public permissions guide</Link
+    >
+  </span>
+</ConfirmDialog>
+
+<style>
+  .public-guidance :global(.spectrum-Link) {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .access-control {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--spacing-m);
+  }
+</style>
