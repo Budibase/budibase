@@ -102,6 +102,26 @@ export default function positionDropdown(element: HTMLElement, opts: Opts) {
 
     // Otherwise position ourselves as normal
     else {
+      const shouldFitViewport =
+        align === PopoverAlignment.Left &&
+        widthMode === "no-anchor" &&
+        resizable
+      const endAlignedLeft = anchorBounds.right - elementBounds.width
+      const leftOfAnchor = anchorBounds.left - elementBounds.width - offset
+      const canFlipTo = (left: number) =>
+        !shouldFitViewport || left >= screenOffset
+
+      const applyHorizontalBounds = () => {
+        const availableWidth = winWidth - 2 * screenOffset
+        if (minWidth != null) {
+          styles.minWidth = Math.min(minWidth, availableWidth)
+        }
+        styles.maxWidth = Math.min(maxWidth ?? availableWidth, availableWidth)
+
+        const maxLeft = winWidth - elementBounds.width - screenOffset
+        styles.left = Math.max(screenOffset, Math.min(styles.left, maxLeft))
+      }
+
       // Checks if we overflow off the screen. We only report that we overflow
       // when the alternative dimension is larger than the one we are checking.
       const doesXOverflow = () => {
@@ -132,13 +152,13 @@ export default function positionDropdown(element: HTMLElement, opts: Opts) {
             styles.left = anchorBounds.left
             break
           case "EndToEnd":
-            styles.left = anchorBounds.right - elementBounds.width
+            styles.left = endAlignedLeft
             break
           case "StartToEnd":
             styles.left = anchorBounds.right + offset
             break
           case "EndToStart":
-            styles.left = anchorBounds.left - elementBounds.width - offset
+            styles.left = leftOfAnchor
             break
           case "MidPoint":
             styles.left =
@@ -231,7 +251,7 @@ export default function positionDropdown(element: HTMLElement, opts: Opts) {
       // Handle screen overflow
       if (doesXOverflow()) {
         // Swap left to right
-        if (align === PopoverAlignment.Left) {
+        if (align === PopoverAlignment.Left && canFlipTo(endAlignedLeft)) {
           applyXStrategy("EndToEnd")
         }
         // Swap right-outside to left-outside
@@ -249,7 +269,9 @@ export default function positionDropdown(element: HTMLElement, opts: Opts) {
           }
           applyXStrategy("StartToEnd")
           if (doesXOverflow()) {
-            applyXStrategy("EndToStart")
+            applyXStrategy(
+              canFlipTo(leftOfAnchor) ? "EndToStart" : "StartToStart"
+            )
           }
         }
         // Otherwise invert as normal
@@ -275,6 +297,10 @@ export default function positionDropdown(element: HTMLElement, opts: Opts) {
         ) {
           applyTopEdgeStick()
         }
+      }
+
+      if (shouldFitViewport) {
+        applyHorizontalBounds()
       }
     }
 

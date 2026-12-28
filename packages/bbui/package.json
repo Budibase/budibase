@@ -20,6 +20,7 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "catalog:",
     "@types/sanitize-html": "^2.13.0",
+    "jsdom": "^21.1.1",
     "svelte": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

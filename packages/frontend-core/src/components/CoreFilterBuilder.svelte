@@ -580,6 +580,11 @@
     align-items: center;
   }
 
+  .empty-filter,
+  .group-options {
+    flex-wrap: wrap;
+  }
+
   .group-header {
     display: flex;
     justify-content: space-between;
@@ -587,16 +592,16 @@
   }
 
   .operator-picker {
-    width: 74px;
+    flex: 0 0 74px;
   }
 
   .empty-filter-picker {
-    width: 92px;
+    flex: 0 0 110px;
   }
 
   .filter-groups {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    overflow-x: auto;
     gap: var(--spacing-xl);
   }
 
@@ -618,7 +623,7 @@
   .filter {
     display: grid;
     gap: var(--spacing-l);
-    grid-template-columns: minmax(150px, 1fr) 170px minmax(200px, 1fr) 40px;
+    grid-template-columns: minmax(100px, 1fr) 170px minmax(100px, 1fr) 40px;
   }
 
   .filter.has-extra-column {
