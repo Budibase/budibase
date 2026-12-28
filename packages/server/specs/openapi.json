@@ -2018,7 +2018,7 @@
                 "type": "boolean"
               },
               "allWorkspaces": {
-                "description": "Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
+                "description": "Present for existing Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
                 "type": "boolean",
                 "readOnly": true
               },
@@ -2105,7 +2105,7 @@
                     "type": "boolean"
                   },
                   "allWorkspaces": {
-                    "description": "Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
+                    "description": "Present for existing Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
                     "type": "boolean",
                     "readOnly": true
                   },
@@ -2204,7 +2204,7 @@
                       "type": "boolean"
                     },
                     "allWorkspaces": {
-                      "description": "Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
+                      "description": "Present for existing Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
                       "type": "boolean",
                       "readOnly": true
                     },

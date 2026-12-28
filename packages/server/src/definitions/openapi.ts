@@ -1245,7 +1245,7 @@ export interface components {
             builder?: {
                 /** @description Grants permission to create workspaces. */
                 creator?: boolean;
-                /** @description Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API. */
+                /** @description Present for existing Developers with builder access to all current and future workspaces. This permission cannot be granted through the API. */
                 readonly allWorkspaces?: boolean;
                 /** @description Workspace IDs where the user has builder access. */
                 apps?: string[];
@@ -1283,7 +1283,7 @@ export interface components {
                 builder?: {
                     /** @description Grants permission to create workspaces. */
                     creator?: boolean;
-                    /** @description Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API. */
+                    /** @description Present for existing Developers with builder access to all current and future workspaces. This permission cannot be granted through the API. */
                     readonly allWorkspaces?: boolean;
                     /** @description Workspace IDs where the user has builder access. */
                     apps?: string[];
@@ -1324,7 +1324,7 @@ export interface components {
                 builder?: {
                     /** @description Grants permission to create workspaces. */
                     creator?: boolean;
-                    /** @description Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API. */
+                    /** @description Present for existing Developers with builder access to all current and future workspaces. This permission cannot be granted through the API. */
                     readonly allWorkspaces?: boolean;
                     /** @description Workspace IDs where the user has builder access. */
                     apps?: string[];

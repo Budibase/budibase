@@ -1,4 +1,9 @@
-import { cache, context, roles as rolesCore } from "@budibase/backend-core"
+import {
+  cache,
+  context,
+  roles as rolesCore,
+  users as usersCore,
+} from "@budibase/backend-core"
 import {
   ContextUser,
   ContextUserMetadata,
@@ -42,7 +47,7 @@ export function combineMetadataAndUser(
   }
   delete user._rev
   const newDoc = {
-    ...user,
+    ...usersCore.toStoredUser(user),
     _id: metadataId,
     tableId: InternalTables.USER_METADATA,
   }
@@ -92,6 +97,7 @@ export async function fetchMetadata(): Promise<ContextUserMetadata[]> {
     const mergedUser = {
       ...user,
       ...strippedInfo,
+      builder: user.builder,
       tableId: InternalTables.USER_METADATA,
       // make sure the ID is always a local ID, not a global one
       _id: generateUserMetadataID(user._id!),

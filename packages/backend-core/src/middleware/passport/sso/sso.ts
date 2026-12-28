@@ -211,7 +211,7 @@ async function claimInviteAndSaveUser(
         _id: userId,
         email: details.email!,
         tenantId: invite.info.tenantId || context.getTenantId(),
-        ...users.deriveUserFieldsFromInvite(invite.info),
+        ...(await users.deriveUserFieldsFromInvite(invite.info)),
       }
 
       const ssoUser = await syncAndSaveUser({

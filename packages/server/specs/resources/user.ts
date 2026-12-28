@@ -65,7 +65,7 @@ const userSchema = object(
         },
         allWorkspaces: {
           description:
-            "Present for migrated Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
+            "Present for existing Developers with builder access to all current and future workspaces. This permission cannot be granted through the API.",
           type: "boolean",
           readOnly: true,
         },

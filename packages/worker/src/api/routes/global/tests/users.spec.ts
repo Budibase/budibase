@@ -854,7 +854,7 @@ describe("/api/global/users", () => {
       await config.doInTenant(() =>
         context.getGlobalDB().put({
           ...user,
-          builder: { creator: true, allWorkspaces: true },
+          builder: { global: true },
         })
       )
       const current = (await config.api.users.getUser(user._id!)).body
@@ -863,6 +863,10 @@ describe("/api/global/users", () => {
         builder: { creator: true },
       })
       const updated = (await config.api.users.getUser(user._id!)).body
+      const stored = await config.doInTenant(() =>
+        context.getGlobalDB().get<User>(user._id!)
+      )
+      expect(stored.builder).toEqual({ creator: true, global: true })
       expect(updated.builder).toMatchObject({
         creator: true,
         allWorkspaces: true,
@@ -874,6 +878,10 @@ describe("/api/global/users", () => {
       })
       const demoted = (await config.api.users.getUser(user._id!)).body
       expect(demoted.builder).toEqual({ creator: false })
+      const revoked = await config.doInTenant(() =>
+        context.getGlobalDB().get<User>(user._id!)
+      )
+      expect(revoked.builder).toEqual({ creator: false })
     })
 
     it("should be able to create a builder user", async () => {
@@ -1510,7 +1518,7 @@ describe("/api/global/users", () => {
       await config.doInTenant(() =>
         context.getGlobalDB().put({
           ...user,
-          builder: { creator: true, allWorkspaces: true },
+          builder: { global: true },
         })
       )
 

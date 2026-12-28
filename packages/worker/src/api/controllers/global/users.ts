@@ -526,7 +526,7 @@ const getGlobalPermissionUsers = async () => {
         _id: {
           $regex: `^${db.DocumentType.USER}${db.SEPARATOR}`,
         },
-        $or: [{ "admin.global": true }, { "builder.allWorkspaces": true }],
+        $or: [{ "admin.global": true }, { "builder.global": true }],
       },
       limit: GLOBAL_PERMISSION_USER_PAGE_LIMIT,
       ...(bookmark ? { bookmark } : {}),
@@ -622,7 +622,7 @@ const searchWorkspaceUsers = async (
     ...groupUsers,
   ]) {
     if (user?._id) {
-      dedupedUsers.set(user._id, user)
+      dedupedUsers.set(user._id, users.fromStoredUser(user))
     }
   }
 
@@ -897,7 +897,7 @@ export const inviteAccept = async (
             password,
             email,
             tenantId: info.tenantId,
-            ...users.deriveUserFieldsFromInvite(info),
+            ...(await users.deriveUserFieldsFromInvite(info)),
           }
 
           const saved = await userSdk.save({ user: request })

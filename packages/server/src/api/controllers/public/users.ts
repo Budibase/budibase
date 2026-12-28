@@ -63,7 +63,7 @@ async function createUpdateResponse(ctx: UserCtx, user?: User) {
   ) {
     ctx.throw(
       403,
-      "All-workspace builder access is reserved for migrated Developers."
+      "All-workspace builder access is reserved for existing Developers."
     )
   }
   if (

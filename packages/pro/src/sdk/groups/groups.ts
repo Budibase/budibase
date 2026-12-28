@@ -5,7 +5,6 @@ import {
   events,
   logging,
   roles,
-  tenancy,
   users as usersCore,
   userUtils,
 } from "@budibase/backend-core"
@@ -217,9 +216,9 @@ async function getCreatorsCountInGroup(group: UserGroup) {
     return 0
   }
 
-  const globalDb = tenancy.getGlobalDB()
-
-  const users = await globalDb.getMultiple<User>(usersInGroup.map(u => u._id))
+  const users = await usersCore.bulkGetGlobalUsersById(
+    usersInGroup.map(u => u._id)
+  )
   const creatorsInGroup = await userUtils.creatorsInList(users)
 
   return creatorsInGroup.filter(x => x).length
@@ -339,11 +338,10 @@ export async function remove(groupId: string, revision: string) {
   )
   let recalculateCreatorsQuotasFn: () => Promise<void> | void = () => {}
   if (isCreatorGroup) {
-    const globalDb = tenancy.getGlobalDB()
     const usersInGroup = await db.groups.getGroupUsers(groupId)
     const users = await Promise.all(
       (usersInGroup as User[]).map(user => {
-        return globalDb.get<User>(user._id)
+        return usersCore.getById(user._id!)
       })
     )
     const usersWithoutGroup = users.map(user => ({
@@ -496,8 +494,6 @@ export async function cleanupApp(appId: string) {
 
 export async function adjustGroupCreatorsQuotas() {
   if (!(await features.isUserGroupsEnabled())) {
-    const globalDb = tenancy.getGlobalDB()
-
     const groups = (await fetch()) || []
     const creatorGroups = groups.filter(group =>
       Object.values(group?.roles || {}).includes("CREATOR")
@@ -507,7 +503,7 @@ export async function adjustGroupCreatorsQuotas() {
       const usersInGroup = await db.groups.getGroupUsers(group._id!)
       const users = await Promise.all(
         (usersInGroup as User[]).map(user => {
-          return globalDb.get<User>(user._id)
+          return usersCore.getById(user._id!)
         })
       )
       const usersWithoutGroup = users.map(user => ({

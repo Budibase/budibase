@@ -67,6 +67,26 @@ describe("syncGlobalUsers", () => {
     })
   })
 
+  it("stores the legacy grant in workspace metadata and exposes Creator permissions on read", async () => {
+    await config.doInContext(config.devWorkspaceId, async () => {
+      const user = {
+        ...structures.users.user({
+          _id: "us_legacy",
+          tenantId: config.getTenantId(),
+        }),
+        builder: { global: true },
+      }
+      await context.getGlobalDB().put(user)
+      await syncGlobalUsers()
+
+      const id = db.generateUserMetadataID(user._id!)
+      const stored = (await rawUserMetadata()).find(doc => doc._id === id)
+      const mapped = (await fetchMetadata()).find(doc => doc._id === id)
+      expect(stored?.builder).toEqual({ creator: true, global: true })
+      expect(mapped?.builder).toEqual({ creator: true, allWorkspaces: true })
+    })
+  })
+
   it("admin and builders users are synced", async () => {
     const user1 = await config.createUser({ admin: { global: true } })
     const user2 = await config.createUser({

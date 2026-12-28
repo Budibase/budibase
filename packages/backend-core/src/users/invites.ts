@@ -1,4 +1,6 @@
-import { Invite, UserRoles } from "@budibase/types"
+import type { Invite, UserRoles } from "@budibase/types"
+import { getAllWorkspaces } from "../db/utils"
+import { getProdWorkspaceID } from "../docIds/conversions"
 
 export interface InviteUserAssignments {
   roles: UserRoles
@@ -11,10 +13,23 @@ export interface InviteUserAssignments {
  * Translates the role/permission info stored against a pending invite into
  * the fields a User document needs
  */
-export function deriveUserFieldsFromInvite(
+export async function deriveUserFieldsFromInvite(
   info: Invite["info"]
-): InviteUserAssignments {
-  const appRoles = info.apps || {}
+): Promise<InviteUserAssignments> {
+  const appRoles = { ...info.apps }
+  // An unclaimed legacy invite grants only the workspaces present at redemption.
+  const legacyDeveloper =
+    !info.admin?.global &&
+    info.builder &&
+    typeof info.builder === "object" &&
+    "global" in info.builder &&
+    info.builder.global === true
+  if (legacyDeveloper) {
+    const ids = await getAllWorkspaces({ idsOnly: true })
+    for (const id of ids) {
+      appRoles[getProdWorkspaceID(id)] = "CREATOR"
+    }
+  }
   const creatorAppsFromRoles = Object.keys(appRoles).filter(
     appId => appRoles[appId] === "CREATOR"
   )
@@ -22,7 +37,9 @@ export function deriveUserFieldsFromInvite(
   const builderApps = [...(info.builder?.apps || []), ...creatorAppsFromRoles]
   const uniqueBuilderApps = [...new Set(builderApps)]
   const hasCreatorPerms =
-    !!info.builder?.creator || creatorAppsFromRoles.length > 0
+    legacyDeveloper ||
+    !!info.builder?.creator ||
+    creatorAppsFromRoles.length > 0
 
   const assignments: InviteUserAssignments = {
     roles: appRoles,

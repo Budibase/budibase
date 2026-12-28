@@ -30,6 +30,7 @@ import {
   getPlatformUsers,
   searchExistingEmails,
 } from "./lookup"
+import { fromStoredUser, toStoredUser } from "./storage"
 import * as usersCore from "./users"
 import {
   creatorsInList,
@@ -190,7 +191,7 @@ export class UserDB {
       const { allWorkspaces, ...builder } = fullUser.builder
       if (allWorkspaces && !dbUser?.builder?.allWorkspaces) {
         throw new HTTPError(
-          "All-workspace builder access is reserved for migrated Developers.",
+          "All-workspace builder access is reserved for existing Developers.",
           403
         )
       }
@@ -214,13 +215,7 @@ export class UserDB {
   }
 
   static async allUsers() {
-    const db = getGlobalDB()
-    const response = await db.allDocs<User>(
-      dbUtils.getGlobalUserParams(null, {
-        include_docs: true,
-      })
-    )
-    return response.rows.map(row => row.doc!)
+    return usersCore.getAllUsers()
   }
 
   static async countUsersByWorkspace(workspaceId: string) {
@@ -392,7 +387,7 @@ export class UserDB {
 
       try {
         // save the user to db
-        let response = await db.put(builtUser)
+        let response = await db.put(toStoredUser(builtUser))
         builtUser._rev = response.rev
 
         await eventHelpers.handleSaveEvents(builtUser, dbUser)
@@ -412,7 +407,7 @@ export class UserDB {
         await Promise.all(groupPromises)
 
         // finally returned the saved user from the db
-        return db.get(builtUser._id!)
+        return usersCore.getById(builtUser._id!)
       } catch (err: any) {
         if (err.status === 409) {
           throw "User exists already"
@@ -561,7 +556,7 @@ export class UserDB {
       keys: users.map(u => u.userId),
     })
     const usersToDelete = allDocsResponse.rows.map(user => {
-      return user.doc!
+      return fromStoredUser(user.doc!)
     })
 
     // Delete from DB
@@ -629,7 +624,7 @@ export class UserDB {
 
   static async destroy(id: string) {
     const db = getGlobalDB()
-    const dbUser = (await db.get(id)) as User
+    const dbUser = await usersCore.getById(id)
     const userId = dbUser._id as string
 
     if (!env.SELF_HOSTED && !env.DISABLE_ACCOUNT_PORTAL) {

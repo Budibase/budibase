@@ -4,6 +4,7 @@ import {
   PlatformUserByEmail,
   User,
 } from "@budibase/types"
+import { fromStoredUser } from "./storage"
 import * as dbUtils from "../db"
 import { ViewName } from "../constants"
 import { getExistingInvites } from "../cache/invite"
@@ -65,12 +66,13 @@ export async function getExistingTenantUsers(
     arrayResponse: true,
   }
 
-  return (await dbUtils.queryGlobalView(
+  const users = (await dbUtils.queryGlobalView(
     ViewName.USER_BY_EMAIL,
     params,
     undefined,
     opts
   )) as User[]
+  return users.map(fromStoredUser)
 }
 
 export async function getExistingPlatformUsers(

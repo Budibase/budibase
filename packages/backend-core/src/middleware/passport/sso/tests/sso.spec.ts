@@ -517,7 +517,7 @@ describe("sso", () => {
         users.getById.mockImplementationOnce(() => {
           throw new HTTPError("", 404)
         })
-        users.deriveUserFieldsFromInvite.mockReturnValueOnce(assignments)
+        users.deriveUserFieldsFromInvite.mockResolvedValueOnce(assignments)
 
         mockInvite.getExistingInvites.mockResolvedValueOnce([invite])
         mockInvite.getCode.mockResolvedValueOnce({
