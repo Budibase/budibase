@@ -32,11 +32,13 @@
 </script>
 
 {#if user}
-  <UserDropdown align={PopoverAlignment.RightOutside} let:open>
-    <SideNavLink text={name} {collapsed} forceActive={open}>
-      {#snippet customIcon()}
-        <UserAvatar size="XS" {user} showTooltip={false} />
-      {/snippet}
-    </SideNavLink>
+  <UserDropdown align={PopoverAlignment.RightOutside}>
+    {#snippet children(open)}
+      <SideNavLink text={name} {collapsed} forceActive={open}>
+        {#snippet customIcon()}
+          <UserAvatar size="XS" {user} showTooltip={false} />
+        {/snippet}
+      </SideNavLink>
+    {/snippet}
   </UserDropdown>
 {/if}
