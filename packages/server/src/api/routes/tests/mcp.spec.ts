@@ -115,9 +115,13 @@ describe("/mcp/:workspaceId", () => {
       body.result.tools.map((tool: { name: string }) => tool.name).sort()
     ).toEqual([
       "create_app",
+      "create_screen",
       "create_table",
+      "get_component_catalog",
+      "get_screen",
       "get_table",
       "inspect_workspace",
+      "update_screen",
       "update_table",
     ])
   })
@@ -533,5 +537,115 @@ describe("/mcp/:workspaceId", () => {
     expect(await config.api.row.get(tableId, row._id!)).toMatchObject({
       name: "Keep me",
     })
+  })
+
+  it("cannot create a screen in a sibling workspace", async () => {
+    const { body } = await client
+      .toolRequest({
+        name: "create_screen",
+        args: {
+          appId: siblingAppId,
+          name: "Other",
+          route: "/other",
+          components: [],
+        },
+      })
+      .expect(200)
+    expect(body.result).toMatchObject({
+      isError: true,
+      content: [{ text: "App not found in the configured workspace." }],
+    })
+  })
+
+  it("creates and edits a table-backed app, retrying only the failed screen change", async () => {
+    const { callTool, toolRequest } = client
+    const { appId } = await callTool({
+      name: "create_app",
+      args: { name: "Assets", url: "/assets" },
+    })
+    const { tableId, tableRevision } = await callTool({
+      name: "create_table",
+      args: {
+        name: "Assets",
+        columns: [{ name: "Name", type: "string", required: true }],
+      },
+    })
+    const dataSource = { type: "table", tableId, resourceId: tableId }
+    const screen = await callTool({
+      name: "create_screen",
+      args: {
+        appId,
+        name: "Add asset",
+        route: "/add-asset",
+        components: [
+          {
+            key: "form",
+            type: "@budibase/standard-components/formblock",
+            name: "Asset form",
+            settings: {
+              actionType: "Create",
+              dataSource,
+              fields: [{ name: "Name", active: true }],
+            },
+          },
+        ],
+      },
+    })
+
+    await callTool({
+      name: "update_table",
+      args: {
+        tableId,
+        expectedRevision: tableRevision,
+        patches: [
+          { op: "add_column", name: "Notes", type: "string", required: false },
+        ],
+      },
+    })
+    const edit = (names: string[]) => ({
+      name: "update_screen",
+      args: {
+        screenId: screen.screenId,
+        expectedRevision: screen.screenRevision,
+        patches: [
+          {
+            op: "update_component",
+            componentId: screen.components._children[0]._id,
+            settings: { fields: names.map(name => ({ name, active: true })) },
+          },
+        ],
+      },
+    })
+    const rejected = await toolRequest(edit(["Missing"])).expect(200)
+    expect(rejected.body.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("Missing") }],
+    })
+    await callTool(edit(["Name", "Notes"]))
+    const savedTable = await callTool({ name: "get_table", args: { tableId } })
+    const savedScreen = await callTool({
+      name: "get_screen",
+      args: { screenId: screen.screenId },
+    })
+    expect(savedTable.schema).toMatchObject({
+      Name: { type: "string" },
+      Notes: { type: "string" },
+    })
+    expect(savedScreen.components._children).toMatchObject([
+      {
+        actionType: "Create",
+        dataSource,
+        fields: [
+          { name: "Name", active: true },
+          { name: "Notes", active: true },
+        ],
+      },
+    ])
+    const otherWorkspace = await otherClient.callTool({
+      name: "inspect_workspace",
+    })
+    expect(otherWorkspace.apps).not.toContainEqual(
+      expect.objectContaining({ appId })
+    )
   })
 })
