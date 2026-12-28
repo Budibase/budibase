@@ -1,13 +1,16 @@
 <script lang="ts">
   import { Icon } from "@budibase/bbui"
   import { API } from "@/api"
-  import { type WorkspaceFavourite } from "@budibase/types"
+  import type { WorkspaceFavourite } from "@budibase/types"
   import { workspaceFavouriteStore } from "@/stores/builder"
 
-  export let favourite: WorkspaceFavourite | undefined = undefined
-  export let size: "S" | "XS" | "M" | "L" | "XL" | "XXL" | "XXXL" = "XS"
+  interface Props {
+    favourite?: WorkspaceFavourite
+    size?: "S" | "XS" | "M" | "L" | "XL" | "XXL" | "XXXL"
+  }
 
-  let waiting = false
+  let { favourite, size = "XS" }: Props = $props()
+  let waiting = $state(false)
 </script>
 
 {#if favourite}
@@ -20,6 +23,9 @@
       on:click={async e => {
         e.stopPropagation()
         e.preventDefault()
+        if (!favourite || waiting) {
+          return
+        }
         waiting = true
         try {
           if (favourite._id && favourite._rev) {
@@ -33,8 +39,9 @@
           await workspaceFavouriteStore.sync()
         } catch (e) {
           console.error("Workspace favourite update failed", e)
+        } finally {
+          waiting = false
         }
-        waiting = false
       }}
       disabled={waiting}
     />
