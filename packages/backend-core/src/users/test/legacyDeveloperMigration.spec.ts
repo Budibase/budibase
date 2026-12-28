@@ -14,6 +14,62 @@ describe("legacy Developer migration", () => {
     config.newTenant()
   })
 
+  it("uses the owning tenant for a pre-tenancy Developer", async () => {
+    await config.doInTenant(async () => {
+      const tenantId = config.getTenantId()
+      const developer = {
+        _id: "us_pre_tenancy",
+        email: "developer@example.com",
+        roles: {},
+        builder: { global: true },
+      }
+      await getGlobalDB().put(developer)
+
+      await getUser({ userId: developer._id, tenantId })
+      const user = await getGlobalDB().get<User>(developer._id)
+
+      expect(user.tenantId).toBe(tenantId)
+      expect(user.builder).toEqual({ creator: true, allWorkspaces: true })
+      expect(isBuilder(user, `app_dev_${tenantId}_future`)).toBe(true)
+      expect(isBuilder(user, "app_other-tenant_future")).toBe(false)
+    })
+  })
+
+  it.each([
+    { name: "end user", builder: undefined, expected: undefined },
+    { name: "demoted Developer", builder: { global: false }, expected: {} },
+    {
+      name: "workspace builder",
+      builder: { apps: ["app_one"] },
+      expected: { apps: ["app_one"] },
+    },
+    {
+      name: "scoped Creator",
+      builder: { global: false, creator: true, apps: ["app_one"] },
+      expected: { creator: true, apps: ["app_one"] },
+    },
+    {
+      name: "Developer with workspace assignments",
+      builder: { global: true, creator: false, apps: ["app_one"] },
+      expected: { creator: true, allWorkspaces: true, apps: ["app_one"] },
+    },
+    { name: "unrecognised boolean flag", builder: true, expected: true },
+  ])("handles $name without widening access", async ({ builder, expected }) => {
+    await config.doInTenant(async () => {
+      const tenantId = config.getTenantId()
+      const user = {
+        ...structures.users.user({ _id: `us_${tenantId}`, tenantId }),
+        builder,
+      }
+      await getGlobalDB().put(user)
+
+      const migrated = await getUser({ userId: user._id!, tenantId })
+
+      expect(migrated.builder).toEqual(expected)
+      expect(migrated.roles).toEqual(user.roles)
+    })
+  })
+
   it("grants existing Developers all-workspace access and scopes pending invites", async () => {
     await config.doInTenant(async () => {
       const db = getGlobalDB()

@@ -19,7 +19,8 @@ const MIGRATION_ID = "migrate-legacy-developers"
 const MIGRATION_DOC_ID = `migration_${MIGRATION_ID}`
 const BATCH_SIZE = 100
 
-interface LegacyUser extends User {
+interface LegacyUser extends Omit<User, "tenantId"> {
+  tenantId?: string
   builder?: NonNullable<User["builder"]> & { global?: boolean }
 }
 
@@ -33,6 +34,7 @@ interface MigrationState extends Document {
 
 async function migrateTenant() {
   const db = getGlobalDB()
+  const tenantId = getTenantId()
   const state = (await db.tryGet<MigrationState>(MIGRATION_DOC_ID)) || {
     _id: MIGRATION_DOC_ID,
   }
@@ -80,15 +82,20 @@ async function migrateTenant() {
     const updates: User[] = []
     const syncIds: string[] = []
     for (const { doc: user } of page) {
-      if (!user?.builder || !("global" in user.builder)) {
+      if (
+        !user?.builder ||
+        typeof user.builder !== "object" ||
+        !("global" in user.builder)
+      ) {
         continue
       }
       const { global, ...builder } = user.builder
-      if (global && !user.admin?.global) {
+      if (global === true && !user.admin?.global) {
         builder.creator = true
         builder.allWorkspaces = true
       }
-      updates.push({ ...user, builder })
+      // Global users created before multi-tenancy have no tenantId.
+      updates.push({ ...user, tenantId: user.tenantId ?? tenantId, builder })
       if (global) {
         syncIds.push(user._id!)
       }
