@@ -1,8 +1,15 @@
-<script>
-  import { admin, auth } from "@/stores/portal"
-  import { ActionMenu, MenuItem, Icon, Modal } from "@budibase/bbui"
-  import { helpers, BUILDER_URLS } from "@budibase/shared-core"
+<script lang="ts">
+  import type { Snippet } from "svelte"
   import { goto } from "@roxi/routify"
+  import {
+    ActionMenu,
+    MenuItem,
+    Icon,
+    Modal,
+    PopoverAlignment,
+  } from "@budibase/bbui"
+  import { admin, auth } from "@/stores/portal"
+  import { helpers, BUILDER_URLS } from "@budibase/shared-core"
   import ProfileModal from "@budibase/frontend-core/src/components/ProfileModal.svelte"
   import ChangePasswordModal from "@budibase/frontend-core/src/components/ChangePasswordModal.svelte"
   import ThemeModal from "@/components/settings/ThemeModal.svelte"
@@ -10,23 +17,26 @@
   import { UserAvatar } from "@budibase/frontend-core"
   import { API } from "@/api"
 
-  $goto
+  interface Props {
+    align?: PopoverAlignment
+    children?: Snippet<[boolean]>
+  }
 
-  export let align = "right"
+  let { align = PopoverAlignment.Right, children }: Props = $props()
 
-  let themeModal
-  let profileModal
-  let updatePasswordModal
-  let apiKeyModal
+  let themeModal: Modal
+  let profileModal: Modal
+  let updatePasswordModal: Modal
+  let apiKeyModal: Modal
 
   const { accountPortalAccountUrl } = helpers
 
-  $: isOwner = $auth.accountPortalAccess && $admin.cloud
+  const isOwner = $derived($auth.accountPortalAccess && $admin.cloud)
 
   const logout = async () => {
     try {
       await auth.logout()
-    } catch (error) {
+    } catch {
       // Swallow error and do nothing
     }
   }
@@ -34,8 +44,8 @@
 
 <ActionMenu {align}>
   <svelte:fragment slot="control" let:open>
-    {#if $$slots.default}
-      <slot {open} />
+    {#if children}
+      {@render children(open)}
     {:else}
       <div class="user-dropdown">
         <UserAvatar size="M" user={$auth.user} showTooltip={false} />
