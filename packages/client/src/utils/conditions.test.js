@@ -6,6 +6,7 @@ import {
   getActiveConditions,
   reduceConditionActions,
 } from "./conditions"
+import { applyVisibleColumns } from "./visibleColumns"
 
 describe("reduceConditionActions", () => {
   const columns = activeFields =>
@@ -15,22 +16,42 @@ describe("reduceConditionActions", () => {
       active: activeFields.includes(field),
     }))
 
+  const matchingColumnRules = ["lastName", "email"].map(field => ({
+    action: "update",
+    setting: "columns",
+    settingValue: columns([field]),
+  }))
+
   it("uses only the last matching column configuration", () => {
-    const { settingUpdates } = reduceConditionActions([
-      {
-        action: "update",
-        setting: "columns",
-        settingValue: columns(["lastName"]),
-      },
-      {
-        action: "update",
-        setting: "columns",
-        settingValue: columns(["email"]),
-      },
-    ])
+    const { settingUpdates } = reduceConditionActions(matchingColumnRules)
 
     expect(settingUpdates.columns).toEqual(columns(["email"]))
   })
+
+  it.each([
+    { selection: ["lastName", "email"], cleared: [] },
+    { selection: "lastName,email", cleared: "" },
+  ])(
+    "restores the last matching rule after clearing $selection",
+    ({ selection, cleared }) => {
+      const { settingUpdates } = reduceConditionActions(matchingColumnRules)
+      const overrides = Object.fromEntries(
+        settingUpdates.columns.map(({ field, active }) => [
+          field,
+          { visible: active },
+        ])
+      )
+      const visibleFields = visibleColumns =>
+        Object.entries(applyVisibleColumns({ overrides, visibleColumns }))
+          .filter(([, column]) => column.visible)
+          .map(([field]) => field)
+
+      expect(visibleFields(undefined)).toEqual(["email"])
+      expect(visibleFields(selection)).toEqual(["lastName", "email"])
+      expect(visibleFields("lastName")).toEqual(["lastName"])
+      expect(visibleFields(cleared)).toEqual(["email"])
+    }
+  )
 
   it("lets later conditions override non-column settings", () => {
     const { settingUpdates } = reduceConditionActions([
