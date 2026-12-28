@@ -1,7 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { validate as isValidUUID } from "uuid"
 import { logging } from "@budibase/backend-core"
-import { inspectWorkspace } from "./tools/workspace"
+import {
+  inspectWorkspace,
+  inspectWorkspaceOutputSchema,
+} from "./tools/workspace"
 
 export const createMcpServer = () => {
   const server = new McpServer({
@@ -13,6 +16,7 @@ export const createMcpServer = () => {
   server.registerTool(
     operation,
     {
+      outputSchema: inspectWorkspaceOutputSchema,
       annotations: { readOnlyHint: true },
       description:
         "List apps, screens with their app IDs and Builder links, and native tables in the development workspace selected by the URL.",
@@ -21,7 +25,10 @@ export const createMcpServer = () => {
       try {
         const result = await inspectWorkspace()
         console.log("Budibase MCP tool completed", { operation })
-        return { content: [{ type: "text", text: JSON.stringify(result) }] }
+        return {
+          structuredContent: result,
+          content: [{ type: "text", text: JSON.stringify(result) }],
+        }
       } catch (error) {
         console.error("Budibase MCP tool failed", { operation }, error)
         const correlationId = logging.correlation.getId()

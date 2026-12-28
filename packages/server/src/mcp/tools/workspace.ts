@@ -1,6 +1,28 @@
+import { z } from "zod"
 import { context } from "@budibase/backend-core"
 import { InternalTable, type Screen, type Table } from "@budibase/types"
 import sdk from "../../sdk"
+
+export const inspectWorkspaceOutputSchema = z.object({
+  apps: z.array(z.object({ appId: z.string(), name: z.string() })),
+  screens: z.array(
+    z.object({
+      screenId: z.string(),
+      screenRevision: z.string().optional(),
+      appId: z.string(),
+      name: z.string().optional(),
+      route: z.string(),
+      builderPath: z.string(),
+    })
+  ),
+  tables: z.array(
+    z.object({
+      tableId: z.string(),
+      tableRevision: z.string().optional(),
+      name: z.string(),
+    })
+  ),
+})
 
 const screenSummary = (screen: Screen) => ({
   screenId: screen._id,

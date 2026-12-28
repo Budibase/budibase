@@ -103,10 +103,21 @@ describe("/mcp/:workspaceId", () => {
     expect(body.result.serverInfo.name).toBe("budibase-workspace")
   })
 
-  it("lists inspect_workspace as read-only", async () => {
+  it("lists inspect_workspace as read-only with its output schema", async () => {
     const { body } = await client.post().expect(200)
     expect(body.result.tools).toMatchObject([
-      { name: "inspect_workspace", annotations: { readOnlyHint: true } },
+      {
+        name: "inspect_workspace",
+        annotations: { readOnlyHint: true },
+        outputSchema: {
+          type: "object",
+          properties: {
+            apps: { type: "array" },
+            screens: { type: "array" },
+            tables: { type: "array" },
+          },
+        },
+      },
     ])
   })
 

@@ -41,7 +41,10 @@ export const createMcpClient = async (config: TestConfiguration) => {
   const callTool = async (input: ToolCall) => {
     const { body } = await toolRequest(input).expect(200)
     expect(body.result.isError).not.toBe(true)
-    return JSON.parse(body.result.content[0].text)
+    expect(body.result.structuredContent).toEqual(
+      JSON.parse(body.result.content[0].text)
+    )
+    return body.result.structuredContent
   }
 
   return { post, toolRequest, callTool }
