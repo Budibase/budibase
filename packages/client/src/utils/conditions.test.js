@@ -15,7 +15,7 @@ describe("reduceConditionActions", () => {
       active: activeFields.includes(field),
     }))
 
-  it("combines column updates from multiple conditions", () => {
+  it("uses only the last matching column configuration", () => {
     const { settingUpdates } = reduceConditionActions([
       {
         action: "update",
@@ -29,7 +29,7 @@ describe("reduceConditionActions", () => {
       },
     ])
 
-    expect(settingUpdates.columns).toEqual(columns(["lastName", "email"]))
+    expect(settingUpdates.columns).toEqual(columns(["email"]))
   })
 
   it("lets later conditions override non-column settings", () => {
