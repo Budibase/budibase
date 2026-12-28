@@ -43,7 +43,6 @@
           waiting = false
         }
       }}
-      disabled={waiting}
     />
   </span>
 {/if}
