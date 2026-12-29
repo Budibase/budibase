@@ -1,5 +1,6 @@
 import { z } from "zod"
 import sdk from "../../sdk"
+import { projectAssignmentWarning } from "../projectAssignment"
 import { resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
 
@@ -23,9 +24,15 @@ export const createApp = async ({
     ) {
       throw new McpToolError(`App URL "${url}" is already in use.`)
     }
-    const { workspaceApp: app } = await sdk.workspaceApps.createWithDefaults({
-      name,
-      url,
-    })
-    return { appId: app._id, name: app.name, url: app.url }
+    const { workspaceApp: app, projectAssignment } =
+      await sdk.workspaceApps.createWithDefaults({
+        name,
+        url,
+      })
+    return {
+      appId: app._id,
+      name: app.name,
+      url: app.url,
+      ...projectAssignmentWarning(projectAssignment),
+    }
   })

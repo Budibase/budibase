@@ -9,6 +9,7 @@ import {
   type TableSchema,
 } from "@budibase/types"
 import sdk from "../../sdk"
+import { projectAssignmentWarning } from "../projectAssignment"
 import { McpToolError } from "../toolError"
 import { resourceIdSchema, resourceNameSchema } from "../schemas"
 
@@ -120,14 +121,15 @@ const addColumns = async ({
   expectedRevision,
   patches,
 }: z.infer<typeof updateTableInput>) => {
-  const table = await getNativeTable(tableId)
-  if (table._rev !== expectedRevision) {
+  const previousTable = await getNativeTable(tableId)
+  if (previousTable._rev !== expectedRevision) {
     throw new McpToolError(
       "The table changed. Inspect it again before editing."
     )
   }
+  const table = structuredClone(previousTable)
   addFields({ schema: table.schema, columns: patches })
-  return table
+  return { table, previousTable }
 }
 
 export const saveTable = async ({
@@ -138,16 +140,34 @@ export const saveTable = async ({
   input: z.infer<typeof createTableInput> | z.infer<typeof updateTableInput>
 }) => {
   const change = await sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const table =
-      "tableId" in input ? await addColumns(input) : await newTable(input)
-    const previousTable = await sdk.tables.prepareTableSave(table)
+    const { table, previousTable } =
+      "tableId" in input
+        ? await addColumns(input)
+        : { table: await newTable(input), previousTable: undefined }
+    await sdk.tables.prepareTableSave({ table, previousTable })
     const savedTable = table._id
-      ? (await sdk.tables.internal.save(table, { tableId: table._id, userId }))
-          .table
+      ? (
+          await sdk.tables.internal.save(table, {
+            tableId: table._id,
+            userId,
+            previousTable,
+          })
+        ).table
       : await sdk.tables.create(table, undefined, userId)
-    await sdk.tables.propagateTableProjects({ previousTable, savedTable })
-    return { isCreate: !previousTable, previousTable, savedTable }
+    const projectAssignment = await sdk.tables.propagateTableProjects({
+      previousTable,
+      savedTable,
+    })
+    return {
+      isCreate: !previousTable,
+      previousTable,
+      savedTable,
+      projectAssignment,
+    }
   })
   await sdk.tables.emitTableSaveEvent(change)
-  return describeTable(change.savedTable)
+  return {
+    ...describeTable(change.savedTable),
+    ...projectAssignmentWarning(change.projectAssignment),
+  }
 }

@@ -9,6 +9,27 @@ describe("MCP apps", () => {
   })
   afterAll(() => config.end())
 
+  it("reports incomplete project assignment alongside the saved app", async () => {
+    await config.doInContext(undefined, async () => {
+      const projects = jest.replaceProperty(sdk, "projects", {
+        ...sdk.projects,
+        propagateProjectDependencyChanges: jest.fn().mockResolvedValueOnce({
+          status: "incomplete",
+          resourceIds: ["dependency"],
+        }),
+      })
+      try {
+        const result = await createApp({ name: "Stock", url: "/stock" })
+        expect(result).toMatchObject({
+          appId: expect.any(String),
+          warning: expect.stringContaining("Saved"),
+        })
+      } finally {
+        projects.restore()
+      }
+    })
+  })
+
   it.each([
     { existingUrl: "/assets", url: "/assets" },
     { existingUrl: "/orders/", url: "/orders" },
