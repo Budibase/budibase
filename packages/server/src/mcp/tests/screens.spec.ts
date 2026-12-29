@@ -181,6 +181,51 @@ describe("MCP screens", () => {
     })
   })
 
+  it("preserves Builder settings by column when adding and toggling fields", async () => {
+    const table = await config.createTable()
+    const screen = basicScreen("/custom-fields")
+    const form = screen.props._children![0]
+    form._component = "@budibase/standard-components/formblock"
+    form.dataSource = {
+      type: "table",
+      tableId: table._id,
+      resourceId: table._id,
+    }
+    const original = {
+      field: "name",
+      active: true,
+      _component: "@budibase/standard-components/stringfield",
+      label: "Asset name",
+      placeholder: "Enter the asset name",
+    }
+    form.fields = [original]
+    const saved = await config.createScreen(screen)
+    await config.doInContext(undefined, async () => {
+      const screenId = saved._id!
+      await updateScreen({
+        screenId,
+        expectedRevision: saved._rev!,
+        patches: [
+          {
+            op: "update_component",
+            componentId: form._id!,
+            settings: {
+              fields: [
+                { field: "description", active: true },
+                { name: "name", active: false },
+              ],
+            },
+          },
+        ],
+      })
+      const result = await getScreen({ screenId })
+      expect(result.components._children![0].fields).toEqual([
+        { field: "description", active: true },
+        { ...original, active: false },
+      ])
+    })
+  })
+
   it("edits a Builder screen without rewriting its old field configuration", async () => {
     const screen = basicScreen("/original")
     const form = screen.props._children![0]

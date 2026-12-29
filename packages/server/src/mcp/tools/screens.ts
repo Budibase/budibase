@@ -176,8 +176,13 @@ export const updateScreen = async ({
       changed.set(component, { ...changed.get(component), ...patch.settings })
     }
     for (const [component, settings] of changed) {
-      Object.assign(component, settings)
-      await validator.validateSettings({ component, settings })
+      const updated = { ...component, ...settings }
+      await validator.validateSettings({
+        component: updated,
+        previousComponent: component,
+        settings,
+      })
+      Object.assign(component, updated)
     }
 
     const { savedScreen, projectAssignment } =
