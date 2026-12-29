@@ -1,9 +1,4 @@
-import {
-  context,
-  db as dbCore,
-  events,
-  HTTPError,
-} from "@budibase/backend-core"
+import { context, db as dbCore, events } from "@budibase/backend-core"
 import {
   BuildSchemaFromSourceRequest,
   BuildSchemaFromSourceResponse,
@@ -27,9 +22,7 @@ import {
   FindDatasourcesResponse,
   RelationshipFieldMetadata,
   RestAuthType,
-  RestTemplateId,
   RowValue,
-  SourceName,
   Table,
   UpdateDatasourceRequest,
   UpdateDatasourceResponse,
@@ -37,14 +30,12 @@ import {
   VerifyDatasourceRequest,
   VerifyDatasourceResponse,
 } from "@budibase/types"
-import { isCustomRestTemplateId } from "@budibase/shared-core"
 import { isEqual } from "lodash"
 import { getQueryParams, getTableParams } from "../../db/utils"
 import sdk from "../../sdk"
 import { processTable } from "../../sdk/workspace/tables/getters"
 import { invalidateCachedVariable } from "../../threads/utils"
 import { assertDocumentIdType } from "../../utilities/documentId"
-import { projectAssignmentResult } from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
 
 async function clearOAuth2TokenCaches(datasource: Datasource) {
@@ -214,30 +205,6 @@ async function invalidateVariables(
   await invalidateCachedVariable(toInvalidate)
 }
 
-const isDatasourceEntity = (entity: unknown): entity is Table =>
-  typeof entity === "object" && entity !== null && !Array.isArray(entity)
-
-const validateDatasourceEntities = (datasource: Datasource) => {
-  if (!datasource.entities) {
-    return
-  }
-
-  for (const [name, entity] of Object.entries<unknown>(datasource.entities)) {
-    if (!isDatasourceEntity(entity)) {
-      throw new HTTPError(`Datasource entity '${name}' must be an object.`, 400)
-    }
-  }
-}
-
-const validateCustomRestTemplate = async (restTemplateId?: RestTemplateId) => {
-  if (
-    isCustomRestTemplateId(restTemplateId) &&
-    !(await sdk.restTemplates.exists(restTemplateId))
-  ) {
-    throw new HTTPError("Custom REST template not found", 404)
-  }
-}
-
 export async function update(
   ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
 ) {
@@ -257,10 +224,14 @@ export async function update(
       ctx.throw(400, "Path and body ids do not match")
     }
   }
-  const { baseDatasource, datasource, projectAssignment } =
-    await sdk.projects.doWithProjectAssignmentsLock(() =>
-      persistDatasourceUpdate(ctx)
-    )
+  const {
+    previousResource: baseDatasource,
+    savedResource: datasource,
+    projectAssignment,
+  } = await sdk.datasources.updateFromRequest({
+    datasourceId,
+    body: ctx.request.body,
+  })
   await invalidateVariables(baseDatasource, ctx.request.body)
   await clearOAuth2TokenCaches(baseDatasource)
   await events.datasource.updated(datasource)
@@ -284,95 +255,6 @@ export async function update(
   }
 }
 
-async function persistDatasourceUpdate(
-  ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
-) {
-  const db = context.getWorkspaceDB()
-  const datasourceId = ctx.params.datasourceId
-  const baseDatasource = await sdk.datasources.get(datasourceId)
-
-  const isBudibaseSource =
-    baseDatasource.type === dbCore.BUDIBASE_DATASOURCE_TYPE
-
-  const dataSourceBody: Datasource = isBudibaseSource
-    ? {
-        name: ctx.request.body?.name,
-        type: dbCore.BUDIBASE_DATASOURCE_TYPE,
-        source: SourceName.BUDIBASE,
-      }
-    : ctx.request.body
-
-  let datasource: Datasource = {
-    ...baseDatasource,
-    ...(await sdk.datasources.mergeConfigs(dataSourceBody, baseDatasource)),
-  }
-  if (datasource.source !== baseDatasource.source) {
-    ctx.throw(
-      400,
-      "Cannot change the integration type of an existing datasource"
-    )
-  }
-  datasource.projectIds = await sdk.projects.resolveUpdatedProjectIds({
-    projectIds: ctx.request.body.projectIds,
-    currentProjectIds: baseDatasource.projectIds,
-  })
-  validateDatasourceEntities(datasource)
-
-  // this block is specific to GSheets, if no auth set, set it back
-  const auth = baseDatasource.config?.auth
-  if (auth && !ctx.request.body.auth) {
-    // don't strip auth config from DB
-    datasource.config!.auth = auth
-  }
-
-  // check all variables are unique
-  if (
-    datasource.source === SourceName.REST &&
-    !sdk.datasources.areRESTVariablesValid(datasource)
-  ) {
-    ctx.throw(400, "Duplicate dynamic/static variable names are invalid.")
-  }
-
-  if (baseDatasource.name !== datasource.name) {
-    const queries = await sdk.queries.fetch({
-      enrich: false,
-      datasourceId,
-    })
-    await sdk.ai.agents.migrateQueryToolReferences(
-      queries.map(query => ({
-        existingDatasource: baseDatasource,
-        updatedDatasource: datasource,
-        existingQuery: query,
-        updatedQuery: query,
-      }))
-    )
-  }
-  const persistDatasource = async () => {
-    await validateCustomRestTemplate(datasource.restTemplateId)
-
-    return await db.put(sdk.tables.populateExternalTableSchemas(datasource))
-  }
-  const restTemplateId = datasource.restTemplateId
-  const response = isCustomRestTemplateId(restTemplateId)
-    ? await sdk.restTemplates.withCustomRestTemplateLock({
-        resource: restTemplateId,
-        task: persistDatasource,
-      })
-    : await persistDatasource()
-  datasource._rev = response.rev
-
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: datasource._id!,
-      currentProjectIds: datasource.projectIds,
-      previousProjectIds: baseDatasource.projectIds,
-      previousResource: baseDatasource,
-      savedResource: datasource,
-    })
-  )
-  return { baseDatasource, datasource, projectAssignment }
-}
-
 export async function save(
   ctx: UserCtx<CreateDatasourceRequest, CreateDatasourceResponse>
 ) {
@@ -385,44 +267,8 @@ export async function save(
         : DocumentType.DATASOURCE
     )
   }
-  await validateCustomRestTemplate(ctx.request.body.datasource.restTemplateId)
-  validateDatasourceEntities(ctx.request.body.datasource)
-  const { datasource, errors } = await sdk.datasources.prepareForSave(
-    ctx.request.body
-  )
-
-  const projectAssignment = await sdk.projects.doWithProjectAssignmentsLock(
-    async () => {
-      datasource.projectIds = await sdk.projects.resolveProjectIds(
-        datasource.projectIds
-      )
-      validateDatasourceEntities(datasource)
-      const persistDatasource = async () => {
-        await validateCustomRestTemplate(datasource.restTemplateId)
-        return await sdk.datasources.save({ datasource })
-      }
-
-      const restTemplateId = datasource.restTemplateId
-      if (isCustomRestTemplateId(restTemplateId)) {
-        await sdk.restTemplates.withCustomRestTemplateLock({
-          resource: restTemplateId,
-          task: persistDatasource,
-        })
-      } else {
-        await persistDatasource()
-      }
-
-      return await projectAssignmentResult(
-        sdk.projects.propagateProjectDependencyChanges({
-          rootResourceId: datasource._id!,
-          currentProjectIds: datasource.projectIds,
-          previousProjectIds: [],
-          savedResource: datasource,
-        })
-      )
-    }
-  )
-
+  const { datasource, errors, projectAssignment } =
+    await sdk.datasources.createFromRequest(ctx.request.body)
   await events.datasource.created(datasource)
   ctx.body = {
     projectAssignment,

@@ -21,7 +21,6 @@ import {
   ProvisionAgentSlackChannelResponse,
   ProvisionAgentMSTeamsChannelRequest,
   ProvisionAgentMSTeamsChannelResponse,
-  RequiredKeys,
   type ResolvedSlackIntegration,
   ToggleAgentDeploymentRequest,
   ToggleAgentDeploymentResponse,
@@ -322,28 +321,8 @@ export async function createAgent(
   const body = ctx.request.body
   const createdBy = ctx.user?._id!
   const globalId = db.getGlobalIDFromUserMetadataID(createdBy)
-  const save = await sdk.ai.agents.prepareCreate({
-    name: body.name,
-    description: body.description,
-    aiconfig: body.aiconfig,
-    goal: body.goal,
-    icon: body.icon,
-    iconColor: body.iconColor,
-    live: body.live,
-    _deleted: false,
-    createdBy: globalId,
-    allowConversationAttachments: body.allowConversationAttachments,
-    MSTeamsIntegration: body.MSTeamsIntegration,
-    slackIntegration: body.slackIntegration,
-  })
-
   const { savedResource: agent, projectAssignment } =
-    await sdk.projects.saveWithProjectAssignments(async () => {
-      const projectIds = await sdk.projects.resolveProjectIds(body.projectIds)
-
-      const agent = await save(projectIds)
-      return { savedResource: agent }
-    })
+    await sdk.ai.agents.createFromRequest({ body, createdBy: globalId })
 
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 201
@@ -353,40 +332,8 @@ export async function updateAgent(
   ctx: UserCtx<UpdateAgentRequest, UpdateAgentResponse>
 ) {
   const body = ctx.request.body
-  const existing = await sdk.ai.agents.getOrThrow(body._id)
-  const updateRequest: RequiredKeys<UpdateAgentRequest> = {
-    _id: body._id,
-    _rev: body._rev,
-    name: body.name,
-    description: body.description,
-    aiconfig: body.aiconfig,
-    projectIds: body.projectIds,
-    goal: body.goal,
-    icon: body.icon,
-    iconColor: body.iconColor,
-    live: body.live,
-    publishedAt: undefined,
-    allowConversationAttachments:
-      body.allowConversationAttachments ??
-      existing.allowConversationAttachments,
-    MSTeamsIntegration: body.MSTeamsIntegration,
-    slackIntegration: body.slackIntegration,
-  }
-
-  const save = await sdk.ai.agents.prepareUpdate({
-    existing,
-    agent: { ...existing, ...updateRequest },
-  })
   const { savedResource: agent, projectAssignment } =
-    await sdk.projects.saveWithProjectAssignments(async () => {
-      const projectIds = await sdk.projects.resolveUpdatedProjectIds({
-        projectIds: body.projectIds,
-        currentProjectIds: existing.projectIds,
-      })
-
-      const agent = await save(projectIds)
-      return { previousResource: existing, savedResource: agent }
-    })
+    await sdk.ai.agents.updateFromRequest(body)
 
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 200
@@ -719,13 +666,10 @@ export async function duplicateAgent(
 ) {
   const createdBy = ctx.user?._id!
   const globalId = db.getGlobalIDFromUserMetadataID(createdBy)
-  const duplicated = await sdk.projects.doWithProjectAssignmentsLock(
-    async () => {
-      const sourceAgent = await sdk.ai.agents.getOrThrow(ctx.params.agentId)
-      return await sdk.ai.agents.duplicate(sourceAgent, globalId)
-    }
-  )
-
+  const duplicated = await sdk.ai.agents.duplicateById({
+    agentId: ctx.params.agentId,
+    createdBy: globalId,
+  })
   ctx.body = toAgentResponse(duplicated)
   ctx.status = 201
 }

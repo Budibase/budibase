@@ -14,8 +14,6 @@ import {
   Automation,
   AutomationActionStepId,
   AutomationStatus,
-  type AutomationStep,
-  type AutomationTrigger,
   ClearAutomationLogRequest,
   ClearAutomationLogResponse,
   CreateAutomationRequest,
@@ -60,9 +58,7 @@ import { DocumentType } from "../../db/utils"
 import env from "../../environment"
 import sdk from "../../sdk"
 import { isMaskedPassword } from "../../sdk/workspace/automations/utils"
-import { getValidProjectIdsForDuplication } from "../../sdk/workspace/projects/utils"
 import { isQsTrue } from "../../utilities"
-import { projectAssignmentResult } from "../../utilities/projects"
 import { withTestFlag } from "../../utilities/redis"
 import { assertDocumentIdType } from "../../utilities/documentId"
 import { builderSocket } from "../../websockets"
@@ -72,49 +68,6 @@ import { builderSocket } from "../../websockets"
  *   BUILDER FUNCTIONS   *
  *                       *
  *************************/
-
-const getBashStepIds = ({ definition }: Automation) => {
-  const collect = (step: AutomationStep | AutomationTrigger): string[] => {
-    switch (step?.stepId) {
-      case AutomationActionStepId.EXECUTE_BASH:
-        return [step.id]
-      case AutomationActionStepId.BRANCH:
-        return Object.values(step.inputs?.children ?? {}).flatMap(children =>
-          children.flatMap(collect)
-        )
-      case AutomationActionStepId.LOOP_V2:
-        return step.inputs?.children?.flatMap(collect) ?? []
-      default:
-        return []
-    }
-  }
-  return [definition.trigger, ...definition.steps].flatMap(collect)
-}
-
-const validateBashSteps = ({
-  automation,
-  existingAutomation,
-}: {
-  automation: Automation
-  existingAutomation?: Automation
-}) => {
-  if (env.isBashAutomationEnabled()) {
-    return
-  }
-
-  const savedIds = new Set(
-    existingAutomation && getBashStepIds(existingAutomation)
-  )
-  for (const id of getBashStepIds(automation)) {
-    // Consume each saved ID once so copying a step cannot add another one.
-    if (!savedIds.delete(id)) {
-      throw new HTTPError(
-        "Invalid body - Bash automation steps are disabled",
-        400
-      )
-    }
-  }
-}
 
 export async function create(
   ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
@@ -128,59 +81,13 @@ export async function create(
   }
 
   const restoringDeletedAutomation = ctx.method === "PUT" && !!automation._id
-  if (!restoringDeletedAutomation) {
-    validateBashSteps({ automation })
-  }
-  const { createdAutomation, rowActionAutomation, projectAssignment } =
-    await sdk.projects.doWithProjectAssignmentsLock(async () => {
-      const sourceAutomation =
-        sourceAutomationId && !restoringDeletedAutomation
-          ? await sdk.automations.get(sourceAutomationId)
-          : undefined
-      automation.projectIds = sourceAutomation
-        ? await getValidProjectIdsForDuplication(sourceAutomation.projectIds)
-        : await sdk.projects.resolveProjectIds(automation.projectIds)
-      automation.appId = ctx.appId
-
-      let rowActionAutomation: Automation | undefined
-
-      if (coreSdk.automations.isRowAction(automation)) {
-        const { action, automation: initialAutomation } =
-          await sdk.rowActions.create(
-            automation.definition.trigger.inputs.tableId,
-            {
-              name: ctx.request.body.name,
-            }
-          )
-        rowActionAutomation = initialAutomation
-        automation.definition.trigger.inputs.rowActionId = action.id
-        automation._id = initialAutomation._id
-        automation._rev = initialAutomation._rev
-        automation.createdAt = initialAutomation.createdAt
-      }
-
-      const createdAutomation = await sdk.automations.persistCreate(automation)
-
-      let projectAssignment
-      // A history restore replays the saved snapshot, including its exclusions.
-      if (!restoringDeletedAutomation) {
-        projectAssignment = await projectAssignmentResult(
-          sdk.projects.propagateProjectDependencyChanges({
-            rootResourceId: createdAutomation._id!,
-            currentProjectIds: createdAutomation.projectIds,
-            previousProjectIds: sourceAutomation?.projectIds,
-            previousResource: sourceAutomation,
-            savedResource: createdAutomation,
-          })
-        )
-      }
-      return { createdAutomation, rowActionAutomation, projectAssignment }
+  automation.appId = ctx.appId
+  const { createdAutomation, projectAssignment } =
+    await sdk.automations.createFromRequest({
+      automation,
+      sourceAutomationId,
+      restoringDeletedAutomation,
     })
-
-  if (rowActionAutomation) {
-    await sdk.automations.emitCreated(rowActionAutomation)
-  }
-  await sdk.automations.emitCreated(createdAutomation)
   ctx.body = {
     message: "Automation created successfully",
     automation: createdAutomation,
@@ -202,23 +109,8 @@ export async function update(
     return
   }
 
-  const automationId = automation._id
-  const {
-    savedResource: updatedAutomation,
-    emitEvents,
-    projectAssignment,
-  } = await sdk.projects.saveWithProjectAssignments(async () => {
-    const existingAutomation = await sdk.automations.get(automationId)
-    validateBashSteps({ automation, existingAutomation })
-    automation.projectIds = await sdk.projects.resolveUpdatedProjectIds({
-      projectIds: automation.projectIds,
-      currentProjectIds: existingAutomation.projectIds,
-    })
-
-    const change = await sdk.automations.persistUpdate(automation)
-    return { previousResource: existingAutomation, ...change }
-  })
-  await emitEvents()
+  const { updatedAutomation, projectAssignment } =
+    await sdk.automations.updateFromRequest(automation)
   ctx.body = {
     message: `Automation ${automation._id} updated successfully.`,
     automation: updatedAutomation,

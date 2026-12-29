@@ -296,6 +296,38 @@ describe("project dependency propagation", () => {
       ).not.toContain("Slow schema")
     })
 
+    it("assigns a screen dependency through the SDK without the HTTP controllers", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const automation = await config.createAutomation()
+      const result = await config.doInContext(
+        config.getDevWorkspaceId(),
+        async () => {
+          const { savedResource: app } =
+            await sdk.workspaceApps.createFromRequest({
+              name: "Ops app",
+              url: "/ops-app",
+              projectIds: [project._id],
+            })
+          return await sdk.screens.save(
+            createAutomationButtonScreen({
+              workspaceAppId: app._id!,
+              automationId: automation._id!,
+            })
+          )
+        }
+      )
+
+      expect(result.projectAssignment).toEqual({
+        assignedDependencyIds: [automation._id],
+        failedDependencyIds: [],
+      })
+      expect(
+        (await config.api.automation.get(automation._id!)).projectIds
+      ).toEqual([project._id])
+    })
+
     it("allows another save during screen plugin processing after propagation", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",

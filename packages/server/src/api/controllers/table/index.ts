@@ -39,7 +39,6 @@ import {
 } from "@budibase/types"
 import { cloneDeep } from "lodash"
 import {
-  breakExternalTableId,
   isExternalTable,
   isExternalTableID,
   isSQL,
@@ -55,16 +54,10 @@ import {
 } from "../../../utilities/schema"
 import { importInternalTableRows } from "./utils"
 import { seedTableRows } from "./seed"
-import {
-  projectAssignmentResult,
-  mergeProjectAssignmentResults,
-  withoutProjectAssignmentResult,
-} from "../../../utilities/projects"
 import { builderSocket } from "../../../websockets"
 import * as external from "./external"
 import * as internal from "./internal"
 import { getRowParams } from "../../../db/utils"
-import { getLinkedTableIDs } from "../../../db/linkedRows/linkUtils"
 
 function pickApi({ tableId, table }: { tableId?: string; table?: Table }) {
   if (table && isExternalTable(table)) {
@@ -74,21 +67,6 @@ function pickApi({ tableId, table }: { tableId?: string; table?: Table }) {
     return external
   }
   return internal
-}
-
-const getNewLinkedTableIds = ({
-  previousTable,
-  savedTable,
-}: {
-  previousTable?: Table
-  savedTable: Table
-}) => {
-  const previousIds = new Set(
-    previousTable ? getLinkedTableIDs(previousTable.schema) : []
-  )
-  return Array.from(new Set(getLinkedTableIDs(savedTable.schema))).filter(
-    tableId => tableId !== savedTable._id && !previousIds.has(tableId)
-  )
 }
 
 function checkDefaultFields(table: Table) {
@@ -162,100 +140,6 @@ export async function find(ctx: UserCtx<void, FindTableResponse>) {
   ctx.body = result
 }
 
-async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
-  const table = ctx.request.body
-  const renaming = ctx.request.body._rename
-
-  const isCreate = !table._id
-  let previousTable: Table | undefined
-
-  if (!isExternalTable(table)) {
-    if (isCreate) {
-      table.projectIds = await sdk.projects.resolveProjectIds(table.projectIds)
-    } else {
-      previousTable = await sdk.tables.getTable(table._id!)
-      table.projectIds = await sdk.projects.resolveUpdatedProjectIds({
-        projectIds: table.projectIds,
-        currentProjectIds: previousTable.projectIds,
-      })
-      ctx.request.body.projectIds = table.projectIds
-    }
-  }
-
-  let savedTable: Table
-  let eventPreviousTable: Table | undefined
-  if (isCreate) {
-    savedTable = await sdk.tables.create(table, undefined, ctx.user._id)
-  } else {
-    const api = pickApi({ table })
-    const { table: updatedTable, oldTable } = await api.updateTable(
-      ctx,
-      renaming
-    )
-    savedTable = updatedTable
-
-    eventPreviousTable = oldTable
-  }
-  if (renaming) {
-    await sdk.ai.agents.renameColumnInApprovalRules({
-      table: savedTable,
-      renaming,
-    })
-    await sdk.views.renameLinkedViews(savedTable, renaming)
-  }
-  const projectAssignments = []
-  const newLinkedTableIds = !isExternalTable(savedTable)
-    ? getNewLinkedTableIds({ previousTable, savedTable })
-    : []
-  const existingProjectIds = new Set(savedTable.projectIds || [])
-  const newLinkedTables = await sdk.tables.getTables(newLinkedTableIds)
-  for (const linkedTable of newLinkedTables) {
-    const assignmentOwner = isExternalTableID(linkedTable._id!)
-      ? await sdk.datasources.get(
-          breakExternalTableId(linkedTable._id!).datasourceId
-        )
-      : linkedTable
-    const reciprocalProjectIds = (assignmentOwner.projectIds || []).filter(
-      projectId => !existingProjectIds.has(projectId)
-    )
-    projectAssignments.push(
-      await projectAssignmentResult(
-        sdk.projects.propagateProjectIdsToDependencySubtrees({
-          blockedResourceIds: [assignmentOwner._id!],
-          dependencyIds: [savedTable._id!],
-          projectIds: reciprocalProjectIds,
-        })
-      )
-    )
-  }
-
-  if (!isExternalTable(savedTable)) {
-    projectAssignments.push(
-      await projectAssignmentResult(
-        sdk.projects.propagateProjectDependencyChanges({
-          rootResourceId: savedTable._id!,
-          currentProjectIds: savedTable.projectIds,
-          previousProjectIds: previousTable?.projectIds || [],
-          previousResource: previousTable,
-          savedResource: savedTable,
-        })
-      )
-    )
-  }
-
-  if (newLinkedTableIds.length) {
-    const persistedTable = await sdk.tables.getTable(savedTable._id!)
-    savedTable._rev = persistedTable._rev
-    savedTable.projectIds = persistedTable.projectIds
-  }
-
-  return {
-    savedTable,
-    eventPreviousTable,
-    projectAssignment: mergeProjectAssignmentResults(projectAssignments),
-  }
-}
-
 export async function save(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   if (ctx.request.body.rows?.length && !isExternalTable(ctx.request.body)) {
     // Publishing clears the rename metadata needed by an in-flight row import.
@@ -266,15 +150,22 @@ export async function save(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
 }
 
 async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
-  const { rows, ...table } = withoutProjectAssignmentResult(ctx.request.body)
+  const { rows, ...table } = ctx.request.body
   if (table._id) {
     assertTableId(table._id)
   }
   await guardTable(table, !table._id)
-  ctx.request.body = table
-  const result = await sdk.projects.doWithProjectAssignmentsLock(() =>
-    saveUnlocked(ctx)
-  )
+  const result = await sdk.tables.saveFromRequest({
+    input: table,
+    userId: ctx.user._id,
+    updateTable: async prepared => {
+      ctx.request.body = prepared
+      return await pickApi({ table: prepared }).updateTable(
+        ctx,
+        prepared._rename
+      )
+    },
+  })
   let { savedTable } = result
   const importRows = rows && !isExternalTable(savedTable)
   if (importRows) {
@@ -405,18 +296,10 @@ export async function migrate(
 
 export async function duplicate(ctx: UserCtx<void, SaveTableResponse>) {
   const tableId = ctx.params.tableId as string
-  const { table, duplicatedTable } =
-    await sdk.projects.doWithProjectAssignmentsLock(async () => {
-      const table = await sdk.tables.getTable(tableId)
-
-      if (isExternalTable(table)) {
-        throw new HTTPError("Cannot duplicate external tables", 422)
-      }
-
-      const duplicatedTable = await sdk.tables.duplicate(table, ctx.user._id)
-
-      return { table, duplicatedTable }
-    })
+  const { table, duplicatedTable } = await sdk.tables.duplicateById({
+    tableId,
+    userId: ctx.user._id,
+  })
   await events.table.created(duplicatedTable)
   ctx.message = `Table ${table.name} duplicated successfully.`
   ctx.body = duplicatedTable

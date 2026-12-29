@@ -18,21 +18,7 @@ export async function createAgentOperation(
   const { agentId } = ctx.params
   const body = ctx.request.body
   const { savedResource: agent, projectAssignment } =
-    await sdk.projects.saveWithProjectAssignments(async () => {
-      const existing = await sdk.ai.agents.getOrThrow(agentId)
-
-      const agent = await sdk.ai.agents.createOperation(agentId, {
-        id: body.id,
-        name: body.name,
-        live: body.live ?? false,
-        promptInstructions: body.promptInstructions,
-        enabledTools: body.enabledTools,
-        approvalPolicies: body.approvalPolicies,
-        allowKnowledgeSourceDownload: body.allowKnowledgeSourceDownload ?? true,
-      })
-      return { previousResource: existing, savedResource: agent }
-    })
-
+    await sdk.ai.agents.createOperationFromRequest({ agentId, body })
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 201
 }
@@ -52,16 +38,11 @@ export async function updateAgentOperation(
   }
 
   const { savedResource: agent, projectAssignment } =
-    await sdk.projects.saveWithProjectAssignments(async () => {
-      const existing = await sdk.ai.agents.getOrThrow(agentId)
-      const agent = await sdk.ai.agents.updateOperation(
-        agentId,
-        operationId,
-        body
-      )
-      return { previousResource: existing, savedResource: agent }
+    await sdk.ai.agents.updateOperationFromRequest({
+      agentId,
+      operationId,
+      body,
     })
-
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 200
 }

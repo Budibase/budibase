@@ -1,5 +1,15 @@
 import { context, HTTPError } from "@budibase/backend-core"
-import type { AnyDocument, WithDocMetadata } from "@budibase/types"
+import type {
+  AnyDocument,
+  WithDocMetadata,
+  PreviewProjectAssignmentRequest,
+  UpdateProjectAssignmentRequest,
+} from "@budibase/types"
+import { resolveProjectIds } from "./membership"
+import {
+  getProjectAssignmentPreview,
+  propagateProjectIdsToDependencyIds,
+} from "./dependencies"
 import {
   getResourceType,
   isAllowedProjectAssignmentResourceId,
@@ -39,7 +49,7 @@ export const getProjectAssignableResource = async (
   return resource
 }
 
-export const updateResourceProjectAssignmentUnlocked = async ({
+const updateResourceProjectAssignmentUnlocked = async ({
   resourceId,
   resourceRev,
   projectIds,
@@ -76,3 +86,95 @@ export const updateResourceProjectAssignment = async (
     updateResourceProjectAssignmentUnlocked(input)
   )
 }
+
+const getAssignmentInput = async ({
+  resourceId,
+  projectIds: requestedProjectIds,
+}: PreviewProjectAssignmentRequest) => {
+  const projectIds = (await resolveProjectIds(requestedProjectIds)) || []
+  const resource = await getProjectAssignableResource(resourceId)
+  return {
+    resourceId,
+    resourceRev: resource._rev,
+    resourceProjectIds: resource.projectIds || [],
+    projectIds,
+  }
+}
+
+export const previewAssignment = async (
+  request: PreviewProjectAssignmentRequest
+) => getProjectAssignmentPreview(await getAssignmentInput(request))
+
+export const updateAssignment = async ({
+  resourceId,
+  projectIds: requestedProjectIds,
+  dependencyFingerprint,
+  resourceRev,
+  dependencyIds,
+}: UpdateProjectAssignmentRequest & { resourceId: string }) =>
+  doWithProjectAssignmentsLock(async () => {
+    const input = await getAssignmentInput({
+      resourceId,
+      projectIds: requestedProjectIds,
+    })
+    const { projectIds } = input
+
+    let selectedDependencyIds: string[] = []
+    if (dependencyIds.length) {
+      if (!projectIds.length) {
+        throw new HTTPError(
+          "Dependencies cannot be assigned without a project.",
+          400
+        )
+      }
+
+      const preview = await getProjectAssignmentPreview(input)
+      if (preview.dependencyFingerprint !== dependencyFingerprint) {
+        throw new HTTPError(
+          "Resource dependencies changed. Preview the project assignment again.",
+          409
+        )
+      }
+      const { dependencies } = preview
+      const dependencyIdsSet = new Set(dependencyIds)
+      const validDependencyIds = new Set(
+        dependencies.map(dependency => dependency.id)
+      )
+      const invalidDependencyId = dependencyIds.find(
+        dependencyId => !validDependencyIds.has(dependencyId)
+      )
+      if (invalidDependencyId) {
+        throw new HTTPError(
+          `Resource '${invalidDependencyId}' is not an assignable dependency.`,
+          400
+        )
+      }
+
+      selectedDependencyIds = dependencies
+        .map(dependency => dependency.id)
+        .filter(dependencyId => dependencyIdsSet.has(dependencyId))
+    }
+
+    const updatedResource = await updateResourceProjectAssignmentUnlocked({
+      resourceId,
+      resourceRev,
+      projectIds,
+    })
+    const outcome = await propagateProjectIdsToDependencyIds({
+      dependencyIds: selectedDependencyIds,
+      projectIds,
+    })
+    const failedIds = new Set(
+      outcome.status === "incomplete" ? outcome.resourceIds : []
+    )
+
+    return {
+      resourceId,
+      resourceRev: updatedResource._rev,
+      projectIds,
+      failedDependencyIds: Array.from(failedIds),
+      assignedDependencyIds: selectedDependencyIds.filter(
+        dependencyId => !failedIds.has(dependencyId)
+      ),
+    }
+  })

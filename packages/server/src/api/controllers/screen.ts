@@ -13,10 +13,6 @@ import {
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { assertDocumentIdType } from "../../utilities/documentId"
-import {
-  projectAssignmentResult,
-  withoutProjectAssignmentResult,
-} from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
 
 export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
@@ -35,70 +31,13 @@ export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
 export async function save(
   ctx: UserCtx<SaveScreenRequest, SaveScreenResponse>
 ) {
-  const db = context.getWorkspaceDB()
-  const { navigationLinkLabel, ...screen } = withoutProjectAssignmentResult(
-    ctx.request.body
-  )
-
-  if (screen._id) {
-    assertDocumentIdType(screen._id, DocumentType.SCREEN)
-  }
-
-  const isCreation = !screen._id
-  const { savedScreen, projectAssignment } =
-    await sdk.projects.doWithProjectAssignmentsLock(async () => {
-      const owningWorkspaceApp = await sdk.workspaceApps.get(
-        screen.workspaceAppId
-      )
-      if (!owningWorkspaceApp) {
-        ctx.throw(400, "Workspace app id not valid")
-      }
-
-      const storedScreen =
-        screen._id && screen._rev ? await db.get<Screen>(screen._id) : undefined
-      // Fetch applies the existing default-app repair for ownerless screens.
-      const previousScreen =
-        storedScreen && !storedScreen.workspaceAppId
-          ? (await sdk.screens.fetch()).find(
-              ({ _id }) => _id === storedScreen._id
-            )
-          : storedScreen
-
-      const savedScreen = isCreation
-        ? await sdk.screens.create(screen)
-        : await sdk.screens.update(screen)
-
-      // Screens don't carry their own projectIds - resources they reference
-      // (e.g. a button that triggers an automation) are attributed to the owning
-      // workspace app in the dependency graph, so propagate from there.
-      const projectAssignment = await projectAssignmentResult(
-        sdk.projects.propagateProjectDependencyChanges({
-          rootResourceId: owningWorkspaceApp._id!,
-          currentProjectIds: owningWorkspaceApp.projectIds,
-          previousProjectIds: owningWorkspaceApp.projectIds,
-          previousResource:
-            previousScreen?.workspaceAppId === owningWorkspaceApp._id
-              ? previousScreen
-              : undefined,
-          savedResource: savedScreen,
-        })
-      )
-
-      if (screen.routing.homeScreen) {
-        await sdk.screens.ensureHomepageUniqueness(screen)
-      }
-
-      if (navigationLinkLabel && isCreation) {
-        await sdk.navigation.addLink({
-          label: navigationLinkLabel,
-          url: screen.routing.route,
-          roleId: screen.routing.roleId,
-          workspaceAppId: screen.workspaceAppId,
-        })
-      }
-      return { savedScreen, projectAssignment }
-    })
-
+  const {
+    screen,
+    savedScreen,
+    projectAssignment,
+    isCreation,
+    navigationLinkLabel,
+  } = await sdk.screens.save(ctx.request.body)
   const pluginAdded = await sdk.plugins.addUsedPluginsForScreen(
     screen.props,
     ctx.appId

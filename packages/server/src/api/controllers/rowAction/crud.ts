@@ -8,7 +8,6 @@ import {
   RowActionsResponse,
 } from "@budibase/types"
 import sdk from "../../../sdk"
-import { projectAssignmentResult } from "../../../utilities/projects"
 
 async function getTable(ctx: Ctx) {
   const { tableId } = ctx.params
@@ -54,28 +53,11 @@ export async function find(ctx: Ctx<void, RowActionsResponse>) {
 export async function create(
   ctx: Ctx<CreateRowActionRequest, RowActionResponse>
 ) {
-  const { tableId, createdAction, automation, projectAssignment } =
-    await sdk.projects.doWithProjectAssignmentsLock(async () => {
-      const table = await getTable(ctx)
-      const tableId = table._id!
-
-      const { action: createdAction, automation } = await sdk.rowActions.create(
-        tableId,
-        {
-          name: ctx.request.body.name,
-        }
-      )
-
-      const projectAssignment = await projectAssignmentResult(
-        sdk.projects.propagateProjectIdsToDependencyIds({
-          dependencyIds: [createdAction.automationId],
-          projectIds: table.projectIds || [],
-        })
-      )
-
-      return { tableId, createdAction, automation, projectAssignment }
+  const { tableId, createdAction, projectAssignment } =
+    await sdk.rowActions.createForTable({
+      tableId: ctx.params.tableId,
+      name: ctx.request.body.name,
     })
-  await sdk.automations.emitCreated(automation)
   await events.rowAction.created(createdAction)
 
   ctx.body = {
