@@ -70,6 +70,7 @@ export async function save(
   opts?: {
     userId?: string
     tableId?: string
+    previousTable?: Table
     rowsToImport?: Row[]
     renaming?: RenameColumn
     isImport?: boolean
@@ -81,7 +82,7 @@ export async function save(
   // if the table obj had an _id then it will have been retrieved
   let oldTable: Table | undefined
   if (opts?.tableId) {
-    oldTable = await getTable(opts.tableId)
+    oldTable = opts.previousTable ?? (await getTable(opts.tableId))
   }
 
   // check all types are correct

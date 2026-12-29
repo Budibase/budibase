@@ -111,7 +111,7 @@ async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   }
   const renaming = ctx.request.body._rename
 
-  const previousTable = await sdk.tables.prepareTableSave(table)
+  const previousTable = await sdk.tables.prepareTableSave({ table })
   let savedTable: Table
   let eventPreviousTable: Table | undefined
   if (!table._id) {

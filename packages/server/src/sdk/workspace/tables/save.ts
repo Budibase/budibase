@@ -72,14 +72,18 @@ const guardTable = async ({
   )
 }
 
-export const prepareTableSave = async (table: Table) => {
-  let previousTable: Table | undefined
-
+export const prepareTableSave = async ({
+  table,
+  previousTable,
+}: {
+  table: Table
+  previousTable?: Table
+}) => {
   if (!isExternalTable(table)) {
     if (!table._id) {
       table.projectIds = await sdk.projects.resolveProjectIds(table.projectIds)
     } else {
-      previousTable = await sdk.tables.getTable(table._id)
+      previousTable ??= await sdk.tables.getTable(table._id)
       table.projectIds = await sdk.projects.resolveUpdatedProjectIds({
         projectIds: table.projectIds,
         currentProjectIds: previousTable.projectIds,

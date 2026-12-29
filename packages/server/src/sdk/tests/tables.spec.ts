@@ -12,20 +12,29 @@ describe("tables", () => {
     table = await config.api.table.save(basicTable())
   })
 
-  it("allows an unchanged invalid display field without reading the table twice", async () => {
-    const previous = { ...table, primaryDisplay: "missing" }
-    const getTable = jest
-      .spyOn(sdk.tables, "getTable")
-      .mockResolvedValue(previous)
-    try {
-      await config.doInContext(config.devWorkspaceId, async () => {
-        await sdk.tables.prepareTableSave({ ...previous, name: "Renamed" })
-      })
-      expect(getTable).toHaveBeenCalledTimes(1)
-    } finally {
-      getTable.mockRestore()
+  it.each([
+    { reuse: true, reads: 0 },
+    { reuse: false, reads: 1 },
+  ])(
+    "allows an unchanged invalid display field with $reads lookup(s)",
+    async ({ reuse, reads }) => {
+      const previous = { ...table, primaryDisplay: "missing" }
+      const getTable = jest
+        .spyOn(sdk.tables, "getTable")
+        .mockResolvedValue(previous)
+      try {
+        await config.doInContext(config.devWorkspaceId, async () => {
+          await sdk.tables.prepareTableSave({
+            table: { ...previous, name: "Renamed" },
+            previousTable: reuse ? previous : undefined,
+          })
+        })
+        expect(getTable).toHaveBeenCalledTimes(reads)
+      } finally {
+        getTable.mockRestore()
+      }
     }
-  })
+  )
 
   describe("getTables", () => {
     it("should be able to retrieve tables", async () => {

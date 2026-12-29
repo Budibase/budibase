@@ -21,12 +21,22 @@ export async function fetch(
     )
   ).rows.map(el => el.doc!)
 
+  if (opts?.repairMissingWorkspaceAppId !== false) {
+    await repairMissingWorkspaceAppIds(screens)
+  }
+  return screens
+}
+
+export const get = async (screenId: string) => {
+  const screen = await context.getWorkspaceDB().tryGet<Screen>(screenId)
+  if (screen) await repairMissingWorkspaceAppIds([screen])
+  return screen
+}
+
+const repairMissingWorkspaceAppIds = async (screens: Screen[]) => {
   // Handling a bug where some screens have missing workspaceAppId (in this case, they are part of the default workspace app)
   const screensWithMissingWorkspaceApp = screens.filter(s => !s.workspaceAppId)
-  if (
-    opts?.repairMissingWorkspaceAppId !== false &&
-    screensWithMissingWorkspaceApp.length
-  ) {
+  if (screensWithMissingWorkspaceApp.length) {
     const allWorkspaces = await sdk.workspaceApps.fetch()
     const defaultWorkspaceApp =
       allWorkspaces.find(a => a.isDefault) || allWorkspaces[0]
@@ -36,8 +46,6 @@ export async function fetch(
       })
     }
   }
-
-  return screens
 }
 
 export async function create(
