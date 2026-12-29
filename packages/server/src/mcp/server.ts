@@ -1,15 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { validate as isValidUUID } from "uuid"
 import { z } from "zod"
-import { logging } from "@budibase/backend-core"
-import {
-  TableInputError,
-  type BuilderTables,
-} from "../sdk/workspace/tables/builder"
+import { context, logging } from "@budibase/backend-core"
 import { McpToolError } from "./toolError"
 import { createApp, createAppInput } from "./tools/apps"
 import {
-  tableTools,
+  getTable,
+  saveTable,
   createTableInput,
   tableInput,
   updateTableInput,
@@ -19,8 +16,14 @@ import {
   inspectWorkspaceOutputSchema,
 } from "./tools/workspace"
 
-export const createMcpServer = (tables: BuilderTables) => {
-  const { createTable, getTable, updateTable } = tableTools(tables)
+export const createMcpServer = ({
+  userId,
+  workspaceId,
+}: {
+  userId: string
+  workspaceId: string
+}) => {
+  const tenantId = context.getTenantId()
   const server = new McpServer({
     name: "budibase-workspace",
     version: "0.1.0",
@@ -46,6 +49,12 @@ export const createMcpServer = (tables: BuilderTables) => {
       async input => {
         const details = { operation: name }
         try {
+          if (
+            context.getWorkspaceId() !== workspaceId ||
+            context.getTenantId() !== tenantId
+          ) {
+            throw new McpToolError("Workspace access denied.")
+          }
           const result = await action(input)
           console.log("Budibase MCP tool completed", details)
           return {
@@ -53,10 +62,7 @@ export const createMcpServer = (tables: BuilderTables) => {
             content: [{ type: "text", text: JSON.stringify(result) }],
           }
         } catch (error) {
-          if (
-            error instanceof McpToolError ||
-            error instanceof TableInputError
-          ) {
+          if (error instanceof McpToolError) {
             console.log("Budibase MCP tool failed", details)
             return {
               isError: true,
@@ -85,7 +91,7 @@ export const createMcpServer = (tables: BuilderTables) => {
     description:
       "List apps, screens with their app IDs and Builder links, and native tables in the development workspace selected by the URL.",
     inputSchema: z.strictObject({}),
-    action: () => inspectWorkspace(tables),
+    action: inspectWorkspace,
   })
   register({
     name: "get_table",
@@ -98,7 +104,7 @@ export const createMcpServer = (tables: BuilderTables) => {
     description:
       "Add optional text, number, or boolean columns to a native table using add_column patches.",
     inputSchema: updateTableInput,
-    action: updateTable,
+    action: input => saveTable({ input, userId }),
   })
   register({
     name: "create_app",
@@ -112,7 +118,7 @@ export const createMcpServer = (tables: BuilderTables) => {
     description:
       "Create a native Budibase table with text (string), number, or boolean columns.",
     inputSchema: createTableInput,
-    action: createTable,
+    action: input => saveTable({ input, userId }),
   })
 
   return server

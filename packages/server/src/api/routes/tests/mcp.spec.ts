@@ -6,6 +6,7 @@ import {
   context,
   db,
   env,
+  events,
   features,
   Header,
   setEnv,
@@ -20,6 +21,7 @@ import {
 import { createMcpClient, type McpTestClient } from "../../../mcp/tests/client"
 import { inspectWorkspace } from "../../../mcp/tools/workspace"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import { basicTable } from "../../../tests/utilities/structures"
 
 jest.mock("../../../mcp/tools/workspace", () => {
   const tools = jest.requireActual<
@@ -39,6 +41,10 @@ describe("/mcp/:workspaceId", () => {
   let restoreCore: () => void
   let workspaceId: string
   let tenantId: string
+
+  const title = { name: "Title", type: "string", required: true }
+  const flag = { name: "Active", type: "boolean", required: false }
+  const patch = { op: "add_column", ...flag }
 
   beforeAll(async () => {
     await config.init()
@@ -172,8 +178,14 @@ describe("/mcp/:workspaceId", () => {
     )
   })
 
-  it("rejects a workspace URL from another tenant", async () => {
-    await client.post({ workspaceId: other.getDevWorkspaceId() }).expect(403)
+  it("rejects table writes to a workspace URL from another tenant", async () => {
+    await client
+      .toolRequest({
+        workspaceId: other.getDevWorkspaceId(),
+        name: "create_table",
+        args: { name: "Denied", columns: [title] },
+      })
+      .expect(403)
   })
 
   it("limits a workspace builder to their own workspace within the tenant", async () => {
@@ -187,7 +199,12 @@ describe("/mcp/:workspaceId", () => {
       .set(Header.API_KEY, credential)
       .expect(200)
     await client
-      .post({ credential, workspaceId: siblingWorkspaceId })
+      .toolRequest({
+        credential,
+        workspaceId: siblingWorkspaceId,
+        name: "create_table",
+        args: { name: "Denied", columns: [title] },
+      })
       .expect(403)
   })
 
@@ -364,19 +381,125 @@ describe("/mcp/:workspaceId", () => {
     })
   })
 
-  it("returns a safe SDK error for a table outside the native table scope", async () => {
-    const { body } = await client
-      .toolRequest({
-        name: "get_table",
-        args: { tableId: InternalTable.USER_METADATA },
+  it.each([
+    InternalTable.USER_METADATA,
+    "datasource_plus_other__orders",
+    "ta_missing",
+  ])("excludes %s from table reads and edits", async tableId => {
+    for (const tool of [
+      { name: "get_table", args: { tableId } },
+      {
+        name: "update_table",
+        args: { tableId, expectedRevision: "1-old", patches: [patch] },
+      },
+    ]) {
+      const { body } = await client.toolRequest(tool).expect(200)
+      expect(body.result).toMatchObject({
+        isError: true,
+        content: [
+          { text: "Native table not found in the configured workspace." },
+        ],
       })
+    }
+  })
+
+  it.each([
+    { name: "Mixed", columns: [flag, title], expected: "Title" },
+    { name: "Flags", columns: [flag], expected: undefined },
+  ])(
+    "selects an eligible display column for $name",
+    async ({ name, columns, expected }) => {
+      const { tableId } = await client.callTool({
+        name: "create_table",
+        args: { name, columns },
+      })
+      expect((await config.api.table.get(tableId)).primaryDisplay).toBe(
+        expected
+      )
+    }
+  )
+
+  it.each([
+    {
+      name: "Invalid",
+      columns: [flag],
+      primaryDisplay: flag.name,
+      error: "primary display",
+    },
+    {
+      name: "Other",
+      columns: [title, { ...title, name: "title" }],
+      error: "already exists",
+    },
+  ])(
+    "rejects invalid table definitions for $name",
+    async ({ error, ...args }) => {
+      const { body } = await client
+        .toolRequest({ name: "create_table", args })
+        .expect(200)
+      expect(body.result).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining(error) }],
+      })
+    }
+  )
+
+  it("rejects duplicate table names regardless of case", async () => {
+    jest.mocked(events.table.created).mockClear()
+    const args = { name: "Tasks", columns: [title] }
+    await client.callTool({ name: "create_table", args })
+    const { body } = await client
+      .toolRequest({ name: "create_table", args: { ...args, name: "tasks" } })
       .expect(200)
     expect(body.result).toMatchObject({
       isError: true,
-      content: [
-        { text: "Native table not found in the configured workspace." },
-      ],
+      content: [{ text: expect.stringContaining("already exists") }],
     })
+    expect(events.table.created).toHaveBeenCalledTimes(1)
+  })
+
+  it("preserves project assignments and emits one event for a successful update", async () => {
+    const { project } = await config.api.project.create({ name: "Operations" })
+    const original = await config.api.table.save(
+      basicTable(undefined, { name: "Items", projectIds: [project._id] })
+    )
+    jest.mocked(events.table.updated).mockClear()
+    const args = {
+      tableId: original._id!,
+      expectedRevision: original._rev,
+      patches: [patch],
+    }
+    const duplicate = await client
+      .toolRequest({
+        name: "update_table",
+        args: { ...args, patches: [patch, { ...patch, name: "NAME" }] },
+      })
+      .expect(200)
+    expect(duplicate.body.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("already exists") }],
+    })
+    const saved = await client.callTool({ name: "update_table", args })
+    const stale = await client
+      .toolRequest({
+        name: "update_table",
+        args: { ...args, patches: [{ ...patch, name: "Other" }] },
+      })
+      .expect(200)
+    expect(stale.body.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("table changed") }],
+    })
+    expect(await config.api.table.get(args.tableId)).toMatchObject({
+      _rev: saved.tableRevision,
+      projectIds: [project._id],
+      schema: { Active: { type: "boolean" } },
+    })
+    expect(events.table.updated).toHaveBeenCalledTimes(1)
+    expect(events.table.updated).toHaveBeenCalledWith(
+      expect.objectContaining({ _rev: original._rev }),
+      expect.objectContaining({ _rev: saved.tableRevision })
+    )
   })
 
   it("rejects the entire patch when a column removal would delete data", async () => {

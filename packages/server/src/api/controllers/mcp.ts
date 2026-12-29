@@ -2,7 +2,6 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { cache, context, features } from "@budibase/backend-core"
 import { FeatureFlag, UserStatus, type UserCtx } from "@budibase/types"
 import { isDevWorkspaceID, WorkspaceStatus } from "../../db/utils"
-import sdk from "../../sdk"
 import { isApiKey } from "../../middleware/utils"
 import { createMcpServer } from "../../mcp/server"
 
@@ -24,9 +23,13 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     return
   }
 
+  const tenantId = context.getTenantId()
   if (
     !isApiKey(ctx) ||
     ctx.internal ||
+    !ctx.user._id ||
+    ctx.user.tenantId !== tenantId ||
+    context.getTenantIDFromWorkspaceID(workspaceId) !== tenantId ||
     ctx.user.status === UserStatus.INACTIVE
   ) {
     ctx.status = 403
@@ -37,15 +40,14 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
   if (
     !("appId" in metadata) ||
     metadata.appId !== workspaceId ||
-    metadata.tenantId !== context.getTenantId() ||
+    metadata.tenantId !== tenantId ||
     metadata.status !== WorkspaceStatus.DEV
   ) {
     ctx.status = 404
     return
   }
 
-  const tables = await sdk.tables.forBuilder({ user: ctx.user, workspaceId })
-  const server = createMcpServer(tables)
+  const server = createMcpServer({ userId: ctx.user._id, workspaceId })
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
