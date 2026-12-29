@@ -42,36 +42,44 @@ function checkDefaultFields(table: Table) {
   }
 }
 
-async function guardTable(table: Table, isCreate: boolean) {
+const guardTable = async ({
+  table,
+  previousTable,
+}: {
+  table: Table
+  previousTable?: Table
+}) => {
   checkDefaultFields(table)
 
   if (
-    table.primaryDisplay &&
-    !canBeDisplayColumn(table.schema[table.primaryDisplay]?.type)
+    !table.primaryDisplay ||
+    canBeDisplayColumn(table.schema[table.primaryDisplay]?.type)
   ) {
-    // Prevent throwing errors from existing badly configured tables. Only throw for new tables or if this setting is being updated
-    if (
-      isCreate ||
-      (await sdk.tables.getTable(table._id!)).primaryDisplay !==
-        table.primaryDisplay
-    ) {
-      throw new HTTPError(
-        `Column "${table.primaryDisplay}" cannot be used as a display type.`,
-        400
-      )
+    return
+  }
+
+  // Allow an existing invalid display field to remain unchanged.
+  if (table._id) {
+    const previous = previousTable ?? (await sdk.tables.getTable(table._id))
+    if (previous.primaryDisplay === table.primaryDisplay) {
+      return
     }
   }
+
+  throw new HTTPError(
+    `Column "${table.primaryDisplay}" cannot be used as a display type.`,
+    400
+  )
 }
 
-export const prepareTable = async (table: Table) => {
-  const isCreate = !table._id
+export const prepareTableSave = async (table: Table) => {
   let previousTable: Table | undefined
 
   if (!isExternalTable(table)) {
-    if (isCreate) {
+    if (!table._id) {
       table.projectIds = await sdk.projects.resolveProjectIds(table.projectIds)
     } else {
-      previousTable = await sdk.tables.getTable(table._id!)
+      previousTable = await sdk.tables.getTable(table._id)
       table.projectIds = await sdk.projects.resolveUpdatedProjectIds({
         projectIds: table.projectIds,
         currentProjectIds: previousTable.projectIds,
@@ -79,12 +87,12 @@ export const prepareTable = async (table: Table) => {
     }
   }
 
-  await guardTable(table, isCreate)
+  await guardTable({ table, previousTable })
 
   return previousTable
 }
 
-interface TableChange {
+export interface TableChange {
   previousTable?: Table
   savedTable: Table
 }
@@ -142,7 +150,7 @@ export const propagateTableProjects = async ({
   return mergeProjectAssignmentResults(projectAssignments)
 }
 
-export const emitTableSave = async ({
+export const emitTableSaveEvent = async ({
   isCreate,
   savedTable,
   previousTable,

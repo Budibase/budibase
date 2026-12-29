@@ -109,14 +109,14 @@ export async function get(id: string): Promise<WorkspaceApp | undefined> {
   return workspaceApp
 }
 
-export const createWithDefaults = async (body: InsertWorkspaceAppRequest) => {
-  const projectIds = await sdk.projects.resolveProjectIds(body.projectIds)
+export const createWithDefaults = async (input: InsertWorkspaceAppRequest) => {
+  const projectIds = await sdk.projects.resolveProjectIds(input.projectIds)
   const workspaceApp = await create({
-    name: body.name,
-    url: body.url,
-    disabled: body.disabled,
+    name: input.name,
+    url: input.url,
+    disabled: input.disabled,
     projectIds,
-    navigation: defaultAppNavigator(body.name),
+    navigation: defaultAppNavigator(input.name),
     customTheme: {
       fontFamily: DefaultNewAppFontFamily,
     },

@@ -1,4 +1,4 @@
-import { Table } from "@budibase/types"
+import type { Table } from "@budibase/types"
 import sdk from "../"
 import TestConfig from "../../tests/utilities/TestConfiguration"
 import { basicTable } from "../../tests/utilities/structures"
@@ -10,6 +10,21 @@ describe("tables", () => {
   beforeAll(async () => {
     await config.init()
     table = await config.api.table.save(basicTable())
+  })
+
+  it("allows an unchanged invalid display field without reading the table twice", async () => {
+    const previous = { ...table, primaryDisplay: "missing" }
+    const getTable = jest
+      .spyOn(sdk.tables, "getTable")
+      .mockResolvedValue(previous)
+    try {
+      await config.doInContext(config.devWorkspaceId, async () => {
+        await sdk.tables.prepareTableSave({ ...previous, name: "Renamed" })
+      })
+      expect(getTable).toHaveBeenCalledTimes(1)
+    } finally {
+      getTable.mockRestore()
+    }
   })
 
   describe("getTables", () => {

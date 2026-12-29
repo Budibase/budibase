@@ -57,11 +57,6 @@ import { builderSocket } from "../../../websockets"
 import * as external from "./external"
 import * as internal from "./internal"
 import { getRowParams } from "../../../db/utils"
-import {
-  prepareTable,
-  propagateTableProjects,
-  emitTableSave,
-} from "../../../sdk/workspace/tables/save"
 
 function pickApi({ tableId, table }: { tableId?: string; table?: Table }) {
   if (table && isExternalTable(table)) {
@@ -116,7 +111,7 @@ async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   }
   const renaming = ctx.request.body._rename
 
-  const previousTable = await prepareTable(table)
+  const previousTable = await sdk.tables.prepareTableSave(table)
   let savedTable: Table
   let eventPreviousTable: Table | undefined
   if (!table._id) {
@@ -141,7 +136,7 @@ async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
     })
     await sdk.views.renameLinkedViews(savedTable, renaming)
   }
-  const projectAssignment = await propagateTableProjects({
+  const projectAssignment = await sdk.tables.propagateTableProjects({
     previousTable,
     savedTable,
   })
@@ -174,7 +169,7 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
       await sdk.tables.enrichViewSchemas(importedTable)
     )
   }
-  await emitTableSave({
+  await sdk.tables.emitTableSaveEvent({
     isCreate: !table._id,
     savedTable,
     previousTable: result.eventPreviousTable,
