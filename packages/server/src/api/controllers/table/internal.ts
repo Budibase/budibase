@@ -31,14 +31,17 @@ export async function updateTable(
   }
 
   try {
-    const { table, oldTable } = await sdk.tables.internal.save(tableToSave, {
-      userId: ctx.user._id,
-      rowsToImport: rows,
-      tableId: ctx.request.body._id,
-      renaming,
+    const tableId = ctx.request.body._id!
+    return await sdk.tables.withTableSchemaLock({
+      tableId,
+      task: () =>
+        sdk.tables.internal.save(tableToSave, {
+          userId: ctx.user._id,
+          rowsToImport: rows,
+          tableId,
+          renaming,
+        }),
     })
-
-    return { table, oldTable }
   } catch (err: any) {
     if (err instanceof Error) {
       ctx.throw(400, err.message)

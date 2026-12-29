@@ -289,45 +289,51 @@ export async function importInternalTableRows({
     }
   }
 
-  return await sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const currentTable = await db.get<Table>(tableId)
-    // Schema saves can finish their row cleanup while this import is writing.
-    // Repair only this import's rows under the schema-save lock.
-    const reconciledSchema = await reconcileImportedRows({
-      importedTable: { ...importedTable, schema: importedSchema },
-      currentTable,
-      rows: importedRows,
-    })
-    let schemaChanged = false
-    for (const [name, importedColumn] of Object.entries(reconciledSchema)) {
-      const currentColumn = currentTable.schema[name]
-      if (
-        (importedColumn.type !== FieldType.OPTIONS &&
-          importedColumn.type !== FieldType.ARRAY) ||
-        currentColumn?.type !== importedColumn.type
-      ) {
-        continue
-      }
-      const existingValues = currentColumn.constraints?.inclusion || []
-      const addedValues = (importedColumn.constraints?.inclusion || []).filter(
-        value => !existingValues.includes(value)
-      )
-      if (addedValues.length) {
-        currentColumn.constraints = {
-          ...currentColumn.constraints,
-          inclusion: [...new Set([...existingValues, ...addedValues])].sort(),
+  return await sdk.tables.withTableSchemaLock({
+    tableId,
+    task: async () => {
+      const currentTable = await db.get<Table>(tableId)
+      // Schema saves can finish their row cleanup while this import is writing.
+      // Repair only this import's rows under the schema-save lock.
+      const reconciledSchema = await reconcileImportedRows({
+        importedTable: { ...importedTable, schema: importedSchema },
+        currentTable,
+        rows: importedRows,
+      })
+      let schemaChanged = false
+      for (const [name, importedColumn] of Object.entries(reconciledSchema)) {
+        const currentColumn = currentTable.schema[name]
+        if (
+          (importedColumn.type !== FieldType.OPTIONS &&
+            importedColumn.type !== FieldType.ARRAY) ||
+          currentColumn?.type !== importedColumn.type
+        ) {
+          continue
         }
-        schemaChanged = true
+        const existingValues = currentColumn.constraints?.inclusion || []
+        const addedValues = (
+          importedColumn.constraints?.inclusion || []
+        ).filter(value => !existingValues.includes(value))
+        if (addedValues.length) {
+          currentColumn.constraints = {
+            ...currentColumn.constraints,
+            inclusion: [...new Set([...existingValues, ...addedValues])].sort(),
+          }
+          schemaChanged = true
+        }
       }
-    }
-    if (!schemaChanged) {
-      return currentTable
-    }
-    const { table: savedTable } = await sdk.tables.internal.save(currentTable, {
-      tableId,
-      userId,
-    })
-    return savedTable
+      if (!schemaChanged) {
+        return currentTable
+      }
+      const { table: savedTable } = await sdk.tables.internal.save(
+        currentTable,
+        {
+          tableId,
+          userId,
+        }
+      )
+      return savedTable
+    },
   })
 }
 

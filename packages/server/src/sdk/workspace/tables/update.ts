@@ -1,6 +1,6 @@
-import { context } from "@budibase/backend-core"
+import { context, locks } from "@budibase/backend-core"
 import { DocumentInsertResponse } from "@budibase/nano"
-import { RenameColumn, Table } from "@budibase/types"
+import { LockName, LockType, RenameColumn, Table } from "@budibase/types"
 import { isExternalTableID } from "../../../integrations/utils"
 import sdk from "../../index"
 import { isExternal } from "./utils"
@@ -11,6 +11,25 @@ import * as internal from "./internal"
 
 export * as external from "./external"
 export * as internal from "./internal"
+
+// A schema save and import reconciliation must agree on column renames and deletions.
+export const withTableSchemaLock = async <T>({
+  tableId,
+  task,
+}: {
+  tableId: string
+  task: () => Promise<T>
+}) => {
+  const { result } = await locks.doWithLock(
+    {
+      name: LockName.TABLE_SCHEMA,
+      type: LockType.AUTO_EXTEND,
+      resource: `${context.getWorkspaceId()}:${tableId}`,
+    },
+    task
+  )
+  return result
+}
 
 export async function saveTable(table: Table): Promise<Table> {
   const db = context.getWorkspaceDB()

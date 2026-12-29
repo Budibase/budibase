@@ -9,20 +9,10 @@ import {
 } from "@budibase/types"
 import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import { getRowParams } from "../../../db/utils"
-import * as projectLocks from "../../../sdk/workspace/projects/lock"
+import sdk from "../../../sdk"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { basicTable } from "../../../tests/utilities/structures"
 import { withPublishLock } from "../../controllers/deploy"
-
-jest.mock("../../../sdk/workspace/projects/lock", () => {
-  const actual = jest.requireActual<
-    typeof import("../../../sdk/workspace/projects/lock")
-  >("../../../sdk/workspace/projects/lock")
-  return {
-    ...actual,
-    doWithProjectAssignmentsLock: jest.fn(actual.doWithProjectAssignmentsLock),
-  }
-})
 
 describe("internal table row imports", () => {
   const config = new TestConfiguration()
@@ -281,16 +271,14 @@ describe("internal table row imports", () => {
             }
             return result
           })
-        const actual = jest.requireActual<typeof projectLocks>(
-          "../../../sdk/workspace/projects/lock"
-        )
-        jest
-          .mocked(projectLocks.doWithProjectAssignmentsLock)
-          .mockImplementation(async task => {
+        const withTableSchemaLock = sdk.tables.withTableSchemaLock
+        const schemaLock = jest
+          .spyOn(sdk.tables, "withTableSchemaLock")
+          .mockImplementation(async input => {
             if (rowsInserted) {
               reconciliationWaiting()
             }
-            return await actual.doWithProjectAssignmentsLock(task)
+            return withTableSchemaLock(input)
           })
         jest.mocked(events.rows.imported).mockImplementationOnce(async () => {
           rowsInserted = true
@@ -325,9 +313,7 @@ describe("internal table row imports", () => {
             await Promise.all([saving, importing])
           } finally {
             allDocs.mockRestore()
-            jest
-              .mocked(projectLocks.doWithProjectAssignmentsLock)
-              .mockImplementation(actual.doWithProjectAssignmentsLock)
+            schemaLock.mockRestore()
           }
         }
 
