@@ -126,20 +126,41 @@ describe("/mcp/:workspaceId", () => {
     ])
   })
 
-  it.each<[string, string[]]>([
-    ["create_app", ["appId", "name", "url"]],
-    ["create_table", ["tableId", "tableRevision", "name", "schema"]],
-    ["update_table", ["tableId", "tableRevision", "name", "schema"]],
-    ["create_screen", ["screenId", "screenRevision", "appId", "components"]],
-    ["update_screen", ["screenId", "screenRevision", "appId", "components"]],
-  ])("advertises the output schema for %s", async (name, fields) => {
+  const appProperties = {
+    appId: { type: "string" },
+    name: { type: "string" },
+    url: { type: "string" },
+  }
+  const tableProperties = {
+    tableId: { type: "string" },
+    tableRevision: { type: "string" },
+    name: { type: "string" },
+    schema: { type: "object" },
+  }
+  const screenProperties = {
+    screenId: { type: "string" },
+    screenRevision: { type: "string" },
+    appId: { type: "string" },
+    route: { type: "string" },
+    builderPath: { type: "string" },
+    components: { type: "object" },
+  }
+
+  it.each([
+    { name: "create_app", properties: appProperties },
+    { name: "create_table", properties: tableProperties },
+    { name: "update_table", properties: tableProperties },
+    { name: "create_screen", properties: screenProperties },
+    { name: "update_screen", properties: screenProperties },
+  ])("advertises the output schema for $name", async ({ name, properties }) => {
     const { body } = await client.post().expect(200)
     expect(
       body.result.tools.find((tool: { name: string }) => tool.name === name)
     ).toMatchObject({
       outputSchema: {
         type: "object",
-        required: expect.arrayContaining(fields),
+        properties,
+        required: expect.arrayContaining(Object.keys(properties)),
       },
     })
   })
