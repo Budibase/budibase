@@ -24,15 +24,18 @@ export const screenSummarySchema = z.object({
 })
 
 export const createAppOutputSchema = appSummarySchema.extend({
+  warning: z.string().optional(),
   url: z.string(),
 })
 
 export const tableOutputSchema = tableSummarySchema.extend({
+  warning: z.string().optional(),
   tableRevision: resourceIdSchema,
   schema: z.record(z.string(), z.looseObject({})),
 })
 
 export const screenOutputSchema = screenSummarySchema.extend({
+  warning: z.string().optional(),
   screenRevision: resourceIdSchema,
   components: z.looseObject({}),
 })

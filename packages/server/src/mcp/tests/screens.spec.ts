@@ -1,7 +1,7 @@
 import { roles } from "@budibase/backend-core"
 import sdk from "../../sdk"
 import TestConfiguration from "../../tests/utilities/TestConfiguration"
-import { basicScreen } from "../../tests/utilities/structures"
+import { basicScreen, powerScreen } from "../../tests/utilities/structures"
 import { createScreen, getScreen, updateScreen } from "../tools/screens"
 import { inspectWorkspace } from "../tools/workspace"
 
@@ -29,6 +29,9 @@ describe("MCP screens", () => {
       const screen = await sdk.screens.create({
         ...basicScreen("/legacy"),
         workspaceAppId: "",
+      })
+      expect(await getScreen({ screenId: screen._id! })).toMatchObject({
+        appId,
       })
       const { screens } = await inspectWorkspace()
       expect(screens).toContainEqual(
@@ -91,8 +94,29 @@ describe("MCP screens", () => {
     })
   })
 
+  it("rejects an app ID passed as a screen ID", async () => {
+    await config.doInContext(undefined, async () => {
+      await expect(
+        getScreen({ screenId: config.getDefaultWorkspaceAppId() })
+      ).rejects.toThrow("Screen not found")
+    })
+  })
+
+  it("allows the same route for a different role", async () => {
+    await config.createScreen(powerScreen("/shared"))
+    await config.doInContext(undefined, async () => {
+      const result = await createScreen({
+        appId: config.getDefaultWorkspaceAppId(),
+        name: "Shared",
+        route: "/shared",
+        components: [],
+      })
+      expect(result.route).toBe("/shared")
+    })
+  })
+
   it("rejects a duplicate route in an existing app", async () => {
-    await config.createScreen(basicScreen("/existing"))
+    await config.createScreen(basicScreen("/Existing"))
     await config.doInContext(undefined, async () => {
       await expect(
         createScreen({

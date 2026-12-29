@@ -1,16 +1,17 @@
 import { z } from "zod"
 import { events, roles } from "@budibase/backend-core"
-import type { Component, Screen } from "@budibase/types"
+import {
+  getDocumentType,
+  sdk as sharedSdk,
+  walkComponents,
+} from "@budibase/shared-core"
+import { DocumentType, type Component, type Screen } from "@budibase/types"
 import sdk from "../../sdk"
-import { createComponentValidator } from "../componentValidation"
+import { projectAssignmentWarning } from "../projectAssignment"
+import { getNativeTable } from "./tables"
 import { resourceIdSchema, resourceNameSchema } from "../schemas"
 import { McpToolError } from "../toolError"
-import {
-  componentInput,
-  componentSettings,
-  newComponent,
-  walkComponents,
-} from "./components"
+import { componentInput, componentSettings } from "./components"
 import { screenSummary } from "./workspace"
 
 export const screenInput = z.strictObject({ screenId: resourceIdSchema })
@@ -42,9 +43,9 @@ const describeScreen = (screen: Screen) => ({
 })
 
 const findScreen = async ({ screenId }: z.infer<typeof screenInput>) => {
-  const screen = (await sdk.screens.fetch()).find(
-    screen => screen._id === screenId
-  )
+  const screen =
+    getDocumentType(screenId) === DocumentType.SCREEN &&
+    (await sdk.screens.get(screenId))
   if (!screen) {
     throw new McpToolError("Screen not found in the configured workspace.")
   }
@@ -55,8 +56,10 @@ export const getScreen = async (input: z.infer<typeof screenInput>) =>
   describeScreen(await findScreen(input))
 
 const findApp = async (appId: string) => {
-  const app = (await sdk.workspaceApps.fetch()).find(app => app._id === appId)
-  if (!app?._id) {
+  const app =
+    getDocumentType(appId) === DocumentType.WORKSPACE_APP &&
+    (await sdk.workspaceApps.get(appId))
+  if (!app || !app._id) {
     throw new McpToolError("App not found in the configured workspace.")
   }
   return app
@@ -70,21 +73,29 @@ export const createScreen = async ({
 }: z.infer<typeof createScreenInput>) =>
   sdk.projects.doWithProjectAssignmentsLock(async () => {
     const app = await findApp(appId)
-    const appScreens = (await sdk.screens.fetch()).filter(
-      screen => screen.workspaceAppId === appId
-    )
-    if (appScreens.some(screen => screen.routing.route === route)) {
+    const screens = await sdk.screens.fetch()
+    const roleId = roles.BUILTIN_ROLE_IDS.BASIC
+    if (
+      sharedSdk.screens.routeExists({
+        screens,
+        workspaceAppId: appId,
+        roleId,
+        route,
+      })
+    ) {
       throw new McpToolError(
         `Screen route "${route}" already exists in this app.`
       )
     }
 
-    const root = newComponent({
+    const root = sdk.screens.newComponent({
       type: "@budibase/standard-components/container",
       name,
       settings: { layout: "flex", direction: "column", size: "grow", gap: "M" },
     })
-    const validator = createComponentValidator()
+    const validator = sdk.screens.createComponentValidator({
+      getTable: getNativeTable,
+    })
     const paths = new Map<string, Component[]>()
     for (const { key, parentKey, ...definition } of definitions) {
       if (paths.has(key)) {
@@ -96,7 +107,7 @@ export const createScreen = async ({
           `Parent component "${parentKey}" must appear before its children.`
         )
       }
-      const component = newComponent(definition)
+      const component = sdk.screens.newComponent(definition)
       await validator.validateSettings({
         ancestors,
         component,
@@ -108,21 +119,27 @@ export const createScreen = async ({
     }
 
     validator.validateTree(root)
-    const { savedScreen } = await sdk.screens.saveWithProjects({
-      app,
-      screen: {
-        name,
-        workspaceAppId: appId,
-        routing: {
-          route,
-          roleId: roles.BUILTIN_ROLE_IDS.BASIC,
-          homeScreen: appScreens.length === 0,
+    const { savedScreen, projectAssignment } =
+      await sdk.screens.saveWithProjects({
+        app,
+        screen: {
+          name,
+          workspaceAppId: appId,
+          routing: {
+            route,
+            roleId,
+            homeScreen: !screens.some(
+              screen => screen.workspaceAppId === appId
+            ),
+          },
+          props: root,
         },
-        props: root,
-      },
-    })
+      })
     await events.screen.created(savedScreen)
-    return describeScreen(savedScreen)
+    return {
+      ...describeScreen(savedScreen),
+      ...projectAssignmentWarning(projectAssignment),
+    }
   })
 
 export const updateScreen = async ({
@@ -145,7 +162,9 @@ export const updateScreen = async ({
         component,
       ])
     )
-    const validator = createComponentValidator()
+    const validator = sdk.screens.createComponentValidator({
+      getTable: getNativeTable,
+    })
     const changed = new Map<Component, Record<string, unknown>>()
     for (const patch of patches) {
       const component = byId.get(patch.componentId)
@@ -161,10 +180,14 @@ export const updateScreen = async ({
       await validator.validateSettings({ component, settings })
     }
 
-    const { savedScreen } = await sdk.screens.saveWithProjects({
-      screen,
-      app,
-      previousScreen,
-    })
-    return describeScreen(savedScreen)
+    const { savedScreen, projectAssignment } =
+      await sdk.screens.saveWithProjects({
+        screen,
+        app,
+        previousScreen,
+      })
+    return {
+      ...describeScreen(savedScreen),
+      ...projectAssignmentWarning(projectAssignment),
+    }
   })

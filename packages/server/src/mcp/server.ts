@@ -158,7 +158,7 @@ export const createMcpServer = ({
   register({
     name: "get_component_catalog",
     description:
-      'List standard component IDs or pass full IDs for settings and defaults. For native tables use { type: "table", tableId, resourceId: tableId }. Field configurations use an array of { name, active } with exact column names from get_table.',
+      'List standard component IDs or pass full IDs for settings and defaults. For native tables use { type: "table", tableId, resourceId: tableId }. Field configurations use an array of { field, active } with exact column names from get_table.',
     inputSchema: componentCatalogInput,
     action: getComponentCatalog,
   })

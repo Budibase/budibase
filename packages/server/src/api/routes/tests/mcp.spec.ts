@@ -654,8 +654,8 @@ describe("/mcp/:workspaceId", () => {
         actionType: "Create",
         dataSource,
         fields: [
-          { name: "Name", active: true },
-          { name: "Notes", active: true },
+          { field: "Name", active: true },
+          { field: "Notes", active: true },
         ],
       },
     ])
