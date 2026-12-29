@@ -89,6 +89,14 @@ Never unstage changes.
 
 For example, if I command `git add, commit, push` go ahead and do that once. Any subsequent changes will require permission. You may ask for permission on a per commit basis.
 
+### Rebasing
+
+- Prefer rebasing over merging when updating feature branches and stacked PRs.
+- Preserve original commit authors and author dates when rebasing.
+- Use Git's default behaviour for committer identity and commit dates.
+- When pushing rewritten history, use `--force-with-lease` with an explicit expected remote commit ID for each branch.
+- Preserve individual commits unless explicitly asked to squash them.
+
 ## Pull requests
 
 - Always respect the format of pull_request_template.md. Some sections may not
