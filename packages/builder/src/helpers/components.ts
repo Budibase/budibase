@@ -1,6 +1,7 @@
 import { componentStore } from "@/stores/builder"
 import { get } from "svelte/store"
 import { Helpers } from "@budibase/bbui"
+import { walkComponents } from "@budibase/shared-core"
 import {
   decodeJSBinding,
   encodeJSBinding,
@@ -147,17 +148,8 @@ const searchComponentTree = (
   if (!rootComponent || !matchComponent) {
     return null
   }
-  if (matchComponent(rootComponent)) {
-    return rootComponent
-  }
-  if (!rootComponent._children) {
-    return null
-  }
-  for (const child of rootComponent._children) {
-    const childResult = searchComponentTree(child, matchComponent)
-    if (childResult) {
-      return childResult
-    }
+  for (const component of walkComponents(rootComponent)) {
+    if (matchComponent(component)) return component
   }
   return null
 }

@@ -99,3 +99,10 @@ export const findIllegalChild = ({
   }
   return visit(root)
 }
+
+export function* walkComponents(component: Component): Generator<Component> {
+  yield component
+  for (const child of component._children ?? []) {
+    yield* walkComponents(child)
+  }
+}
