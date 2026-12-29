@@ -157,6 +157,7 @@ const _import = async (
     datasourceId = body.datasourceId
   }
 
+  let updatedDatasource: Datasource | undefined
   const importResult = await sdk.projects.doWithProjectAssignmentsLock(
     async () => {
       const importQueries = async (
@@ -210,8 +211,7 @@ const _import = async (
               throw error
             }
             datasource._rev = response.rev
-            await events.datasource.updated(datasource)
-            builderSocket?.emitDatasourceUpdate(ctx, datasource)
+            updatedDatasource = datasource
             return result
           },
         })
@@ -237,6 +237,10 @@ const _import = async (
     }
   )
 
+  if (updatedDatasource) {
+    await events.datasource.updated(updatedDatasource)
+    builderSocket?.emitDatasourceUpdate(ctx, updatedDatasource)
+  }
   ctx.body = {
     ...importResult,
     datasourceId,
@@ -273,8 +277,7 @@ export async function importInfo(
   }
 }
 
-async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
-  const db = context.getWorkspaceDB()
+export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
   const query: Query = withoutProjectAssignmentResult(ctx.request.body)
   delete query.projectIds
 
@@ -287,6 +290,14 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     ctx.throw(400, "Invalid query name")
   }
 
+  const { eventFn, projectAssignment } =
+    await sdk.projects.doWithProjectAssignmentsLock(() => saveQuery(query))
+  await eventFn()
+  ctx.body = { ...query, projectAssignment }
+}
+
+const saveQuery = async (query: Query) => {
+  const db = context.getWorkspaceDB()
   const datasource = await sdk.datasources.get(query.datasourceId)
 
   let eventFn
@@ -302,7 +313,7 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     // allow it to be explicitly set to false via API incase this is ever needed
     const persistedQuery = await db.get<Query>(query._id)
     if (persistedQuery._rev !== query._rev) {
-      ctx.throw(409, "Query revision does not match.")
+      throw new HTTPError("Query revision does not match.", 409)
     }
     existingQuery = persistedQuery
     if (persistedQuery.datasourceId !== datasource._id) {
@@ -316,7 +327,10 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     eventFn = () => events.query.updated(datasource, query)
   }
   if (existingDatasource.source !== datasource.source) {
-    ctx.throw(400, "Cannot change the integration type of an existing query")
+    throw new HTTPError(
+      "Cannot change the integration type of an existing query",
+      400
+    )
   }
   const datasourceChanged =
     existingQuery?.datasourceId !== undefined &&
@@ -334,7 +348,6 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     })
   }
   const response = await db.put(query)
-  await eventFn()
   query._rev = response.rev
 
   let projectAssignment
@@ -359,12 +372,7 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
       })
     )
   }
-
-  ctx.body = { ...query, projectAssignment }
-}
-
-export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => saveUnlocked(ctx))
+  return { eventFn, projectAssignment }
 }
 
 export async function find(ctx: UserCtx<void, FindQueryResponse>) {

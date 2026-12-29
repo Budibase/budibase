@@ -1,9 +1,4 @@
-import {
-  context,
-  db as dbCore,
-  events,
-  HTTPError,
-} from "@budibase/backend-core"
+import { context, db as dbCore, HTTPError } from "@budibase/backend-core"
 import { helpers } from "@budibase/shared-core"
 import {
   containsEnvVarBinding,
@@ -467,7 +462,6 @@ export async function save({ datasource }: { datasource: Datasource }) {
   const dbResp = await db.put(
     sdk.tables.populateExternalTableSchemas(datasource)
   )
-  await events.datasource.created(datasource)
   datasource._rev = dbResp.rev
 
   return datasource

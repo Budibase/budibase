@@ -15,7 +15,6 @@ import {
 import sdk from "../../sdk"
 import { defaultAppNavigator } from "../../constants/definitions"
 import { assertDocumentIdType } from "../../utilities/documentId"
-import { projectAssignmentResult } from "../../utilities/projects"
 
 function toWorkspaceAppResponse(
   workspaceApp: WorkspaceApp
@@ -43,26 +42,24 @@ export async function fetch(ctx: Ctx<void, FetchWorkspaceAppResponse>) {
   }
 }
 
-async function duplicateUnlocked(
+export async function duplicate(
   ctx: Ctx<void, InsertWorkspaceAppResponse, { id: string }>
 ) {
   const { id } = ctx.params
-  const workspaceApp = await sdk.workspaceApps.get(id)
-  if (!workspaceApp) {
-    ctx.throw(404)
-  }
+  const { workspaceApp, duplicatedApp } =
+    await sdk.projects.doWithProjectAssignmentsLock(async () => {
+      const workspaceApp = await sdk.workspaceApps.get(id)
+      if (!workspaceApp) {
+        ctx.throw(404)
+      }
 
-  const duplicatedApp = await sdk.workspaceApps.duplicate(workspaceApp)
+      const duplicatedApp = await sdk.workspaceApps.duplicate(workspaceApp)
+      return { workspaceApp, duplicatedApp }
+    })
 
   ctx.message = `App ${workspaceApp.name} duplicated successfully.`
   ctx.body = { workspaceApp: toWorkspaceAppResponse(duplicatedApp) }
   ctx.status = 201
-}
-
-export async function duplicate(
-  ctx: Ctx<void, InsertWorkspaceAppResponse, { id: string }>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => duplicateUnlocked(ctx))
 }
 
 export async function find(
@@ -77,32 +74,29 @@ export async function find(
   ctx.body = toWorkspaceAppResponse(workspaceApp)
 }
 
-async function createUnlocked(
+export async function create(
   ctx: Ctx<InsertWorkspaceAppRequest, InsertWorkspaceAppResponse>
 ) {
   const { body } = ctx.request
-  const projectIds = await sdk.projects.resolveProjectIds(body.projectIds)
-  const newWorkspaceApp: WithoutDocMetadata<WorkspaceApp> = {
-    name: body.name,
-    url: body.url,
-    disabled: body.disabled,
-    projectIds,
-    navigation: defaultAppNavigator(body.name),
-    customTheme: {
-      fontFamily: DefaultNewAppFontFamily,
-    },
-    isDefault: false,
-  }
+  const { savedResource: workspaceApp, projectAssignment } =
+    await sdk.projects.saveWithProjectAssignments(async () => {
+      const projectIds = await sdk.projects.resolveProjectIds(body.projectIds)
+      const newWorkspaceApp: WithoutDocMetadata<WorkspaceApp> = {
+        name: body.name,
+        url: body.url,
+        disabled: body.disabled,
+        projectIds,
+        navigation: defaultAppNavigator(body.name),
+        customTheme: {
+          fontFamily: DefaultNewAppFontFamily,
+        },
+        isDefault: false,
+      }
 
-  const workspaceApp = await sdk.workspaceApps.create(newWorkspaceApp)
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: workspaceApp._id!,
-      currentProjectIds: workspaceApp.projectIds,
-      previousProjectIds: [],
-      savedResource: workspaceApp,
+      const workspaceApp = await sdk.workspaceApps.create(newWorkspaceApp)
+      return { savedResource: workspaceApp }
     })
-  )
+
   ctx.status = 201
   ctx.body = {
     projectAssignment,
@@ -110,13 +104,7 @@ async function createUnlocked(
   }
 }
 
-export async function create(
-  ctx: Ctx<InsertWorkspaceAppRequest, InsertWorkspaceAppResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => createUnlocked(ctx))
-}
-
-async function editUnlocked(
+export async function edit(
   ctx: Ctx<UpdateWorkspaceAppRequest, UpdateWorkspaceAppResponse>
 ) {
   const { body } = ctx.request
@@ -127,49 +115,42 @@ async function editUnlocked(
     ctx.throw(400, "Path and body ids do not match")
   }
 
-  const existingWorkspaceApp = await sdk.workspaceApps.get(body._id)
-  if (!existingWorkspaceApp) {
-    ctx.throw(404)
-  }
+  const { savedResource: workspaceApp, projectAssignment } =
+    await sdk.projects.saveWithProjectAssignments(async () => {
+      const existingWorkspaceApp = await sdk.workspaceApps.get(body._id)
+      if (!existingWorkspaceApp) {
+        ctx.throw(404)
+      }
 
-  const updatedProjectIds = await sdk.projects.resolveUpdatedProjectIds({
-    projectIds: body.projectIds,
-    currentProjectIds: existingWorkspaceApp.projectIds,
-  })
+      const updatedProjectIds = await sdk.projects.resolveUpdatedProjectIds({
+        projectIds: body.projectIds,
+        currentProjectIds: existingWorkspaceApp.projectIds,
+      })
 
-  const workspaceApp = await sdk.workspaceApps.update({
-    _id: body._id,
-    _rev: body._rev,
-    name: body.name,
-    url: body.url,
-    navigation: body.navigation,
-    disabled: body.disabled,
-    projectIds: updatedProjectIds,
-    // Only overwrite optional theme fields when the client explicitly sent them.
-    ...(Object.hasOwn(body, "theme") ? { theme: body.theme } : {}),
-    ...(Object.hasOwn(body, "customTheme")
-      ? { customTheme: body.customTheme }
-      : {}),
-  })
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: workspaceApp._id!,
-      currentProjectIds: workspaceApp.projectIds,
-      previousProjectIds: existingWorkspaceApp.projectIds,
-      previousResource: existingWorkspaceApp,
-      savedResource: workspaceApp,
+      const workspaceApp = await sdk.workspaceApps.update({
+        _id: body._id,
+        _rev: body._rev,
+        name: body.name,
+        url: body.url,
+        navigation: body.navigation,
+        disabled: body.disabled,
+        projectIds: updatedProjectIds,
+        // Only overwrite optional theme fields when the client explicitly sent them.
+        ...(Object.hasOwn(body, "theme") ? { theme: body.theme } : {}),
+        ...(Object.hasOwn(body, "customTheme")
+          ? { customTheme: body.customTheme }
+          : {}),
+      })
+      return {
+        previousResource: existingWorkspaceApp,
+        savedResource: workspaceApp,
+      }
     })
-  )
+
   ctx.body = {
     projectAssignment,
     workspaceApp: toWorkspaceAppResponse(workspaceApp),
   }
-}
-
-export async function edit(
-  ctx: Ctx<UpdateWorkspaceAppRequest, UpdateWorkspaceAppResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => editUnlocked(ctx))
 }
 
 export async function remove(ctx: Ctx<void, void>) {

@@ -51,23 +51,31 @@ export async function find(ctx: Ctx<void, RowActionsResponse>) {
   ctx.body = result
 }
 
-async function createUnlocked(
+export async function create(
   ctx: Ctx<CreateRowActionRequest, RowActionResponse>
 ) {
-  const table = await getTable(ctx)
-  const tableId = table._id!
+  const { tableId, createdAction, automation, projectAssignment } =
+    await sdk.projects.doWithProjectAssignmentsLock(async () => {
+      const table = await getTable(ctx)
+      const tableId = table._id!
 
-  const createdAction = await sdk.rowActions.create(tableId, {
-    name: ctx.request.body.name,
-  })
+      const { action: createdAction, automation } = await sdk.rowActions.create(
+        tableId,
+        {
+          name: ctx.request.body.name,
+        }
+      )
 
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectIdsToDependencyIds({
-      dependencyIds: [createdAction.automationId],
-      projectIds: table.projectIds || [],
+      const projectAssignment = await projectAssignmentResult(
+        sdk.projects.propagateProjectIdsToDependencyIds({
+          dependencyIds: [createdAction.automationId],
+          projectIds: table.projectIds || [],
+        })
+      )
+
+      return { tableId, createdAction, automation, projectAssignment }
     })
-  )
-
+  await sdk.automations.emitCreated(automation)
   await events.rowAction.created(createdAction)
 
   ctx.body = {
@@ -79,12 +87,6 @@ async function createUnlocked(
     allowedSources: flattenAllowedSources(tableId, createdAction.permissions),
   }
   ctx.status = 201
-}
-
-export async function create(
-  ctx: Ctx<CreateRowActionRequest, RowActionResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => createUnlocked(ctx))
 }
 
 export async function remove(ctx: Ctx<void, void>) {

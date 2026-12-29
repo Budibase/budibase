@@ -1,7 +1,6 @@
 import { Table, WithoutDocMetadata } from "@budibase/types"
 import { create } from "./create"
 import { getAllInternalTables } from "./getters"
-import { events } from "@budibase/backend-core"
 import { helpers } from "@budibase/shared-core"
 import { getValidProjectIdsForDuplication } from "../projects/utils"
 
@@ -31,8 +30,5 @@ export async function duplicate(table: Table, userId?: string): Promise<Table> {
     // Don't include any data/rows - this is intentionally empty
   }
 
-  const duplicatedTable = await create(tableToCreate, undefined, userId)
-  await events.table.created(duplicatedTable)
-
-  return duplicatedTable
+  return await create(tableToCreate, undefined, userId)
 }

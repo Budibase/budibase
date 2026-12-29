@@ -164,9 +164,6 @@ export async function find(ctx: UserCtx<void, FindTableResponse>) {
 
 async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   const table = ctx.request.body
-  if (table._id) {
-    assertTableId(table._id)
-  }
   const renaming = ctx.request.body._rename
 
   const isCreate = !table._id
@@ -185,14 +182,10 @@ async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
     }
   }
 
-  await guardTable(table, isCreate)
-
   let savedTable: Table
   let eventPreviousTable: Table | undefined
   if (isCreate) {
     savedTable = await sdk.tables.create(table, undefined, ctx.user._id)
-    savedTable = await sdk.tables.enrichViewSchemas(savedTable)
-    savedTable = await processTable(savedTable)
   } else {
     const api = pickApi({ table })
     const { table: updatedTable, oldTable } = await api.updateTable(
@@ -200,7 +193,6 @@ async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
       renaming
     )
     savedTable = updatedTable
-    savedTable = await processTable(savedTable)
 
     eventPreviousTable = oldTable
   }
@@ -275,21 +267,27 @@ export async function save(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
 
 async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   const { rows, ...table } = withoutProjectAssignmentResult(ctx.request.body)
+  if (table._id) {
+    assertTableId(table._id)
+  }
+  await guardTable(table, !table._id)
   ctx.request.body = table
   const result = await sdk.projects.doWithProjectAssignmentsLock(() =>
     saveUnlocked(ctx)
   )
   let { savedTable } = result
-  if (rows && !isExternalTable(savedTable)) {
-    const importedTable = await importInternalTableRows({
+  const importRows = rows && !isExternalTable(savedTable)
+  if (importRows) {
+    savedTable = await importInternalTableRows({
       table: await context.getWorkspaceDB().get<Table>(savedTable._id!),
       rows,
       userId: ctx.user._id,
     })
-    savedTable = await processTable(
-      await sdk.tables.enrichViewSchemas(importedTable)
-    )
   }
+  if (!table._id || importRows) {
+    savedTable = await sdk.tables.enrichViewSchemas(savedTable)
+  }
+  savedTable = await processTable(savedTable)
   if (!table._id) {
     await events.table.created(savedTable)
   } else if (result.eventPreviousTable) {
@@ -405,25 +403,26 @@ export async function migrate(
   ctx.body = { message: `Column ${oldColumn} migrated.` }
 }
 
-async function duplicateUnlocked(ctx: UserCtx<void, SaveTableResponse>) {
+export async function duplicate(ctx: UserCtx<void, SaveTableResponse>) {
   const tableId = ctx.params.tableId as string
-  const table = await sdk.tables.getTable(tableId)
+  const { table, duplicatedTable } =
+    await sdk.projects.doWithProjectAssignmentsLock(async () => {
+      const table = await sdk.tables.getTable(tableId)
 
-  if (isExternalTable(table)) {
-    throw new HTTPError("Cannot duplicate external tables", 422)
-  }
+      if (isExternalTable(table)) {
+        throw new HTTPError("Cannot duplicate external tables", 422)
+      }
 
-  const duplicatedTable = await sdk.tables.duplicate(table, ctx.user._id)
+      const duplicatedTable = await sdk.tables.duplicate(table, ctx.user._id)
 
+      return { table, duplicatedTable }
+    })
+  await events.table.created(duplicatedTable)
   ctx.message = `Table ${table.name} duplicated successfully.`
   ctx.body = duplicatedTable
 
   const processedTable = await processTable(duplicatedTable)
   builderSocket?.emitTableUpdate(ctx, cloneDeep(processedTable))
-}
-
-export async function duplicate(ctx: UserCtx<void, SaveTableResponse>) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => duplicateUnlocked(ctx))
 }
 
 export async function publish(

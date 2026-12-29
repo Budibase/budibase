@@ -11,6 +11,8 @@ import {
 } from "@budibase/types"
 import isEqual from "lodash/isEqual"
 import sdk from "../.."
+import { projectAssignmentResult } from "../../../utilities/projects"
+import { doWithProjectAssignmentsLock } from "./lock"
 import {
   collectTransitiveResourceDependencies,
   type ResourceDependencyAnalysis,
@@ -616,3 +618,30 @@ export const propagateMovedQueryDependencies = async ({
   }
   return mergePropagationOutcomes(outcomes)
 }
+
+interface ProjectResourceChange {
+  previousResource?: ProjectAssignable
+  savedResource: ProjectAssignable
+}
+
+// Membership is stored on the resource itself. Keep its write and propagation
+// together so a concurrent reassignment cannot invalidate the dependency graph.
+export const saveWithProjectAssignments = async <
+  T extends ProjectResourceChange,
+>(
+  save: () => Promise<T>
+) =>
+  doWithProjectAssignmentsLock(async () => {
+    const change = await save()
+    const { previousResource, savedResource } = change
+    const projectAssignment = await projectAssignmentResult(
+      propagateProjectDependencyChanges({
+        rootResourceId: savedResource._id!,
+        currentProjectIds: savedResource.projectIds,
+        previousProjectIds: previousResource?.projectIds ?? [],
+        previousResource,
+        savedResource,
+      })
+    )
+    return { ...change, projectAssignment }
+  })

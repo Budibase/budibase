@@ -6,42 +6,7 @@ import {
   UserCtx,
 } from "@budibase/types"
 import sdk from "../../../sdk"
-import { projectAssignmentResult } from "../../../utilities/projects"
 import { toAgentResponse } from "./agentResponse"
-
-async function createAgentOperationUnlocked(
-  ctx: UserCtx<
-    CreateAgentOperationRequest,
-    AgentOperationMutationResponse,
-    { agentId: string }
-  >
-) {
-  const { agentId } = ctx.params
-  const body = ctx.request.body
-  const existing = await sdk.ai.agents.getOrThrow(agentId)
-
-  const agent = await sdk.ai.agents.createOperation(agentId, {
-    id: body.id,
-    name: body.name,
-    live: body.live ?? false,
-    promptInstructions: body.promptInstructions,
-    enabledTools: body.enabledTools,
-    approvalPolicies: body.approvalPolicies,
-    allowKnowledgeSourceDownload: body.allowKnowledgeSourceDownload ?? true,
-  })
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: agent._id!,
-      currentProjectIds: agent.projectIds,
-      previousProjectIds: existing.projectIds,
-      previousResource: existing,
-      savedResource: agent,
-    })
-  )
-
-  ctx.body = { ...toAgentResponse(agent), projectAssignment }
-  ctx.status = 201
-}
 
 export async function createAgentOperation(
   ctx: UserCtx<
@@ -50,12 +15,29 @@ export async function createAgentOperation(
     { agentId: string }
   >
 ) {
-  await sdk.projects.doWithProjectAssignmentsLock(() =>
-    createAgentOperationUnlocked(ctx)
-  )
+  const { agentId } = ctx.params
+  const body = ctx.request.body
+  const { savedResource: agent, projectAssignment } =
+    await sdk.projects.saveWithProjectAssignments(async () => {
+      const existing = await sdk.ai.agents.getOrThrow(agentId)
+
+      const agent = await sdk.ai.agents.createOperation(agentId, {
+        id: body.id,
+        name: body.name,
+        live: body.live ?? false,
+        promptInstructions: body.promptInstructions,
+        enabledTools: body.enabledTools,
+        approvalPolicies: body.approvalPolicies,
+        allowKnowledgeSourceDownload: body.allowKnowledgeSourceDownload ?? true,
+      })
+      return { previousResource: existing, savedResource: agent }
+    })
+
+  ctx.body = { ...toAgentResponse(agent), projectAssignment }
+  ctx.status = 201
 }
 
-async function updateAgentOperationUnlocked(
+export async function updateAgentOperation(
   ctx: UserCtx<
     UpdateAgentOperationRequest,
     AgentOperationMutationResponse,
@@ -69,32 +51,19 @@ async function updateAgentOperationUnlocked(
     throw new HTTPError("At least one operation field is required", 400)
   }
 
-  const existing = await sdk.ai.agents.getOrThrow(agentId)
-  const agent = await sdk.ai.agents.updateOperation(agentId, operationId, body)
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: agent._id!,
-      currentProjectIds: agent.projectIds,
-      previousProjectIds: existing.projectIds,
-      previousResource: existing,
-      savedResource: agent,
+  const { savedResource: agent, projectAssignment } =
+    await sdk.projects.saveWithProjectAssignments(async () => {
+      const existing = await sdk.ai.agents.getOrThrow(agentId)
+      const agent = await sdk.ai.agents.updateOperation(
+        agentId,
+        operationId,
+        body
+      )
+      return { previousResource: existing, savedResource: agent }
     })
-  )
 
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 200
-}
-
-export async function updateAgentOperation(
-  ctx: UserCtx<
-    UpdateAgentOperationRequest,
-    AgentOperationMutationResponse,
-    { agentId: string; operationId: string }
-  >
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() =>
-    updateAgentOperationUnlocked(ctx)
-  )
 }
 
 export async function deleteAgentOperation(

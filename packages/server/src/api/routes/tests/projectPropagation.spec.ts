@@ -296,6 +296,75 @@ describe("project dependency propagation", () => {
       ).not.toContain("Slow schema")
     })
 
+    it("allows another save during screen plugin processing after propagation", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const { workspaceApp } = await config.api.workspaceApp.create({
+        name: "Ops app",
+        url: "/ops-app",
+        projectIds: [project._id],
+      })
+      const automation = await config.createAutomation()
+      const plugins = jest.replaceProperty(sdk, "plugins", {
+        ...sdk.plugins,
+        addUsedPluginsForScreen: async () => {
+          await helpers.withTimeout(5000, () =>
+            config.api.workspaceApp.create({
+              name: "Other app",
+              url: "/other-app",
+            })
+          )
+          return false
+        },
+      })
+      try {
+        await config.api.screen.save(
+          createAutomationButtonScreen({
+            workspaceAppId: workspaceApp._id!,
+            automationId: automation._id!,
+          })
+        )
+      } finally {
+        plugins.restore()
+      }
+      expect(
+        (await config.api.automation.get(automation._id!)).projectIds
+      ).toEqual([project._id])
+      expect(
+        (await config.api.workspaceApp.fetch()).workspaceApps.map(
+          app => app.name
+        )
+      ).toContain("Other app")
+    })
+
+    it("cannot restore a deleted project from a prepared agent update", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const agent = await config.api.agent.create({
+        name: "Ops agent",
+        aiconfig: "default",
+        projectIds: [project._id],
+      })
+      jest
+        .mocked(projectLock.doWithProjectAssignmentsLock)
+        .mockImplementationOnce(async task => {
+          await config.api.project.delete(project._id, project._rev)
+          return await task()
+        })
+
+      await config.api.agent.update(
+        { ...agent, name: "Stale edit", projectIds: undefined },
+        { status: 409 }
+      )
+
+      const { agents } = await config.api.agent.fetch()
+      const saved = agents.find(candidate => candidate._id === agent._id)
+      expect(saved?.name).toEqual("Ops agent")
+      expect(saved?.projectIds).toBeUndefined()
+    })
+
     it("revalidates the project when it is deleted before the screen-save callback runs", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",

@@ -238,10 +238,9 @@ const validateCustomRestTemplate = async (restTemplateId?: RestTemplateId) => {
   }
 }
 
-async function updateUnlocked(
+export async function update(
   ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
 ) {
-  const db = context.getWorkspaceDB()
   const datasourceId = ctx.params.datasourceId
   assertDocumentIdType(
     datasourceId,
@@ -258,6 +257,38 @@ async function updateUnlocked(
       ctx.throw(400, "Path and body ids do not match")
     }
   }
+  const { baseDatasource, datasource, projectAssignment } =
+    await sdk.projects.doWithProjectAssignmentsLock(() =>
+      persistDatasourceUpdate(ctx)
+    )
+  await invalidateVariables(baseDatasource, ctx.request.body)
+  await clearOAuth2TokenCaches(baseDatasource)
+  await events.datasource.updated(datasource)
+  ctx.message = "Datasource saved successfully."
+  ctx.body = {
+    projectAssignment,
+    datasource: await sdk.datasources.removeSecretSingle(
+      sdk.datasources.addDatasourceFlags(datasource)
+    ),
+  }
+  builderSocket?.emitDatasourceUpdate(ctx, datasource)
+  // send table updates if they have occurred
+  if (datasource.entities) {
+    for (let table of Object.values(datasource.entities)) {
+      const oldTable = baseDatasource.entities?.[table.name]
+      if (!oldTable || !isEqual(oldTable, table)) {
+        table = await processTable(table)
+        builderSocket?.emitTableUpdate(ctx, table, { includeOriginator: true })
+      }
+    }
+  }
+}
+
+async function persistDatasourceUpdate(
+  ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
+) {
+  const db = context.getWorkspaceDB()
+  const datasourceId = ctx.params.datasourceId
   const baseDatasource = await sdk.datasources.get(datasourceId)
 
   const isBudibaseSource =
@@ -281,7 +312,6 @@ async function updateUnlocked(
       "Cannot change the integration type of an existing datasource"
     )
   }
-  await invalidateVariables(baseDatasource, ctx.request.body)
   datasource.projectIds = await sdk.projects.resolveUpdatedProjectIds({
     projectIds: ctx.request.body.projectIds,
     currentProjectIds: baseDatasource.projectIds,
@@ -317,15 +347,10 @@ async function updateUnlocked(
       }))
     )
   }
-  await clearOAuth2TokenCaches(baseDatasource)
   const persistDatasource = async () => {
     await validateCustomRestTemplate(datasource.restTemplateId)
 
-    const response = await db.put(
-      sdk.tables.populateExternalTableSchemas(datasource)
-    )
-    await events.datasource.updated(datasource)
-    return response
+    return await db.put(sdk.tables.populateExternalTableSchemas(datasource))
   }
   const restTemplateId = datasource.restTemplateId
   const response = isCustomRestTemplateId(restTemplateId)
@@ -345,31 +370,7 @@ async function updateUnlocked(
       savedResource: datasource,
     })
   )
-
-  ctx.message = "Datasource saved successfully."
-  ctx.body = {
-    projectAssignment,
-    datasource: await sdk.datasources.removeSecretSingle(
-      sdk.datasources.addDatasourceFlags(datasource)
-    ),
-  }
-  builderSocket?.emitDatasourceUpdate(ctx, datasource)
-  // send table updates if they have occurred
-  if (datasource.entities) {
-    for (let table of Object.values(datasource.entities)) {
-      const oldTable = baseDatasource.entities?.[table.name]
-      if (!oldTable || !isEqual(oldTable, table)) {
-        table = await processTable(table)
-        builderSocket?.emitTableUpdate(ctx, table, { includeOriginator: true })
-      }
-    }
-  }
-}
-
-export async function update(
-  ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => updateUnlocked(ctx))
+  return { baseDatasource, datasource, projectAssignment }
 }
 
 export async function save(
@@ -422,6 +423,7 @@ export async function save(
     }
   )
 
+  await events.datasource.created(datasource)
   ctx.body = {
     projectAssignment,
     datasource: await sdk.datasources.removeSecretSingle(

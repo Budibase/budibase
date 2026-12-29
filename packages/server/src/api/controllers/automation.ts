@@ -116,14 +116,14 @@ const validateBashSteps = ({
   }
 }
 
-async function createUnlocked(
+export async function create(
   ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
 ) {
   const { sourceAutomationId, ...automation } = ctx.request.body
 
   // call through to update if already exists
   if (automation._id && automation._rev) {
-    await updateUnlocked(ctx)
+    await update(ctx)
     return
   }
 
@@ -131,51 +131,56 @@ async function createUnlocked(
   if (!restoringDeletedAutomation) {
     validateBashSteps({ automation })
   }
-  const sourceAutomation =
-    sourceAutomationId && !restoringDeletedAutomation
-      ? await sdk.automations.get(sourceAutomationId)
-      : undefined
-  automation.projectIds = sourceAutomation
-    ? await getValidProjectIdsForDuplication(sourceAutomation.projectIds)
-    : await sdk.projects.resolveProjectIds(automation.projectIds)
-  automation.appId = ctx.appId
+  const { createdAutomation, rowActionAutomation, projectAssignment } =
+    await sdk.projects.doWithProjectAssignmentsLock(async () => {
+      const sourceAutomation =
+        sourceAutomationId && !restoringDeletedAutomation
+          ? await sdk.automations.get(sourceAutomationId)
+          : undefined
+      automation.projectIds = sourceAutomation
+        ? await getValidProjectIdsForDuplication(sourceAutomation.projectIds)
+        : await sdk.projects.resolveProjectIds(automation.projectIds)
+      automation.appId = ctx.appId
 
-  let createdAutomation: Automation
+      let rowActionAutomation: Automation | undefined
 
-  if (coreSdk.automations.isRowAction(automation)) {
-    const rowAction = await sdk.rowActions.create(
-      automation.definition.trigger.inputs.tableId,
-      {
-        name: ctx.request.body.name,
+      if (coreSdk.automations.isRowAction(automation)) {
+        const { action, automation: initialAutomation } =
+          await sdk.rowActions.create(
+            automation.definition.trigger.inputs.tableId,
+            {
+              name: ctx.request.body.name,
+            }
+          )
+        rowActionAutomation = initialAutomation
+        automation.definition.trigger.inputs.rowActionId = action.id
+        automation._id = initialAutomation._id
+        automation._rev = initialAutomation._rev
+        automation.createdAt = initialAutomation.createdAt
       }
-    )
-    automation.definition.trigger.inputs.rowActionId = rowAction.id
 
-    createdAutomation = await sdk.automations.get(rowAction.automationId)
-    createdAutomation = await sdk.automations.create({
-      ...automation,
-      _id: createdAutomation._id,
-      _rev: createdAutomation._rev,
-      createdAt: createdAutomation.createdAt,
+      const createdAutomation = await sdk.automations.persistCreate(automation)
+
+      let projectAssignment
+      // A history restore replays the saved snapshot, including its exclusions.
+      if (!restoringDeletedAutomation) {
+        projectAssignment = await projectAssignmentResult(
+          sdk.projects.propagateProjectDependencyChanges({
+            rootResourceId: createdAutomation._id!,
+            currentProjectIds: createdAutomation.projectIds,
+            previousProjectIds: sourceAutomation?.projectIds,
+            previousResource: sourceAutomation,
+            savedResource: createdAutomation,
+          })
+        )
+      }
+      return { createdAutomation, rowActionAutomation, projectAssignment }
     })
-  } else {
-    createdAutomation = await sdk.automations.create(automation)
-  }
 
-  let projectAssignment
-  // A history restore replays the saved snapshot, including its exclusions.
-  if (!restoringDeletedAutomation) {
-    projectAssignment = await projectAssignmentResult(
-      sdk.projects.propagateProjectDependencyChanges({
-        rootResourceId: createdAutomation._id!,
-        currentProjectIds: createdAutomation.projectIds,
-        previousProjectIds: sourceAutomation?.projectIds,
-        previousResource: sourceAutomation,
-        savedResource: createdAutomation,
-      })
-    )
+  if (rowActionAutomation) {
+    await sdk.automations.emitCreated(rowActionAutomation)
   }
-
+  await sdk.automations.emitCreated(createdAutomation)
   ctx.body = {
     message: "Automation created successfully",
     automation: createdAutomation,
@@ -184,7 +189,7 @@ async function createUnlocked(
   builderSocket?.emitAutomationUpdate(ctx, createdAutomation)
 }
 
-async function updateUnlocked(
+export async function update(
   ctx: UserCtx<UpdateAutomationRequest, UpdateAutomationResponse>
 ) {
   const { sourceAutomationId: _sourceAutomationId, ...automation } =
@@ -193,46 +198,33 @@ async function updateUnlocked(
 
   // Call through to create if it doesn't exist
   if (!automation._id || !automation._rev) {
-    await createUnlocked(ctx)
+    await create(ctx)
     return
   }
 
-  const existingAutomation = await sdk.automations.get(automation._id)
-  validateBashSteps({ automation, existingAutomation })
-  automation.projectIds = await sdk.projects.resolveUpdatedProjectIds({
-    projectIds: automation.projectIds,
-    currentProjectIds: existingAutomation.projectIds,
-  })
-
-  const updatedAutomation = await sdk.automations.update(automation)
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: updatedAutomation._id!,
-      currentProjectIds: updatedAutomation.projectIds,
-      previousProjectIds: existingAutomation.projectIds,
-      previousResource: existingAutomation,
-      savedResource: updatedAutomation,
+  const automationId = automation._id
+  const {
+    savedResource: updatedAutomation,
+    emitEvents,
+    projectAssignment,
+  } = await sdk.projects.saveWithProjectAssignments(async () => {
+    const existingAutomation = await sdk.automations.get(automationId)
+    validateBashSteps({ automation, existingAutomation })
+    automation.projectIds = await sdk.projects.resolveUpdatedProjectIds({
+      projectIds: automation.projectIds,
+      currentProjectIds: existingAutomation.projectIds,
     })
-  )
 
+    const change = await sdk.automations.persistUpdate(automation)
+    return { previousResource: existingAutomation, ...change }
+  })
+  await emitEvents()
   ctx.body = {
     message: `Automation ${automation._id} updated successfully.`,
     automation: updatedAutomation,
     projectAssignment,
   }
   builderSocket?.emitAutomationUpdate(ctx, updatedAutomation)
-}
-
-export async function create(
-  ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => createUnlocked(ctx))
-}
-
-export async function update(
-  ctx: UserCtx<UpdateAutomationRequest, UpdateAutomationResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => updateUnlocked(ctx))
 }
 
 export async function fetch(ctx: UserCtx<void, FetchAutomationResponse>) {
