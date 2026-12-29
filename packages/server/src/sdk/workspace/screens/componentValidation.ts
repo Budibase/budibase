@@ -2,6 +2,8 @@ import { z } from "zod"
 import {
   findIllegalChild,
   getSettingsDefinition,
+  isSettingActive,
+  normalizeFieldConfiguration,
   missingComponentAncestors,
   missingRequiredSettings,
 } from "@budibase/shared-core"
@@ -26,13 +28,12 @@ const tableBinding = z.object({
   resourceId: resourceIdSchema,
 })
 const fields = z.array(
-  z
-    .looseObject({
-      field: z.string().min(1).optional(),
-      name: z.string().min(1).optional(),
-      active: z.boolean(),
-    })
-    .refine(({ field, name }) => !!(field || name))
+  z.union([
+    z.strictObject({ field: resourceIdSchema, active: z.boolean() }),
+    z
+      .strictObject({ name: resourceIdSchema, active: z.boolean() })
+      .transform(({ name, active }) => ({ field: name, active })),
+  ])
 )
 
 const fieldNames = z.array(resourceIdSchema).min(1)
@@ -142,16 +143,18 @@ export const createComponentValidator = ({
 
     // Only recheck requirements affected by the patch on existing screens.
     const touched = (key?: string) => !!key && Object.hasOwn(settings, key)
+    const affected = (setting: ComponentSetting) =>
+      creating ||
+      touched(setting.key) ||
+      touched(dependencyKey(setting.dependsOn)) ||
+      touched(dependencyKey(setting.sectionDependsOn))
     const missing = missingRequiredSettings({
       component,
       settings: declared,
     }).find(
       setting =>
         (setting.defaultValue === undefined || touched(setting.key)) &&
-        (creating ||
-          touched(setting.key) ||
-          touched(dependencyKey(setting.dependsOn)) ||
-          touched(dependencyKey(setting.sectionDependsOn)))
+        affected(setting)
     )
     if (missing) {
       throw new ComponentValidationError(
@@ -176,18 +179,40 @@ export const createComponentValidator = ({
       }
     }
 
-    const changingFields = fieldSetting && touched(fieldSetting.key)
-    if (
-      changingFields &&
-      !fields.safeParse(settings[fieldSetting.key]).success
-    ) {
-      throw new ComponentValidationError(
-        `"${fieldSetting.key}" must be an array of { field, active } or { name, active } objects.`
+    if (!source) return
+    if (fieldSetting && touched(fieldSetting.key)) {
+      const parsed = fields.safeParse(settings[fieldSetting.key])
+      if (!parsed.success) {
+        throw new ComponentValidationError(
+          `"${fieldSetting.key}" must be an array of { field, active } or { name, active } objects.`
+        )
+      }
+      component[fieldSetting.key] = parsed.data
+    }
+    const columns = new Set<string>()
+    for (const setting of declared) {
+      if (
+        !(touched(source.key) || affected(setting)) ||
+        !isSettingActive({ component, setting })
       )
+        continue
+      const value = component[setting.key]
+      if (value == null || value === "") continue
+      if (setting.type === "fieldConfiguration") {
+        for (const entry of value) {
+          const { field } = normalizeFieldConfiguration(entry)
+          if (field) columns.add(field)
+        }
+      } else if (setting.type === "multifield" && Array.isArray(value)) {
+        for (const field of value) columns.add(field)
+      } else if (
+        setting.type === "field" ||
+        setting.type === "field/sortable"
+      ) {
+        columns.add(value)
+      }
     }
-    if (!source || (!touched(source.key) && !changingFields)) {
-      return
-    }
+    if (!touched(source.key) && !columns.size) return
 
     const binding = tableBinding.safeParse(component[source.key])
     if (!binding.success || binding.data.tableId !== binding.data.resourceId) {
@@ -198,11 +223,8 @@ export const createComponentValidator = ({
     const { tableId } = binding.data
     const table = tables.get(tableId) ?? (await getTable(tableId))
     tables.set(tableId, table)
-    if (!fieldSetting) return
-    // Existing Builder screens can still store field names as strings.
-    for (const field of component[fieldSetting.key] ?? []) {
-      const name = typeof field === "string" ? field : field.field || field.name
-      if (!Object.hasOwn(table.schema, name)) {
+    for (const name of columns) {
+      if (!isBinding(name) && !Object.hasOwn(table.schema, name)) {
         throw new ComponentValidationError(
           `Column "${name}" does not exist on the component's table.`
         )

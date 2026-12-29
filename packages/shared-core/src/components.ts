@@ -23,12 +23,12 @@ export const getSettingsDefinition = (
   )
 }
 
-export const missingRequiredSettings = ({
+export const isSettingActive = ({
   component,
-  settings,
+  setting,
 }: {
   component: Component
-  settings: ComponentSetting[]
+  setting: ComponentSetting
 }) => {
   const active = (condition?: DependsOnComponentSetting) => {
     if (!condition) return true
@@ -36,12 +36,21 @@ export const missingRequiredSettings = ({
       ? component[condition] != null
       : component[condition.setting] === condition.value
   }
+  return active(setting.dependsOn) && active(setting.sectionDependsOn)
+}
+
+export const missingRequiredSettings = ({
+  component,
+  settings,
+}: {
+  component: Component
+  settings: ComponentSetting[]
+}) => {
   return settings.filter(
     setting =>
       setting.required &&
       (component[setting.key] == null || component[setting.key] === "") &&
-      active(setting.dependsOn) &&
-      active(setting.sectionDependsOn)
+      isSettingActive({ component, setting })
   )
 }
 
@@ -104,5 +113,16 @@ export function* walkComponents(component: Component): Generator<Component> {
   yield component
   for (const child of component._children ?? []) {
     yield* walkComponents(child)
+  }
+}
+
+export const normalizeFieldConfiguration = (
+  entry: string | { field?: string; name?: string; active?: boolean }
+) => {
+  if (typeof entry === "string") return { field: entry, active: true }
+  return {
+    ...entry,
+    field: entry.field || entry.name,
+    active: typeof entry.active === "boolean" ? entry.active : true,
   }
 }

@@ -1,28 +1,8 @@
+import { normalizeFieldConfiguration } from "@budibase/shared-core"
 import { FieldType } from "@budibase/types"
 
-export const convertOldFieldFormat = fields => {
-  if (!fields) {
-    return []
-  }
-  const converted = fields.map(field => {
-    if (typeof field === "string") {
-      // existed but was a string
-      return {
-        field,
-        active: true,
-      }
-    } else if (typeof field?.active != "boolean") {
-      // existed but had no state
-      return {
-        field: field.name,
-        active: true,
-      }
-    } else {
-      return field
-    }
-  })
-  return converted
-}
+export const convertOldFieldFormat = fields =>
+  (fields || []).map(normalizeFieldConfiguration)
 
 export const getComponentForField = (field, schema) => {
   if (!field || !schema?.[field]) {

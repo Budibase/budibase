@@ -1,10 +1,13 @@
 <script>
   import BlockComponent from "@/components/BlockComponent.svelte"
+  import { normalizeFieldConfiguration } from "@budibase/shared-core"
   import { FieldType } from "@budibase/types"
 
   export let field
   export let schema
   export let order
+
+  $: config = normalizeFieldConfiguration(field)
 
   const FieldTypeToComponentMap = {
     [FieldType.STRING]: "stringfield",
@@ -26,7 +29,7 @@
   }
 
   const getFieldSchema = field => {
-    const fieldSchemaName = field.field || field.name
+    const fieldSchemaName = field.field
     if (!fieldSchemaName || !schema?.[fieldSchemaName]) {
       return null
     }
@@ -44,17 +47,18 @@
 
   const getPropsForField = field => {
     const fieldSchema = getFieldSchema(field)
-    const displayName = fieldSchema?.displayName || field.name
+    const { field: name } = field
+    const displayName = fieldSchema?.displayName || name
 
     let fieldProps = field._component
       ? {
           ...field,
         }
       : {
-          field: field.name,
+          field: name,
           label: displayName,
           placeholder: displayName,
-          _instanceName: field.name,
+          _instanceName: name,
         }
 
     fieldProps = {
@@ -90,12 +94,12 @@
   }
 </script>
 
-{#if getComponentForField(field) && field.active}
+{#if getComponentForField(config) && config.active}
   <BlockComponent
-    type={getComponentForField(field)}
-    props={getPropsForField(field)}
+    type={getComponentForField(config)}
+    props={getPropsForField(config)}
     {order}
     interactive
-    name={field?.field}
+    name={config.field}
   />
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sdk } from "@budibase/shared-core"
   import { ModalContent, Input, keepOpen } from "@budibase/bbui"
   import sanitizeUrl from "@/helpers/sanitizeUrl"
   import { get } from "svelte/store"
@@ -43,14 +44,13 @@
   }
 
   const routeExists = (url: string) => {
-    if (!role) {
-      return false
-    }
-    return get(screenStore).screens.some(
-      screen =>
-        screen.routing.route.toLowerCase() === url.toLowerCase() &&
-        screen.routing.roleId === role
-    )
+    if (!role || !selectedWorkspaceApp?._id) return false
+    return sdk.screens.routeExists({
+      screens: get(screenStore).screens,
+      workspaceAppId: selectedWorkspaceApp._id,
+      roleId: role,
+      route: url,
+    })
   }
   $: disabled = !route || !!error || !touched
 

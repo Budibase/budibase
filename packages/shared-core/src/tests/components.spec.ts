@@ -2,6 +2,7 @@ import type { Component } from "@budibase/types"
 import {
   getSettingsDefinition,
   missingRequiredSettings,
+  normalizeFieldConfiguration,
   walkComponents,
 } from "../components"
 
@@ -12,6 +13,22 @@ const component = (name: string): Component => ({
 })
 
 describe("component rules", () => {
+  it.each([
+    "name",
+    { name: "name", active: true },
+    { field: "name", active: true },
+  ])("reads %j as the same Builder field", entry => {
+    expect(normalizeFieldConfiguration(entry)).toMatchObject({
+      field: "name",
+      active: true,
+    })
+  })
+
+  it("preserves Builder settings and gives field precedence over name", () => {
+    const entry = { field: "name", name: "old", active: false, label: "Custom" }
+    expect(normalizeFieldConfiguration(entry)).toEqual(entry)
+  })
+
   it("visits parents before children and preserves sibling order", () => {
     const root = component("root")
     const first = component("first")

@@ -2,9 +2,6 @@ import { z } from "zod"
 import sdk from "../../sdk"
 import { resourceIdSchema, resourceNameSchema } from "../schemas"
 
-export { walkComponents } from "@budibase/shared-core"
-export { newComponent } from "../../sdk/workspace/screens"
-
 export const componentSettings = z.record(
   z
     .string()

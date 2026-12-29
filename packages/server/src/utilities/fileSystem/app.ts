@@ -41,7 +41,7 @@ export const getBundledComponentLibraryManifest = () => {
   ]
   for (const path of paths) {
     if (fs.existsSync(path)) {
-      delete require.cache[require.resolve(path)]
+      if (env.isDev()) delete require.cache[require.resolve(path)]
       return require(path)
     }
   }

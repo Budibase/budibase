@@ -25,6 +25,41 @@ describe("screen component validation", () => {
     ["textv2", { typo: "Hello" }, 'Invalid setting "typo"'],
     ["link", { openInNewTab: "yes" }, 'Invalid setting "openInNewTab"'],
     ["formblock", { actionType: "Other" }, 'Invalid setting "actionType"'],
+    [
+      "formblock",
+      { fields: [{ field: "name", active: true, onChange: [] }] },
+      "name, active",
+    ],
+    [
+      "formblock",
+      { fields: [{ field: "name", active: true, _component: "other" }] },
+      "name, active",
+    ],
+    [
+      "formblock",
+      { fields: [{ field: "name", name: "description", active: true }] },
+      "name, active",
+    ],
+    [
+      "chartblock",
+      {
+        dataSource,
+        chartType: "bar",
+        labelColumn: "missing",
+        valueColumns: ["name"],
+      },
+      'Column "missing"',
+    ],
+    [
+      "chartblock",
+      {
+        dataSource,
+        chartType: "bar",
+        labelColumn: "name",
+        valueColumns: ["missing"],
+      },
+      'Column "missing"',
+    ],
     ["formblock", { fields: ["Name"] }, "name, active"],
     ["formblock", { fields: [{ active: true }] }, "name, active"],
     [

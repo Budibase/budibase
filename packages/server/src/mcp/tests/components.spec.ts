@@ -1,5 +1,8 @@
-import { newComponent } from "../../sdk/workspace/screens"
-import { createComponentValidator } from "../componentValidation"
+import {
+  createComponentValidator,
+  newComponent,
+} from "../../sdk/workspace/screens"
+import { getNativeTable } from "../tools/tables"
 import { componentSettings, getComponentCatalog } from "../tools/components"
 
 describe("MCP components", () => {
@@ -31,7 +34,7 @@ describe("MCP components", () => {
       settings,
     })
     await expect(
-      createComponentValidator().validateSettings({
+      createComponentValidator({ getTable: getNativeTable }).validateSettings({
         component,
         settings,
         creating: true,
@@ -52,7 +55,9 @@ describe("MCP components", () => {
       const settings = { [key]: [] }
       const component = newComponent({ type, name: "Table", settings })
       await expect(
-        createComponentValidator().validateSettings({ component, settings })
+        createComponentValidator({ getTable: getNativeTable }).validateSettings(
+          { component, settings }
+        )
       ).rejects.toThrow("Invalid setting")
     }
   )
