@@ -3,6 +3,11 @@ import { validate as isValidUUID } from "uuid"
 import { z } from "zod"
 import { context, logging } from "@budibase/backend-core"
 import { ComponentValidationError } from "../sdk/workspace/screens"
+import {
+  createAppOutputSchema,
+  screenOutputSchema,
+  tableOutputSchema,
+} from "./schemas"
 import { McpToolError } from "./toolError"
 import { createApp, createAppInput } from "./tools/apps"
 import { componentCatalogInput, getComponentCatalog } from "./tools/components"
@@ -123,6 +128,7 @@ export const createMcpServer = ({
     description:
       "Add optional text, number, or boolean columns to a native table using add_column patches.",
     inputSchema: updateTableInput,
+    outputSchema: tableOutputSchema,
     action: input => saveTable({ input, userId }),
   })
   register({
@@ -130,6 +136,7 @@ export const createMcpServer = ({
     description:
       "Apply update_component patches by component ID. Settings are shallow-merged, so supply the complete value for any setting you change. Inspect the screen first to see the current settings.",
     inputSchema: updateScreenInput,
+    outputSchema: screenOutputSchema,
     action: updateScreen,
   })
   register({
@@ -137,6 +144,7 @@ export const createMcpServer = ({
     description:
       "Create an app in the development workspace selected by the URL. Supply a name and a URL path starting with '/'.",
     inputSchema: createAppInput,
+    outputSchema: createAppOutputSchema,
     action: createApp,
   })
   register({
@@ -144,6 +152,7 @@ export const createMcpServer = ({
     description:
       "Create a native Budibase table with text (string), number, or boolean columns.",
     inputSchema: createTableInput,
+    outputSchema: tableOutputSchema,
     action: input => saveTable({ input, userId }),
   })
   register({
@@ -158,6 +167,7 @@ export const createMcpServer = ({
     description:
       "Create a screen in an existing app with an ordered list of standard components. Use parentKey to nest under an earlier component. Use get_component_catalog to discover component IDs and settings.",
     inputSchema: createScreenInput,
+    outputSchema: screenOutputSchema,
     action: createScreen,
   })
 

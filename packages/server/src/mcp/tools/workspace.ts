@@ -2,27 +2,17 @@ import { z } from "zod"
 import { context } from "@budibase/backend-core"
 import { InternalTable, type Screen } from "@budibase/types"
 import sdk from "../../sdk"
+import {
+  appSummarySchema,
+  screenSummarySchema,
+  tableSummarySchema,
+} from "../schemas"
 import { tableSummary } from "./tables"
 
 export const inspectWorkspaceOutputSchema = z.object({
-  apps: z.array(z.object({ appId: z.string(), name: z.string() })),
-  screens: z.array(
-    z.object({
-      screenId: z.string(),
-      screenRevision: z.string().optional(),
-      appId: z.string(),
-      name: z.string().optional(),
-      route: z.string(),
-      builderPath: z.string(),
-    })
-  ),
-  tables: z.array(
-    z.object({
-      tableId: z.string(),
-      tableRevision: z.string().optional(),
-      name: z.string(),
-    })
-  ),
+  apps: z.array(appSummarySchema),
+  screens: z.array(screenSummarySchema),
+  tables: z.array(tableSummarySchema),
 })
 
 export const screenSummary = (screen: Screen) => ({

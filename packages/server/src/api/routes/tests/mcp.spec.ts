@@ -126,6 +126,24 @@ describe("/mcp/:workspaceId", () => {
     ])
   })
 
+  it.each<[string, string[]]>([
+    ["create_app", ["appId", "name", "url"]],
+    ["create_table", ["tableId", "tableRevision", "name", "schema"]],
+    ["update_table", ["tableId", "tableRevision", "name", "schema"]],
+    ["create_screen", ["screenId", "screenRevision", "appId", "components"]],
+    ["update_screen", ["screenId", "screenRevision", "appId", "components"]],
+  ])("advertises the output schema for %s", async (name, fields) => {
+    const { body } = await client.post().expect(200)
+    expect(
+      body.result.tools.find((tool: { name: string }) => tool.name === name)
+    ).toMatchObject({
+      outputSchema: {
+        type: "object",
+        required: expect.arrayContaining(fields),
+      },
+    })
+  })
+
   it("lists inspect_workspace as read-only with its output schema", async () => {
     const { body } = await client.post().expect(200)
     expect(
