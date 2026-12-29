@@ -2,6 +2,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { cache, context, features } from "@budibase/backend-core"
 import { FeatureFlag, UserStatus, type UserCtx } from "@budibase/types"
 import { isDevWorkspaceID, WorkspaceStatus } from "../../db/utils"
+import sdk from "../../sdk"
 import { isApiKey } from "../../middleware/utils"
 import { createMcpServer } from "../../mcp/server"
 
@@ -43,7 +44,8 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     return
   }
 
-  const server = createMcpServer()
+  const tables = await sdk.tables.forBuilder({ user: ctx.user, workspaceId })
+  const server = createMcpServer(tables)
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

@@ -103,22 +103,37 @@ describe("/mcp/:workspaceId", () => {
     expect(body.result.serverInfo.name).toBe("budibase-workspace")
   })
 
+  it("lists available MCP tools", async () => {
+    const { body } = await client.post().expect(200)
+    expect(
+      body.result.tools.map((tool: { name: string }) => tool.name).sort()
+    ).toEqual([
+      "create_app",
+      "create_table",
+      "get_table",
+      "inspect_workspace",
+      "update_table",
+    ])
+  })
+
   it("lists inspect_workspace as read-only with its output schema", async () => {
     const { body } = await client.post().expect(200)
-    expect(body.result.tools).toMatchObject([
-      {
-        name: "inspect_workspace",
-        annotations: { readOnlyHint: true },
-        outputSchema: {
-          type: "object",
-          properties: {
-            apps: { type: "array" },
-            screens: { type: "array" },
-            tables: { type: "array" },
-          },
+    expect(
+      body.result.tools.find(
+        (tool: { name: string }) => tool.name === "inspect_workspace"
+      )
+    ).toMatchObject({
+      name: "inspect_workspace",
+      annotations: { readOnlyHint: true },
+      outputSchema: {
+        type: "object",
+        properties: {
+          apps: { type: "array" },
+          screens: { type: "array" },
+          tables: { type: "array" },
         },
       },
-    ])
+    })
   })
 
   it("uses the authenticated tenant despite a conflicting tenant header", async () => {
@@ -129,8 +144,14 @@ describe("/mcp/:workspaceId", () => {
       .expect(200)
   })
 
-  it("rejects a workspace header that conflicts with the URL", async () => {
-    await client.post().set(Header.WORKSPACE_ID, siblingWorkspaceId).expect(403)
+  it("rejects writes when the workspace header conflicts with the URL", async () => {
+    await client
+      .toolRequest({
+        name: "create_app",
+        args: { name: "Unapproved", url: "/unapproved" },
+      })
+      .set(Header.WORKSPACE_ID, siblingWorkspaceId)
+      .expect(403)
   })
 
   it("allows a tenant admin to inspect another development workspace by URL", async () => {
@@ -340,6 +361,54 @@ describe("/mcp/:workspaceId", () => {
     it("rejects a missing workspace", async () => {
       const missing = `app_dev_${tenantId}_${randomBytes(16).toString("hex")}`
       await client.post({ workspaceId: missing }).expect(404)
+    })
+  })
+
+  it("returns a safe SDK error for a table outside the native table scope", async () => {
+    const { body } = await client
+      .toolRequest({
+        name: "get_table",
+        args: { tableId: InternalTable.USER_METADATA },
+      })
+      .expect(200)
+    expect(body.result).toMatchObject({
+      isError: true,
+      content: [
+        { text: "Native table not found in the configured workspace." },
+      ],
+    })
+  })
+
+  it("rejects the entire patch when a column removal would delete data", async () => {
+    const table = await config.createTable()
+    const tableId = table._id!
+    const row = await config.api.row.save(tableId, { name: "Keep me" })
+    const { body } = await client
+      .toolRequest({
+        name: "update_table",
+        args: {
+          tableId,
+          expectedRevision: table._rev,
+          patches: [
+            {
+              op: "add_column",
+              name: "Extra",
+              type: "string",
+              required: false,
+            },
+            { op: "remove_column", name: "name" },
+          ],
+        },
+      })
+      .expect(200)
+    expect(body.result.isError).toBe(true)
+    const saved = await client.callTool({
+      name: "get_table",
+      args: { tableId },
+    })
+    expect(saved.tableRevision).toBe(table._rev)
+    expect(await config.api.row.get(tableId, row._id!)).toMatchObject({
+      name: "Keep me",
     })
   })
 })
