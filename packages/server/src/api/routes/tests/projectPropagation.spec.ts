@@ -235,6 +235,68 @@ describe("project dependency propagation", () => {
   }
 
   describe("propagates project ids to dependencies on save", () => {
+    it("saves unassigned resources while the workspace assignment lock is held", async () => {
+      const automation = await config.createAutomation()
+      const { workspaceApp } = await config.api.workspaceApp.create({
+        name: "Unassigned app",
+        url: "/unassigned",
+      })
+      const datasource = await config.api.datasource.create(
+        basicDatasource().datasource
+      )
+      await config.doInContext(config.getDevWorkspaceId(), () =>
+        projectLock.doWithProjectAssignmentsLock(() =>
+          helpers.withTimeout(5000, async () => {
+            await config.api.table.save(basicTable())
+            await config.api.query.save(basicQuery(datasource._id!))
+            await config.api.screen.save(
+              createAutomationButtonScreen({
+                workspaceAppId: workspaceApp._id!,
+                automationId: automation._id!,
+              })
+            )
+            await config.api.workspaceApp.create({
+              name: "Another app",
+              url: "/another-app",
+            })
+          })
+        )
+      )
+      expect(
+        (await config.api.workspaceApp.fetch()).workspaceApps.map(
+          app => app.name
+        )
+      ).toContain("Another app")
+    })
+
+    it("renames an assigned app without waiting for the workspace assignment lock", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const { workspaceApp } = await config.api.workspaceApp.create({
+        name: "Assigned app",
+        url: "/assigned",
+        projectIds: [project._id],
+      })
+      const { isDefault: _isDefault, ...update } = workspaceApp
+      await config.doInContext(config.getDevWorkspaceId(), () =>
+        projectLock.doWithProjectAssignmentsLock(() =>
+          helpers.withTimeout(5000, () =>
+            config.api.workspaceApp.update({
+              ...update,
+              name: "Renamed",
+            })
+          )
+        )
+      )
+      expect(
+        await config.api.workspaceApp.find(workspaceApp._id!)
+      ).toMatchObject({
+        name: "Renamed",
+        projectIds: [project._id],
+      })
+    })
+
     it("allows other saves during schema discovery and revalidates projects afterwards", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
@@ -366,6 +428,34 @@ describe("project dependency propagation", () => {
       ).toContain("Other app")
     })
 
+    it("keeps a concurrent project assignment when a table save refreshes its revision", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const table = await config.api.table.save(basicTable())
+      await config.doInContext(config.getDevWorkspaceId(), () =>
+        sdk.projects.saveTable({
+          table,
+          save: async () => {
+            await assignResourceWithoutDependencies({
+              resourceId: table._id!,
+              projectIds: [project._id],
+            })
+            const result = await sdk.tables.internal.save(table, {
+              tableId: table._id,
+            })
+            return {
+              savedTable: result.table,
+              eventPreviousTable: result.oldTable,
+            }
+          },
+        })
+      )
+      expect((await config.api.table.get(table._id!)).projectIds).toEqual([
+        project._id,
+      ])
+    })
+
     it("cannot restore a deleted project from a stale agent update", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
@@ -375,12 +465,7 @@ describe("project dependency propagation", () => {
         aiconfig: "default",
         projectIds: [project._id],
       })
-      jest
-        .mocked(projectLock.doWithProjectAssignmentsLock)
-        .mockImplementationOnce(async task => {
-          await config.api.project.delete(project._id, project._rev)
-          return await task()
-        })
+      await config.api.project.delete(project._id, project._rev)
 
       await config.api.agent.update(
         { ...agent, name: "Stale edit", projectIds: undefined },
@@ -393,7 +478,7 @@ describe("project dependency propagation", () => {
       expect(saved?.projectIds).toBeUndefined()
     })
 
-    it("revalidates the project when it is deleted before the screen-save callback runs", async () => {
+    it("rechecks app membership when a project is deleted before screen propagation", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
       })

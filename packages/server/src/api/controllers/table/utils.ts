@@ -105,6 +105,10 @@ export function makeSureTableUpToDate(table: Table, tableToSave: Table) {
   if (!table) {
     return tableToSave
   }
+  // Refresh membership together with the revision if an assignment raced this save.
+  if (tableToSave._rev !== table._rev) {
+    tableToSave.projectIds = table.projectIds
+  }
   // sure sure rev is up to date
   tableToSave._rev = table._rev
   // make sure auto IDs are always updated - these are internal
