@@ -48,12 +48,6 @@ export const tableSummary = (table: Table) => ({
 const isNativeTableId = (id: string) =>
   isTableId(id) && id !== InternalTable.USER_METADATA
 
-export const isNativeTable = (table: Table) =>
-  !!table._id &&
-  isNativeTableId(table._id) &&
-  table.sourceType === TableSourceType.INTERNAL &&
-  table.sourceId === INTERNAL_TABLE_SOURCE_ID
-
 const describeTable = (table: Table) => ({
   ...tableSummary(table),
   schema: table.schema,
@@ -62,7 +56,7 @@ const describeTable = (table: Table) => ({
 const getNativeTable = async (tableId: string) => {
   if (isNativeTableId(tableId)) {
     const [table] = await sdk.tables.getTables([tableId])
-    if (table && isNativeTable(table)) {
+    if (table) {
       return table
     }
   }

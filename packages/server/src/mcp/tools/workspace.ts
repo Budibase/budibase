@@ -1,8 +1,8 @@
 import { z } from "zod"
 import { context } from "@budibase/backend-core"
-import type { Screen } from "@budibase/types"
+import { InternalTable, type Screen } from "@budibase/types"
 import sdk from "../../sdk"
-import { isNativeTable, tableSummary } from "./tables"
+import { tableSummary } from "./tables"
 
 export const inspectWorkspaceOutputSchema = z.object({
   apps: z.array(z.object({ appId: z.string(), name: z.string() })),
@@ -43,6 +43,8 @@ export const inspectWorkspace = async () => {
   return {
     apps: apps.map(app => ({ appId: app._id, name: app.name })),
     screens: workspaceScreens.map(screenSummary),
-    tables: tables.filter(isNativeTable).map(tableSummary),
+    tables: tables
+      .filter(table => table._id !== InternalTable.USER_METADATA)
+      .map(tableSummary),
   }
 }
