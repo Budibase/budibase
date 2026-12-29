@@ -15,7 +15,7 @@ export const getComponentDefinitions = () => {
     getBundledComponentLibraryManifest()
   const definitions = new Map<string, CatalogDefinition>()
   for (const [key, definition] of Object.entries(manifest)) {
-    if (typeof definition?.name === "string") {
+    if (definition?.name?.trim()) {
       definitions.set(`${library}/${key}`, definition)
     }
   }

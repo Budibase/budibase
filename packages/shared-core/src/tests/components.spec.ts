@@ -1,5 +1,9 @@
 import type { Component } from "@budibase/types"
-import { missingRequiredSettings, walkComponents } from "../components"
+import {
+  getSettingsDefinition,
+  missingRequiredSettings,
+  walkComponents,
+} from "../components"
 
 const component = (name: string): Component => ({
   _component: "container",
@@ -25,18 +29,35 @@ describe("component rules", () => {
   ] as const)(
     "checks dependencies on the section and setting for %s / %s",
     (chartType, dataSource, required) => {
-      const setting = {
-        key: "valueColumns",
-        type: "multifield",
-        required: true,
-        dependsOn: "dataSource",
-        sectionDependsOn: { setting: "chartType", value: "bar" },
-      }
+      const settings = getSettingsDefinition({
+        component: "chartblock",
+        name: "Chart",
+        illegalChildren: [],
+        legalDirectChildren: [],
+        settings: [
+          {
+            key: "bar",
+            type: "section",
+            section: "Bar",
+            dependsOn: { setting: "chartType", value: "bar" },
+            settings: [
+              {
+                key: "valueColumns",
+                type: "multifield",
+                required: true,
+                dependsOn: "dataSource",
+              },
+            ],
+          },
+        ],
+      })
       const missing = missingRequiredSettings({
         component: { ...component("chart"), chartType, dataSource },
-        settings: [setting],
+        settings,
       })
-      expect(missing.includes(setting)).toBe(required)
+      expect(missing.some(setting => setting.key === "valueColumns")).toBe(
+        required
+      )
     }
   )
 })

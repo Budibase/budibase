@@ -26,6 +26,7 @@ describe("screen component validation", () => {
     ["link", { openInNewTab: "yes" }, 'Invalid setting "openInNewTab"'],
     ["formblock", { actionType: "Other" }, 'Invalid setting "actionType"'],
     ["formblock", { fields: ["Name"] }, "name, active"],
+    ["formblock", { fields: [{ active: true }] }, "name, active"],
     [
       "formblock",
       { fields: [{ name: "Name", active: "yes" }] },
@@ -110,15 +111,34 @@ describe("screen component validation", () => {
     ).resolves.toBeUndefined()
   })
 
-  it("checks existing fields against a replacement table", async () => {
-    const settings = { dataSource }
+  it.each([
+    ["formblock", "fields", { field: "name", active: true }],
+    ["tableblock", "sidePanelFields", { field: "description", active: false }],
+    ["formblock", "fields", { name: "name", active: true }],
+  ] as const)("accepts %s edits to %s with %j", async (type, key, field) => {
+    const settings = { [key]: [field] }
     const component = newComponent({
-      type: library + "/formblock",
-      name: "Form",
-      settings: { ...settings, fields: ["missing"] },
+      type: `${library}/${type}`,
+      name: "Orders",
+      settings: { dataSource, ...settings },
     })
     await expect(
       validator.validateSettings({ component, settings })
-    ).rejects.toThrow('Column "missing"')
+    ).resolves.toBeUndefined()
   })
+
+  it.each(["missing", { field: "missing", name: "name", active: true }])(
+    "checks existing field %j against a replacement table",
+    async field => {
+      const settings = { dataSource }
+      const component = newComponent({
+        type: library + "/formblock",
+        name: "Form",
+        settings: { ...settings, fields: [field] },
+      })
+      await expect(
+        validator.validateSettings({ component, settings })
+      ).rejects.toThrow('Column "missing"')
+    }
+  )
 })

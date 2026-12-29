@@ -57,6 +57,13 @@ describe("MCP components", () => {
     }
   )
 
+  it("omits unnamed components from the catalog", async () => {
+    const { components } = await getComponentCatalog({})
+    expect(components).not.toContainEqual(
+      expect.objectContaining({ type: `${library}/filterconfig` })
+    )
+  })
+
   it("exposes the manifest settings for a requested component", async () => {
     const type = `${library}/formblock`
     const { components } = await getComponentCatalog({ types: [type] })

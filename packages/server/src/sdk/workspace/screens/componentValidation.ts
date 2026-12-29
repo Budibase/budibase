@@ -26,7 +26,13 @@ const tableBinding = z.object({
   resourceId: resourceIdSchema,
 })
 const fields = z.array(
-  z.looseObject({ name: z.string().min(1), active: z.boolean() })
+  z
+    .looseObject({
+      field: z.string().min(1).optional(),
+      name: z.string().min(1).optional(),
+      active: z.boolean(),
+    })
+    .refine(({ field, name }) => !!(field || name))
 )
 
 const fieldNames = z.array(resourceIdSchema).min(1)
@@ -176,7 +182,7 @@ export const createComponentValidator = ({
       !fields.safeParse(settings[fieldSetting.key]).success
     ) {
       throw new ComponentValidationError(
-        `"${fieldSetting.key}" must be an array of { name, active } objects.`
+        `"${fieldSetting.key}" must be an array of { field, active } or { name, active } objects.`
       )
     }
     if (!source || (!touched(source.key) && !changingFields)) {
@@ -195,7 +201,7 @@ export const createComponentValidator = ({
     if (!fieldSetting) return
     // Existing Builder screens can still store field names as strings.
     for (const field of component[fieldSetting.key] ?? []) {
-      const name = typeof field === "string" ? field : field.name
+      const name = typeof field === "string" ? field : field.field || field.name
       if (!Object.hasOwn(table.schema, name)) {
         throw new ComponentValidationError(
           `Column "${name}" does not exist on the component's table.`
