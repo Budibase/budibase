@@ -54,10 +54,11 @@ export async function create(
   ctx: Ctx<CreateRowActionRequest, RowActionResponse>
 ) {
   const { tableId, createdAction, projectAssignment } =
-    await sdk.rowActions.createForTable({
+    await sdk.projects.createRowAction({
       tableId: ctx.params.tableId,
       name: ctx.request.body.name,
     })
+
   await events.rowAction.created(createdAction)
 
   ctx.body = {

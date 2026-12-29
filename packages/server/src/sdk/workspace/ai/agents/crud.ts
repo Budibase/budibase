@@ -618,58 +618,48 @@ export async function getOrThrow(agentId: string | undefined): Promise<Agent> {
   return resolvedAgent
 }
 
-interface NewAgent
-  extends Optional<
+export async function create(
+  request: Optional<
     Omit<Agent, "_id" | "_rev" | "createdAt" | "updatedAt" | "publishedAt">,
     "aiconfig"
-  > {}
+  >
+): Promise<Agent> {
+  const db = context.getWorkspaceDB()
+  const now = new Date().toISOString()
 
-export async function create(request: NewAgent): Promise<Agent> {
-  const save = await prepareCreate(request)
-  return await save(request.projectIds)
-}
+  await guardName(request.name)
 
-export const prepareCreate = async (request: NewAgent) => {
-  const slackIntegration = await withSlackTeamId(request.slackIntegration)
-  return async (projectIds?: string[]) => {
-    const db = context.getWorkspaceDB()
-    const now = new Date().toISOString()
-
-    await guardName(request.name)
-
-    const agent: Agent = {
-      _id: docIds.generateAgentID(),
-      name: request.name,
-      description: request.description,
-      aiconfig: request.aiconfig || "", // this might be set later, it will be validated on publish/usage
-      projectIds,
-      operations: normalizeOperations(request.operations),
-      live: request.live ?? false,
-      publishedAt: request.live ? now : undefined,
-      icon: request.icon,
-      iconColor: request.iconColor,
-      goal: request.goal,
-      createdAt: now,
-      createdBy: request.createdBy,
-      allowConversationAttachments:
-        request.allowConversationAttachments ?? true,
-      MSTeamsIntegration: request.MSTeamsIntegration,
-      slackIntegration,
-    }
-
-    if (agent.live) {
-      await assertAgentHasValidConfig(agent)
-    }
-
-    const { rev } = await db.put({
-      ...agent,
-      slackIntegration: encodeSlackIntegrationSecrets(agent.slackIntegration),
-    })
-    agent._rev = rev
-    const result = withAgentDefaults(agent)
-    events.ai.agentCreated(result)
-    return result
+  const agent: Agent = {
+    _id: docIds.generateAgentID(),
+    name: request.name,
+    description: request.description,
+    aiconfig: request.aiconfig || "", // this might be set later, it will be validated on publish/usage
+    projectIds: request.projectIds,
+    operations: normalizeOperations(request.operations),
+    live: request.live ?? false,
+    publishedAt: request.live ? now : undefined,
+    icon: request.icon,
+    iconColor: request.iconColor,
+    goal: request.goal,
+    createdAt: now,
+    createdBy: request.createdBy,
+    allowConversationAttachments: request.allowConversationAttachments ?? true,
+    MSTeamsIntegration: request.MSTeamsIntegration,
+    slackIntegration: await withSlackTeamId(request.slackIntegration),
   }
+
+  if (agent.live) {
+    await assertAgentHasValidConfig(agent)
+  }
+
+  const { rev } = await db.put({
+    ...agent,
+    slackIntegration: encodeSlackIntegrationSecrets(agent.slackIntegration),
+  })
+  agent._rev = rev
+  const result = withAgentDefaults(agent)
+  events.ai.agentCreated(result)
+  return result
 }
 
 export async function duplicate(
@@ -708,95 +698,74 @@ export async function update(agent: Agent): Promise<Agent> {
     throw new HTTPError("_id and _rev are required", 400)
   }
 
+  const db = context.getWorkspaceDB()
   const existing = await getOrThrow(_id)
-  const save = await prepareUpdate({ agent, existing })
-  return await save(agent.projectIds)
-}
 
-export const prepareUpdate = async ({
-  agent,
-  existing,
-}: {
-  agent: Agent
-  existing: Agent
-}) => {
-  const { _id, _rev } = agent
-  if (!_id || !_rev) {
-    throw new HTTPError("_id and _rev are required", 400)
+  const incomingName = agent.name ?? existing.name
+  const normalizedName = helpers.normalizeForComparison(incomingName)
+  const normalizedExistingName = helpers.normalizeForComparison(existing.name)
+
+  if (normalizedName !== normalizedExistingName) {
+    await guardName(incomingName, _id)
   }
-  if (_rev !== existing._rev) {
-    throw new HTTPError("Agent revision does not match.", 409)
-  }
-  const slackIntegration = await withSlackTeamId(
-    resolveSlackIntegration({
-      existing: existing.slackIntegration,
+
+  const now = new Date().toISOString()
+  const incomingOperations = agent.operations ?? existing.operations ?? []
+  const removedOperations = (existing.operations ?? []).filter(
+    existingOperation =>
+      existingOperation.id &&
+      !incomingOperations.some(
+        incomingOperation => incomingOperation.id === existingOperation.id
+      )
+  )
+
+  const updated = stripDeprecatedAgentFields({
+    ...existing,
+    ...agent,
+    updatedAt: now,
+    operations: normalizeOperations(incomingOperations),
+    MSTeamsIntegration: resolveMSTeamsIntegration({
+      existing: existing?.MSTeamsIntegration,
+      incoming: agent.MSTeamsIntegration,
+    }),
+    slackIntegration: resolveSlackIntegration({
+      existing: existing?.slackIntegration,
       incoming: agent.slackIntegration,
     }),
-    existing.slackIntegration
+  } satisfies Agent)
+
+  updated.slackIntegration = await withSlackTeamId(
+    updated.slackIntegration,
+    existing?.slackIntegration
   )
-  return async (projectIds?: string[]) => {
-    const db = context.getWorkspaceDB()
-    const incomingName = agent.name ?? existing.name
-    const normalizedName = helpers.normalizeForComparison(incomingName)
-    const normalizedExistingName = helpers.normalizeForComparison(existing.name)
 
-    if (normalizedName !== normalizedExistingName) {
-      await guardName(incomingName, _id)
-    }
-
-    const now = new Date().toISOString()
-    const incomingOperations = agent.operations ?? existing.operations ?? []
-    const removedOperations = (existing.operations ?? []).filter(
-      existingOperation =>
-        existingOperation.id &&
-        !incomingOperations.some(
-          incomingOperation => incomingOperation.id === existingOperation.id
-        )
-    )
-
-    const updated = stripDeprecatedAgentFields({
-      ...existing,
-      ...agent,
-      updatedAt: now,
-      operations: normalizeOperations(incomingOperations),
-      MSTeamsIntegration: resolveMSTeamsIntegration({
-        existing: existing?.MSTeamsIntegration,
-        incoming: agent.MSTeamsIntegration,
-      }),
-      slackIntegration,
-      projectIds,
-    } satisfies Agent)
-
-    if (updated.live) {
-      await assertAgentHasValidConfig(updated)
-    }
-
-    if (removedOperations.length > 0) {
-      for (const removedOperation of removedOperations) {
-        await cleanupKnowledgeForOperation(_id, removedOperation.id!)
-      }
-    }
-
-    const hasBeenPublished =
-      !!existing?.publishedAt ||
-      existing?.live === true ||
-      updated.live === true
-    updated.publishedAt = hasBeenPublished
-      ? existing?.publishedAt || now
-      : undefined
-
-    const { rev } = await db.put({
-      ...updated,
-      slackIntegration: encodeSlackIntegrationSecrets(updated.slackIntegration),
-    })
-    updated._rev = rev
-    const result = withAgentDefaults(updated)
-    if (removedOperations.length > 0) {
-      await knowledgeSourceSyncQueue.reconcileAgentJobs(result)
-    }
-    events.ai.agentUpdated(result)
-    return result
+  if (updated.live) {
+    await assertAgentHasValidConfig(updated)
   }
+
+  if (removedOperations.length > 0) {
+    for (const removedOperation of removedOperations) {
+      await cleanupKnowledgeForOperation(_id, removedOperation.id!)
+    }
+  }
+
+  const hasBeenPublished =
+    !!existing?.publishedAt || existing?.live === true || updated.live === true
+  updated.publishedAt = hasBeenPublished
+    ? existing?.publishedAt || now
+    : undefined
+
+  const { rev } = await db.put({
+    ...updated,
+    slackIntegration: encodeSlackIntegrationSecrets(updated.slackIntegration),
+  })
+  updated._rev = rev
+  const result = withAgentDefaults(updated)
+  if (removedOperations.length > 0) {
+    await knowledgeSourceSyncQueue.reconcileAgentJobs(result)
+  }
+  events.ai.agentUpdated(result)
+  return result
 }
 
 export async function remove(agentId: string) {

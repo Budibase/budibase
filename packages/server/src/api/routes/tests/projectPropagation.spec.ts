@@ -301,22 +301,18 @@ describe("project dependency propagation", () => {
         name: "Operations",
       })
       const automation = await config.createAutomation()
-      const result = await config.doInContext(
-        config.getDevWorkspaceId(),
-        async () => {
-          const { savedResource: app } =
-            await sdk.workspaceApps.createFromRequest({
-              name: "Ops app",
-              url: "/ops-app",
-              projectIds: [project._id],
-            })
-          return await sdk.screens.save(
-            createAutomationButtonScreen({
-              workspaceAppId: app._id!,
-              automationId: automation._id!,
-            })
-          )
-        }
+      const { workspaceApp } = await config.api.workspaceApp.create({
+        name: "Ops app",
+        url: "/ops-app",
+        projectIds: [project._id],
+      })
+      const result = await config.doInContext(config.getDevWorkspaceId(), () =>
+        sdk.projects.saveScreen({
+          screen: createAutomationButtonScreen({
+            workspaceAppId: workspaceApp._id!,
+            automationId: automation._id!,
+          }),
+        })
       )
 
       expect(result.projectAssignment).toEqual({
@@ -370,7 +366,7 @@ describe("project dependency propagation", () => {
       ).toContain("Other app")
     })
 
-    it("cannot restore a deleted project from a prepared agent update", async () => {
+    it("cannot restore a deleted project from a stale agent update", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
       })

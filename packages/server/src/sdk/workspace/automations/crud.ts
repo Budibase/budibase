@@ -120,19 +120,6 @@ export async function find(ids: string[], opts?: { allowMissing?: boolean }) {
 }
 
 export async function create(automation: Automation) {
-  const saved = await persistCreate(automation)
-  await emitCreated(saved)
-  return saved
-}
-
-export const emitCreated = async (automation: Automation) => {
-  await events.automation.created(automation)
-  for (const step of automation.definition.steps) {
-    await events.automation.stepCreated(automation, step)
-  }
-}
-
-export const persistCreate = async (automation: Automation) => {
   automation = trimUnexpectedObjectFields(automation)
   validateStickyNoteLimit(automation)
   const db = getDb()
@@ -150,6 +137,10 @@ export const persistCreate = async (automation: Automation) => {
     newAuto: automation,
   })
   const response = await db.put(automation)
+  await events.automation.created(automation)
+  for (let step of automation.definition.steps) {
+    await events.automation.stepCreated(automation, step)
+  }
   automation._rev = response.rev
   automation._id = response.id
 
@@ -157,12 +148,6 @@ export const persistCreate = async (automation: Automation) => {
 }
 
 export async function update(automation: Automation) {
-  const { savedResource, emitEvents } = await persistUpdate(automation)
-  await emitEvents()
-  return savedResource
-}
-
-export const persistUpdate = async (automation: Automation) => {
   automation = trimUnexpectedObjectFields(automation)
   validateStickyNoteLimit(automation)
   if (!automation._id || !automation._rev) {
@@ -185,10 +170,17 @@ export const persistUpdate = async (automation: Automation) => {
   const response = await db.put(automation)
   automation._rev = response.rev
 
-  const oldTrigger = oldAutomation.definition.trigger
-  const triggerChanged =
-    oldTrigger && oldTrigger.id !== automation.definition.trigger?.id
-  if (triggerChanged) {
+  const oldAutoTrigger =
+    oldAutomation && oldAutomation.definition.trigger
+      ? oldAutomation.definition.trigger
+      : undefined
+  const newAutoTrigger =
+    automation && automation.definition.trigger
+      ? automation.definition.trigger
+      : undefined
+  // trigger has been updated, remove the test inputs
+  if (oldAutoTrigger && oldAutoTrigger.id !== newAutoTrigger?.id) {
+    await events.automation.triggerUpdated(automation)
     await deleteEntityMetadata(
       MetadataType.AUTOMATION_TEST_INPUT,
       automation._id!
@@ -196,14 +188,13 @@ export const persistUpdate = async (automation: Automation) => {
     await deleteAutomationMailboxState(automation._id!)
   }
 
-  const savedResource = maskAutomationSecrets(automation)
-  const emitEvents = async () => {
-    if (triggerChanged) {
-      await events.automation.triggerUpdated(savedResource)
-    }
-    await handleStepEvents(oldAutomation, savedResource)
-  }
-  return { savedResource, emitEvents }
+  await handleStepEvents(oldAutomation, automation)
+
+  return maskAutomationSecrets({
+    ...automation,
+    _rev: response.rev,
+    _id: response.id,
+  })
 }
 
 export async function remove(automationId: string, rev: string) {

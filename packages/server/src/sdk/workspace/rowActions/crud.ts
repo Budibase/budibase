@@ -59,7 +59,7 @@ export async function create(tableId: string, rowAction: { name: string }) {
     VirtualDocumentType.ROW_ACTION
   }${SEPARATOR}${utils.newid()}`
 
-  const automation = await automations.persistCreate({
+  const automation = await automations.create({
     name: action.name,
     appId: workspaceId,
     definition: {
@@ -85,12 +85,11 @@ export async function create(tableId: string, rowAction: { name: string }) {
   }
   await db.put(doc)
 
-  const actionData = {
+  return {
     id: newRowActionId,
     name: automation.name,
     ...doc.actions[newRowActionId],
   }
-  return { action: actionData, automation }
 }
 
 export async function get(tableId: string, rowActionId: string) {

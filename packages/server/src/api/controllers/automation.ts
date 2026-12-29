@@ -14,6 +14,8 @@ import {
   Automation,
   AutomationActionStepId,
   AutomationStatus,
+  type AutomationStep,
+  type AutomationTrigger,
   ClearAutomationLogRequest,
   ClearAutomationLogResponse,
   CreateAutomationRequest,
@@ -69,6 +71,49 @@ import { builderSocket } from "../../websockets"
  *                       *
  *************************/
 
+const getBashStepIds = ({ definition }: Automation) => {
+  const collect = (step: AutomationStep | AutomationTrigger): string[] => {
+    switch (step?.stepId) {
+      case AutomationActionStepId.EXECUTE_BASH:
+        return [step.id]
+      case AutomationActionStepId.BRANCH:
+        return Object.values(step.inputs?.children ?? {}).flatMap(children =>
+          children.flatMap(collect)
+        )
+      case AutomationActionStepId.LOOP_V2:
+        return step.inputs?.children?.flatMap(collect) ?? []
+      default:
+        return []
+    }
+  }
+  return [definition.trigger, ...definition.steps].flatMap(collect)
+}
+
+const validateBashSteps = ({
+  automation,
+  existingAutomation,
+}: {
+  automation: Automation
+  existingAutomation?: Automation
+}) => {
+  if (env.isBashAutomationEnabled()) {
+    return
+  }
+
+  const savedIds = new Set(
+    existingAutomation && getBashStepIds(existingAutomation)
+  )
+  for (const id of getBashStepIds(automation)) {
+    // Consume each saved ID once so copying a step cannot add another one.
+    if (!savedIds.delete(id)) {
+      throw new HTTPError(
+        "Invalid body - Bash automation steps are disabled",
+        400
+      )
+    }
+  }
+}
+
 export async function create(
   ctx: UserCtx<CreateAutomationRequest, CreateAutomationResponse>
 ) {
@@ -81,13 +126,35 @@ export async function create(
   }
 
   const restoringDeletedAutomation = ctx.method === "PUT" && !!automation._id
-  automation.appId = ctx.appId
+  if (!restoringDeletedAutomation) {
+    validateBashSteps({ automation })
+  }
   const { createdAutomation, projectAssignment } =
-    await sdk.automations.createFromRequest({
+    await sdk.projects.createAutomation({
       automation,
       sourceAutomationId,
-      restoringDeletedAutomation,
+      restoring: restoringDeletedAutomation,
+      save: async resource => {
+        resource.appId = ctx.appId
+        if (!coreSdk.automations.isRowAction(resource)) {
+          return await sdk.automations.create(resource)
+        }
+
+        const rowAction = await sdk.rowActions.create(
+          resource.definition.trigger.inputs.tableId,
+          { name: ctx.request.body.name }
+        )
+        resource.definition.trigger.inputs.rowActionId = rowAction.id
+        const existing = await sdk.automations.get(rowAction.automationId)
+        return await sdk.automations.create({
+          ...resource,
+          _id: existing._id,
+          _rev: existing._rev,
+          createdAt: existing.createdAt,
+        })
+      },
     })
+
   ctx.body = {
     message: "Automation created successfully",
     automation: createdAutomation,
@@ -109,8 +176,19 @@ export async function update(
     return
   }
 
-  const { updatedAutomation, projectAssignment } =
-    await sdk.automations.updateFromRequest(automation)
+  const automationId = automation._id
+  const { savedResource: updatedAutomation, projectAssignment } =
+    await sdk.projects.updateResource({
+      projectIds: automation.projectIds,
+      load: async () => {
+        const existingAutomation = await sdk.automations.get(automationId)
+        validateBashSteps({ automation, existingAutomation })
+        return existingAutomation
+      },
+      save: ({ projectIds }) =>
+        sdk.automations.update({ ...automation, projectIds }),
+    })
+
   ctx.body = {
     message: `Automation ${automation._id} updated successfully.`,
     automation: updatedAutomation,

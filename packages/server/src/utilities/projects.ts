@@ -2,7 +2,7 @@ import type {
   ProjectAssignmentResult,
   ProjectAssignmentResponse,
 } from "@budibase/types"
-import type { ProjectPropagationOutcome } from "./dependencies"
+import type { ProjectPropagationOutcome } from "../sdk/workspace/projects/dependencies"
 
 export const withoutProjectAssignmentResult = <T>(resource: T): T => {
   const { projectAssignment: _result, ...saved } = resource as T &

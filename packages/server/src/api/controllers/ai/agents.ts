@@ -21,6 +21,7 @@ import {
   ProvisionAgentSlackChannelResponse,
   ProvisionAgentMSTeamsChannelRequest,
   ProvisionAgentMSTeamsChannelResponse,
+  RequiredKeys,
   type ResolvedSlackIntegration,
   ToggleAgentDeploymentRequest,
   ToggleAgentDeploymentResponse,
@@ -321,8 +322,27 @@ export async function createAgent(
   const body = ctx.request.body
   const createdBy = ctx.user?._id!
   const globalId = db.getGlobalIDFromUserMetadataID(createdBy)
+  const createRequest: Parameters<typeof sdk.ai.agents.create>[number] = {
+    name: body.name,
+    description: body.description,
+    aiconfig: body.aiconfig,
+    projectIds: body.projectIds,
+    goal: body.goal,
+    icon: body.icon,
+    iconColor: body.iconColor,
+    live: body.live,
+    _deleted: false,
+    createdBy: globalId,
+    allowConversationAttachments: body.allowConversationAttachments,
+    MSTeamsIntegration: body.MSTeamsIntegration,
+    slackIntegration: body.slackIntegration,
+  }
+
   const { savedResource: agent, projectAssignment } =
-    await sdk.ai.agents.createFromRequest({ body, createdBy: globalId })
+    await sdk.projects.createResource({
+      resource: createRequest,
+      save: sdk.ai.agents.create,
+    })
 
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 201
@@ -333,7 +353,32 @@ export async function updateAgent(
 ) {
   const body = ctx.request.body
   const { savedResource: agent, projectAssignment } =
-    await sdk.ai.agents.updateFromRequest(body)
+    await sdk.projects.updateResource({
+      projectIds: body.projectIds,
+      load: () => sdk.ai.agents.getOrThrow(body._id),
+      save: async ({ previous: existing, projectIds }) => {
+        const updateRequest: RequiredKeys<UpdateAgentRequest> = {
+          _id: body._id,
+          _rev: body._rev,
+          name: body.name,
+          description: body.description,
+          aiconfig: body.aiconfig,
+          projectIds,
+          goal: body.goal,
+          icon: body.icon,
+          iconColor: body.iconColor,
+          live: body.live,
+          publishedAt: undefined,
+          allowConversationAttachments:
+            body.allowConversationAttachments ??
+            existing.allowConversationAttachments,
+          MSTeamsIntegration: body.MSTeamsIntegration,
+          slackIntegration: body.slackIntegration,
+        }
+
+        return await sdk.ai.agents.update({ ...existing, ...updateRequest })
+      },
+    })
 
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 200
@@ -661,17 +706,25 @@ export async function toggleAgentSlackDeployment(
   ctx.status = 200
 }
 
+async function duplicateAgentUnlocked(
+  ctx: UserCtx<void, CreateAgentResponse, { agentId: string }>
+) {
+  const sourceAgent = await sdk.ai.agents.getOrThrow(ctx.params.agentId)
+
+  const createdBy = ctx.user?._id!
+  const globalId = db.getGlobalIDFromUserMetadataID(createdBy)
+  const duplicated = await sdk.ai.agents.duplicate(sourceAgent, globalId)
+
+  ctx.body = toAgentResponse(duplicated)
+  ctx.status = 201
+}
+
 export async function duplicateAgent(
   ctx: UserCtx<void, CreateAgentResponse, { agentId: string }>
 ) {
-  const createdBy = ctx.user?._id!
-  const globalId = db.getGlobalIDFromUserMetadataID(createdBy)
-  const duplicated = await sdk.ai.agents.duplicateById({
-    agentId: ctx.params.agentId,
-    createdBy: globalId,
-  })
-  ctx.body = toAgentResponse(duplicated)
-  ctx.status = 201
+  await sdk.projects.doWithProjectAssignmentsLock(() =>
+    duplicateAgentUnlocked(ctx)
+  )
 }
 
 export async function deleteAgent(

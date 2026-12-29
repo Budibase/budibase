@@ -13,6 +13,7 @@ import {
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { assertDocumentIdType } from "../../utilities/documentId"
+import { withoutProjectAssignmentResult } from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
 
 export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
@@ -31,13 +32,33 @@ export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
 export async function save(
   ctx: UserCtx<SaveScreenRequest, SaveScreenResponse>
 ) {
-  const {
+  const { navigationLinkLabel, ...screen } = withoutProjectAssignmentResult(
+    ctx.request.body
+  )
+
+  if (screen._id) {
+    assertDocumentIdType(screen._id, DocumentType.SCREEN)
+  }
+
+  const isCreation = !screen._id
+  const { savedScreen, projectAssignment } = await sdk.projects.saveScreen({
     screen,
-    savedScreen,
-    projectAssignment,
-    isCreation,
-    navigationLinkLabel,
-  } = await sdk.screens.save(ctx.request.body)
+    afterSave: async () => {
+      if (screen.routing.homeScreen) {
+        await sdk.screens.ensureHomepageUniqueness(screen)
+      }
+
+      if (navigationLinkLabel && isCreation) {
+        await sdk.navigation.addLink({
+          label: navigationLinkLabel,
+          url: screen.routing.route,
+          roleId: screen.routing.roleId,
+          workspaceAppId: screen.workspaceAppId,
+        })
+      }
+    },
+  })
+
   const pluginAdded = await sdk.plugins.addUsedPluginsForScreen(
     screen.props,
     ctx.appId
