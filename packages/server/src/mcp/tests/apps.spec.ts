@@ -12,6 +12,7 @@ describe("MCP apps", () => {
   it.each([
     { existingUrl: "/assets", url: "/assets" },
     { existingUrl: "/orders/", url: "/orders" },
+    { existingUrl: "/Reports", url: "/reports" },
   ])(
     "rejects a duplicate of $existingUrl without creating another app",
     async ({ existingUrl, url }) => {

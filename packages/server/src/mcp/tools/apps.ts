@@ -8,7 +8,8 @@ export const createAppInput = z.strictObject({
   url: z.string().regex(/^\/[\w-]+$/),
 })
 
-const normalizeAppUrl = (url: string) => url.replace(/\/$/, "")
+const normalizeAppUrl = (url: string) =>
+  url.trim().toLowerCase().replace(/\/$/, "")
 
 export const createApp = async ({
   name,
