@@ -266,8 +266,6 @@ export async function update(
     baseDatasource,
     projectIds,
   })
-  await invalidateVariables(baseDatasource, ctx.request.body)
-  await clearOAuth2TokenCaches(baseDatasource)
   await events.datasource.updated(datasource)
   ctx.message = "Datasource saved successfully."
   ctx.body = {
@@ -320,6 +318,7 @@ async function persistDatasourceUpdate({
       "Cannot change the integration type of an existing datasource"
     )
   }
+  await invalidateVariables(baseDatasource, ctx.request.body)
   datasource.projectIds = projectIds
   validateDatasourceEntities(datasource)
 
@@ -352,6 +351,7 @@ async function persistDatasourceUpdate({
       }))
     )
   }
+  await clearOAuth2TokenCaches(baseDatasource)
   const persistDatasource = async () => {
     await validateCustomRestTemplate(datasource.restTemplateId)
 
