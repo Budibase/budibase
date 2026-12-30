@@ -1,10 +1,7 @@
 <script lang="ts">
-  import type { Snippet } from "svelte"
   import { auth, admin } from "@/stores/portal"
   import { redirect } from "@roxi/routify"
   import { CookieUtils } from "@budibase/frontend-core"
-
-  let { children }: { children?: Snippet } = $props()
 
   $redirect
 
@@ -40,5 +37,6 @@
 </script>
 
 {#if !$auth.user || $auth.user.forceResetPassword}
-  {@render children?.()}
+  <!-- Routify supplies a scoped slot, not a children snippet. -->
+  <slot scoped={{}} />
 {/if}

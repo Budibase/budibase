@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte"
 import { getContext } from "svelte"
 import { readable } from "svelte/store"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import AuthRoute from "@/test/mocks/MockAuthRoute.svelte"
 import Auth from "./index.svelte"
 import Login from "./login.svelte"
 
@@ -51,6 +52,11 @@ describe("Builder account access", () => {
     vi.clearAllMocks()
   })
 
+  it("renders the page inside Routify's scoped slot", () => {
+    render(AuthRoute)
+    expect(screen.getByText("Login page")).toBeTruthy()
+  })
+
   it("requests an organisation when no tenant is selected", async () => {
     render(Auth)
     await waitFor(() => expect(mocks.redirect).toHaveBeenCalledWith("./org"))
@@ -58,7 +64,13 @@ describe("Builder account access", () => {
 
   it("returns to the requested Builder page after login", async () => {
     mocks.getCookie.mockReturnValueOnce("/builder/workspaces")
-    const { container } = render(Login)
+    let complete!: () => void
+    mocks.login.mockReturnValueOnce(
+      new Promise(resolve => {
+        complete = () => resolve({})
+      })
+    )
+    const { container, unmount } = render(Login)
     const submit = await screen.findByRole("button", {
       name: "Log in to Budibase",
     })
@@ -66,6 +78,9 @@ describe("Builder account access", () => {
     await fireEvent.input(username, { target: { value: "user@example.com" } })
     await fireEvent.input(password, { target: { value: "example" } })
     await fireEvent.click(submit)
+    // The auth layout removes the login page as soon as the user store updates.
+    unmount()
+    complete()
     await waitFor(() =>
       expect(mocks.goto).toHaveBeenCalledWith("/builder/workspaces")
     )

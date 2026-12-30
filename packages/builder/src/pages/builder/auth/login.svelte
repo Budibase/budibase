@@ -11,7 +11,8 @@
     FancyForm,
     FancyInput,
   } from "@budibase/bbui"
-  import { goto } from "@roxi/routify"
+  import { get } from "svelte/store"
+  import { goto as gotoStore } from "@roxi/routify"
   import { auth, organisation, admin, translations } from "@/stores/portal"
   import { resolveTranslationGroup } from "@budibase/shared-core"
   import GoogleButton from "./_components/GoogleButton.svelte"
@@ -25,7 +26,7 @@
     Constants,
   } from "@budibase/frontend-core"
 
-  $goto
+  const goto = get(gotoStore)
 
   let loaded = $state(false)
   let form = $state<FancyForm>()
@@ -53,7 +54,7 @@
     try {
       const loginResult = await auth.login(username.trim(), password)
       if ($auth?.user?.forceResetPassword) {
-        $goto("./reset")
+        goto("./reset")
       } else {
         notifications.success("Logged in successfully")
         pushNumSessionsInvalidated(loginResult.invalidatedSessionCount || 0)
@@ -63,12 +64,12 @@
         if (returnUrl) {
           CookieUtils.removeCookie(Constants.Cookies.ReturnUrl)
           if (returnUrl.startsWith("/builder")) {
-            $goto(returnUrl)
+            goto(returnUrl)
           } else {
             window.location.assign(returnUrl)
           }
         } else {
-          $goto("/builder")
+          goto("/builder")
         }
       }
     } catch (err) {
@@ -156,7 +157,7 @@
           </Layout>
           <Layout gap="XS" noPadding justifyItems="center">
             <div class="user-actions">
-              <ActionButton size="L" quiet on:click={() => $goto("./forgot")}>
+              <ActionButton size="L" quiet on:click={() => goto("./forgot")}>
                 {loginLabels.forgotPassword}
               </ActionButton>
             </div>
