@@ -2,6 +2,14 @@
 
 These standards define the security impact and priority thresholds for Budibase Cloud and self-hosted deployments. Priority reflects business urgency after assessing the supported impact and affected deployments; it does not inherit the reporter's severity or CVSS score. For private reporting and supported versions, see the [security policy](../SECURITY.md). The [vulnerability release process](VULNERABILITY_RELEASE_PROCESS.md) covers accepted fixes.
 
+## Reports for defects already fixed on master
+
+Check the reported defect against the current source on `master`. If the same defect has already been fixed there, close the report as already fixed rather than opening a new remediation issue. In automated triage, return `action: close` and `reason: already_fixed`; the handler also closes any dedicated tracking issue.
+
+Explain the fix and cite current source evidence. Do not claim that the reported version was reproduced or that the fix has shipped unless separately verified. Older installations may remain affected until they upgrade to a release containing the fix.
+
+Continue normal triage if the reported defect is still present on `master` or the apparent fix does not address the same defect. Assess any separate path that remains reachable on its own merits.
+
 ## Priority and disposition
 
 | Disposition           | Standard                                                                                                                                                                                                                                                                                                                                                                                                           |
