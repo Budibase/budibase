@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { validate as isValidUUID } from "uuid"
 import { z } from "zod"
 import { context, logging } from "@budibase/backend-core"
+import { ComponentValidationError } from "../sdk/workspace/screens"
 import { McpToolError } from "./toolError"
 import { createApp, createAppInput } from "./tools/apps"
 import {
@@ -62,7 +63,10 @@ export const createMcpServer = ({
             content: [{ type: "text", text: JSON.stringify(result) }],
           }
         } catch (error) {
-          if (error instanceof McpToolError) {
+          if (
+            error instanceof McpToolError ||
+            error instanceof ComponentValidationError
+          ) {
             console.log("Budibase MCP tool failed", details)
             return {
               isError: true,

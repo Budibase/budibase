@@ -54,7 +54,7 @@ const describeTable = (table: Table) => ({
   schema: table.schema,
 })
 
-const getNativeTable = async (tableId: string) => {
+export const getNativeTable = async (tableId: string) => {
   if (isNativeTableId(tableId)) {
     const [table] = await sdk.tables.getTables([tableId])
     if (table) {

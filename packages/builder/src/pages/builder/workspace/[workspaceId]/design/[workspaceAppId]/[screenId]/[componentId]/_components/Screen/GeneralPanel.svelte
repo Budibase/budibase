@@ -1,4 +1,5 @@
 <script>
+  import { sdk } from "@budibase/shared-core"
   import { get } from "svelte/store"
   import {
     Helpers,
@@ -152,25 +153,21 @@
     ]
   }
 
-  const routeTaken = (url, workspaceAppId) => {
-    const roleId = get(selectedScreen).routing.roleId || "BASIC"
-    return get(screenStore).screens.some(
-      screen =>
-        workspaceAppId === screen.workspaceAppId &&
-        screen.routing.route.toLowerCase() === url.toLowerCase() &&
-        screen.routing.roleId === roleId
-    )
-  }
+  const routeTaken = (route, workspaceAppId) =>
+    sdk.screens.routeExists({
+      screens: get(screenStore).screens,
+      workspaceAppId,
+      route,
+      roleId: get(selectedScreen).routing.roleId || "BASIC",
+    })
 
-  const roleTaken = (roleId, workspaceAppId) => {
-    const url = get(selectedScreen).routing.route
-    return get(screenStore).screens.some(
-      screen =>
-        workspaceAppId === screen.workspaceAppId &&
-        screen.routing.route.toLowerCase() === url.toLowerCase() &&
-        screen.routing.roleId === roleId
-    )
-  }
+  const roleTaken = (roleId, workspaceAppId) =>
+    sdk.screens.routeExists({
+      screens: get(screenStore).screens,
+      workspaceAppId,
+      roleId,
+      route: get(selectedScreen).routing.route,
+    })
 
   const setScreenSetting = async (setting, value) => {
     const { key, parser, validate } = setting
