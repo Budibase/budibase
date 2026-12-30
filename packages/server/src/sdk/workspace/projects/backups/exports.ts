@@ -119,6 +119,12 @@ function getDependencies({
   graph: ResourceDependencyGraph
 }) {
   const memberIds = new Set(directMembers.map(member => member.id))
+  // Row action automations travel with the table and cannot be unchecked separately.
+  const rowActionAutomations = new Set(
+    Object.entries(graph)
+      .filter(([id]) => getResourceType(id) === ResourceType.ROW_ACTION)
+      .flatMap(([, node]) => node.dependencies.map(resource => resource.id))
+  )
   const seen = new Set<string>()
   return sortResources(
     directMembers
@@ -132,6 +138,7 @@ function getDependencies({
       .filter(
         dependency =>
           !memberIds.has(dependency.id) &&
+          !rowActionAutomations.has(dependency.id) &&
           isProjectAssignableResourceType(dependency.type) &&
           isAllowedProjectAssignmentResourceId(dependency.id)
       )

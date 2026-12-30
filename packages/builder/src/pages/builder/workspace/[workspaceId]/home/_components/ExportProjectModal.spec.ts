@@ -26,7 +26,7 @@ const projects = [
   },
 ]
 describe("Project export", () => {
-  it("exports only reviewed dependencies", async () => {
+  it("exports only selected dependencies", async () => {
     const onConfirm = vi.fn()
     render(ExportProjectModal, {
       projects,

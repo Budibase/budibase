@@ -1,3 +1,4 @@
+import isEqual from "lodash/isEqual"
 import { generateTableID } from "../../../db/utils"
 import { importInternalTableRows } from "./utils"
 import {
@@ -19,6 +20,14 @@ export async function updateTable(
 ) {
   const { _rename, rows, ...rest } = ctx.request.body
   const previous = await sdk.tables.getTable(rest._id!)
+  if (
+    rest._rev &&
+    rest._rev !== previous._rev &&
+    rest.projectIds !== undefined &&
+    !isEqual(rest.projectIds, previous.projectIds ?? [])
+  ) {
+    ctx.throw(409, "Table changed while saving.")
+  }
   const projectIds = await sdk.projects.resolveUpdatedProjectIds({
     projectIds: rest.projectIds,
     currentProjectIds: previous.projectIds,

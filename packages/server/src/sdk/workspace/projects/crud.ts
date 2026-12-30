@@ -152,46 +152,44 @@ const rollbackAssignments = async (rollbacks: Rollback[]) => {
   }
 }
 
-async function clearAssignments(projectId: string) {
+async function clearAssignments({
+  projectId,
+  rollbacks,
+}: {
+  projectId: string
+  rollbacks?: Rollback[]
+}) {
   const db = context.getWorkspaceDB()
-  const rollbacks: Rollback[] = []
   const assignedDocs = await fetchAssignedProjectDocs(projectId)
   let originals = assignedDocs.filter(
     doc => doc._id && hasProject(doc, projectId)
   )
 
-  try {
-    for (let attempt = 0; originals.length; attempt++) {
-      const results = await db.bulkDocs(
-        originals.map(doc => removeProjectId(doc, projectId))
-      )
-      for (const [index, result] of results.entries()) {
-        if (result.error) continue
-        const original = originals[index]
-        rollbacks.push(async () => {
-          await db.put({ ...original, _rev: result.rev })
-        })
-      }
-      const failures = results.filter(result => result.error)
-      if (!failures.length) break
-      if (failures.some(result => result.error !== "conflict")) {
-        throw new HTTPError("Failed to clear project assignments.", 500)
-      }
-      if (attempt >= 2) {
-        throw new HTTPError("Failed to clear project assignments.", 409)
-      }
-      const latest = await db.getMultiple<AnyDocument>(
-        failures.map(result => result.id),
-        { allowMissing: true }
-      )
-      originals = latest.filter(doc => hasProject(doc, projectId))
+  for (let attempt = 0; originals.length; attempt++) {
+    const results = await db.bulkDocs(
+      originals.map(doc => removeProjectId(doc, projectId))
+    )
+    for (const [index, result] of results.entries()) {
+      if (result.error) continue
+      const original = originals[index]
+      rollbacks?.push(async () => {
+        await db.put({ ...original, _rev: result.rev })
+      })
     }
-  } catch (err) {
-    await rollbackAssignments(rollbacks)
-    throw err
+    const failures = results.filter(result => result.error)
+    if (!failures.length) break
+    if (failures.some(result => result.error !== "conflict")) {
+      throw new HTTPError("Failed to clear project assignments.", 500)
+    }
+    if (attempt >= 2) {
+      throw new HTTPError("Failed to clear project assignments.", 409)
+    }
+    const latest = await db.getMultiple<AnyDocument>(
+      failures.map(result => result.id),
+      { allowMissing: true }
+    )
+    originals = latest.filter(doc => hasProject(doc, projectId))
   }
-
-  return rollbacks
 }
 
 export async function remove(id: string, rev: string) {
@@ -204,11 +202,24 @@ export async function remove(id: string, rev: string) {
     throw new HTTPError("Project revision does not match.", 409)
   }
 
-  const rollbacks = await clearAssignments(id)
+  const rollbacks: Rollback[] = []
+  let result
   try {
-    return await db.remove(id, rev)
+    await clearAssignments({ projectId: id, rollbacks })
+    result = await db.remove(id, rev)
   } catch (err) {
     await rollbackAssignments(rollbacks)
     throw err
   }
+
+  // Catch assignments made during deletion. The delete has already committed.
+  try {
+    await clearAssignments({ projectId: id })
+  } catch (error) {
+    console.log("Failed to clear late project assignments", {
+      projectId: id,
+      error,
+    })
+  }
+  return result
 }

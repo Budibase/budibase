@@ -1,6 +1,7 @@
 import { context, HTTPError } from "@budibase/backend-core"
 import type {
   AnyDocument,
+  Project,
   WithDocMetadata,
   UpdateProjectAssignmentRequest,
 } from "@budibase/types"
@@ -10,6 +11,7 @@ import {
   isAllowedProjectAssignmentResourceId,
 } from "../resources/utils"
 import {
+  getProjectIds,
   isProjectAssignableResourceType,
   type ProjectAssignable,
   withProjectIds,
@@ -50,6 +52,25 @@ export const updateAssignment = async ({
 
   const updated = withProjectIds(resource, uniqueProjectIds)
   const response = await db.put(updated)
+  // A deletion can finish after validation but before the resource write.
+  if (uniqueProjectIds) {
+    const previous = getProjectIds(resource)
+    const projects = await db.getMultiple<Project>(
+      [...previous, ...uniqueProjectIds],
+      {
+        allowMissing: true,
+      }
+    )
+    const existing = new Set(projects.map(project => project._id))
+    if (uniqueProjectIds.some(id => !existing.has(id))) {
+      const restore = withProjectIds(
+        resource,
+        previous.filter(id => existing.has(id))
+      )
+      await db.put({ ...restore, _rev: response.rev })
+      throw new HTTPError("Project deleted while assigning resource.", 409)
+    }
+  }
   return {
     resourceId,
     resourceRev: response.rev,

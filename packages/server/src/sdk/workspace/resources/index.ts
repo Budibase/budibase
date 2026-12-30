@@ -513,7 +513,11 @@ export async function analyseResourceDependencies({
         }
         for (const action of rowActions) {
           const tableId = extractTableIdFromRowActionsID(action._id)
-          ownerIds.set(action._id, ownerIds.get(tableId) ?? tableId)
+          const ownerId = ownerIds.get(tableId) ?? tableId
+          ownerIds.set(action._id, ownerId)
+          for (const { automationId } of Object.values(action.actions)) {
+            ownerIds.set(automationId, ownerId)
+          }
         }
       }
 

@@ -907,6 +907,62 @@ describe("/projects", () => {
     })
   })
 
+  it("cleans up an assignment made between project cleanup and deletion", async () => {
+    const project = await createAssignedProject()
+    const { project: other } = await config.api.project.create({
+      name: "Other",
+    })
+    const table = await createAssignedInternalTable(other._id)
+    const remove = DatabaseImpl.prototype.remove
+    const spy = jest
+      .spyOn(DatabaseImpl.prototype, "remove")
+      .mockImplementationOnce(async function (this: DatabaseImpl, id, rev) {
+        await config.api.project.updateAssignment(table._id!, {
+          resourceRev: table._rev!,
+          projectIds: [other._id, project._id],
+        })
+        return remove.call(this, id, rev)
+      })
+    try {
+      await config.api.project.delete(project._id, project._rev)
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await config.api.table.get(table._id!)).projectIds).toEqual([
+      other._id,
+    ])
+  })
+
+  it("restores earlier assignments when a replacement project is deleted during the write", async () => {
+    const project = await createAssignedProject()
+    const { project: other } = await config.api.project.create({
+      name: "Other",
+    })
+    const table = await createAssignedInternalTable(other._id)
+    const put = DatabaseImpl.prototype.put
+    const spy = jest
+      .spyOn(DatabaseImpl.prototype, "put")
+      .mockImplementationOnce(async function (this: DatabaseImpl, doc, opts) {
+        await config.api.project.delete(project._id, project._rev)
+        return put.call(this, doc, opts)
+      })
+    try {
+      await config.api.project.updateAssignment(
+        table._id!,
+        {
+          resourceRev: table._rev!,
+          projectIds: [project._id],
+        },
+        { status: 409 }
+      )
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await config.api.table.get(table._id!)).projectIds).toEqual([
+      other._id,
+    ])
+  })
+
   it("preserves concurrent table edits when retrying project cleanup", async () => {
     const project = await createAssignedProject()
     const table = await createAssignedInternalTable(project._id)
@@ -2147,7 +2203,7 @@ describe("/projects", () => {
 
       return {
         packageBuffer: await config.api.project.export(project._id, {
-          dependencyIds: [rowAction.automationId],
+          dependencyIds: [],
         }),
         tableId: table._id!,
         viewId: view.id,

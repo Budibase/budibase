@@ -140,6 +140,12 @@ describe("Project package ownership", () => {
     )
   })
 
+  it("offers the table as a dependency without a separate row action automation", async () => {
+    const project = await createProjectAppWithUnassignedRowActionTable()
+    const { dependencies } = await config.api.project.dependencies(project._id)
+    expect(dependencies.map(resource => resource.type)).toEqual(["table"])
+  })
+
   it("imports the app without its excluded row action table and reports the missing dependency", async () => {
     const project = await createProjectAppWithUnassignedRowActionTable()
 

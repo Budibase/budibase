@@ -339,6 +339,44 @@ describe("explicit project membership", () => {
       }
     )
 
+    it("rejects a stale table rename that would restore a removed assignment", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const table = await config.api.table.save({
+        ...basicTable(),
+        projectIds: [project._id],
+      })
+      await config.api.project.updateAssignment(table._id!, {
+        resourceRev: table._rev!,
+        projectIds: [],
+      })
+      await config.api.table.save(
+        { ...table, name: "Renamed" },
+        { status: 409 }
+      )
+      const current = await config.api.table.get(table._id!)
+      expect(current.projectIds).toBeUndefined()
+      expect(current.name).toBe(table.name)
+    })
+
+    it("allows a table revision refresh when membership is unchanged", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const table = await config.api.table.save({
+        ...basicTable(),
+        projectIds: [project._id],
+      })
+      await config.api.project.updateAssignment(table._id!, {
+        resourceRev: table._rev!,
+        projectIds: [project._id],
+      })
+      const saved = await config.api.table.save({ ...table, name: "Renamed" })
+      expect(saved.name).toBe("Renamed")
+      expect(saved.projectIds).toEqual([project._id])
+    })
+
     it("cannot restore a deleted project from a stale agent update", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
