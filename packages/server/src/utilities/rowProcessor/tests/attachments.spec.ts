@@ -1,5 +1,11 @@
 import { context, db, objectStore } from "@budibase/backend-core"
-import { FieldType, Row, Table, TableSourceType } from "@budibase/types"
+import {
+  DocumentType,
+  FieldType,
+  Row,
+  Table,
+  TableSourceType,
+} from "@budibase/types"
 import * as uuid from "uuid"
 import {
   DEFAULT_BB_DATASOURCE_ID,
@@ -41,6 +47,8 @@ const mockedDeleteFiles = objectStore.deleteFiles as jest.MockedFunction<
 const mockedGetDB = db.getDB as jest.MockedFunction<typeof db.getDB>
 
 let prodTryGetMock: jest.Mock
+
+let mockDbContent: { tables: Table[]; rows: Row[] }
 
 const rowGenerators: [
   string,
@@ -137,6 +145,7 @@ describe.each(rowGenerators)(
     beforeEach(() => {
       jest.resetAllMocks()
       prodTryGetMock = jest.fn().mockResolvedValue(undefined)
+      mockDbContent = { tables: [], rows: [] }
 
       jest.spyOn(context, "getWorkspaceId").mockReturnValue(DEV_WORKSPACEID)
       jest.spyOn(db, "isProdWorkspaceID").mockReturnValue(false)
@@ -144,6 +153,13 @@ describe.each(rowGenerators)(
       jest.spyOn(db, "dbExists").mockResolvedValue(false)
       mockedGetDB.mockReturnValue({
         tryGet: prodTryGetMock,
+        allDocs: jest.fn(async (params: any) => {
+          const startkey: string = params?.startkey || ""
+          const docs = startkey.startsWith(DocumentType.TABLE)
+            ? mockDbContent.tables
+            : mockDbContent.rows.filter(row => row._id?.startsWith(startkey))
+          return { rows: docs.map(doc => ({ id: doc._id, doc })) }
+        }),
       } as any)
       mockedDeleteFiles.mockClear()
     })
@@ -256,6 +272,58 @@ describe.each(rowGenerators)(
     it(`${attachmentFieldType} - should handle row deletion`, async () => {
       const targetRow = rowGenerator()
       await AttachmentCleanup.rowDelete(tableGenerator(), [targetRow])
+      expect(mockedDeleteFiles).toHaveBeenCalledWith(
+        BUCKET,
+        getRowKeys(targetRow, colKey)
+      )
+    })
+
+    it(`${attachmentFieldType} - should keep a file another row in the same table still references`, async () => {
+      const targetRow = { ...rowGenerator(), _id: "ro_table_target" }
+      const otherRow = { ...rowGenerator(), _id: "ro_table_other" }
+      mockDbContent = { tables: [tableGenerator()], rows: [otherRow] }
+
+      await AttachmentCleanup.rowDelete(tableGenerator(), [targetRow])
+
+      expect(mockedDeleteFiles).not.toHaveBeenCalled()
+    })
+
+    it(`${attachmentFieldType} - should keep a file a row in another table still references`, async () => {
+      const targetRow = { ...rowGenerator(), _id: "ro_table_target" }
+      const otherTable = { ...tableGenerator(), _id: "otherTable" }
+      const otherRow = { ...rowGenerator(), _id: "ro_otherTable_other" }
+      mockDbContent = {
+        tables: [tableGenerator(), otherTable],
+        rows: [otherRow],
+      }
+
+      await AttachmentCleanup.rowDelete(tableGenerator(), [targetRow])
+
+      expect(mockedDeleteFiles).not.toHaveBeenCalled()
+    })
+
+    it(`${attachmentFieldType} - should delete a file no other row references`, async () => {
+      const targetRow = { ...rowGenerator(), _id: "ro_table_target" }
+      const unrelatedRow = {
+        ...rowGenerator(`${PROD_WORKSPACEID}/attachments/other.jpg`),
+        _id: "ro_table_other",
+      }
+      mockDbContent = { tables: [tableGenerator()], rows: [unrelatedRow] }
+
+      await AttachmentCleanup.rowDelete(tableGenerator(), [targetRow])
+
+      expect(mockedDeleteFiles).toHaveBeenCalledWith(
+        BUCKET,
+        getRowKeys(targetRow, colKey)
+      )
+    })
+
+    it(`${attachmentFieldType} - should ignore the row being deleted when checking references`, async () => {
+      const targetRow = { ...rowGenerator(), _id: "ro_table_target" }
+      mockDbContent = { tables: [tableGenerator()], rows: [targetRow] }
+
+      await AttachmentCleanup.rowDelete(tableGenerator(), [targetRow])
+
       expect(mockedDeleteFiles).toHaveBeenCalledWith(
         BUCKET,
         getRowKeys(targetRow, colKey)
