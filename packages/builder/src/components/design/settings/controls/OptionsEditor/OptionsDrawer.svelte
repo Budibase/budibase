@@ -12,8 +12,8 @@
 
   export let options = []
 
-  const removeOption = id => {
-    options = options.filter(option => option.id !== id)
+  const removeOption = option => {
+    options = options.filter(item => item !== option)
   }
 
   const addOption = () => {
@@ -39,14 +39,14 @@
           <Label>Label</Label>
           <Label>Value</Label>
           <div></div>
-          {#each options as option (option.id)}
+          {#each options as option (option)}
             <Input placeholder="Label" bind:value={option.label} />
             <Input placeholder="Value" bind:value={option.value} />
             <Icon
               name="x"
               hoverable
               size="S"
-              on:click={() => removeOption(option.id)}
+              on:click={() => removeOption(option)}
             />
           {/each}
         </div>
