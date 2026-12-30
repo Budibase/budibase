@@ -142,6 +142,13 @@ describe("Builder account access", () => {
     await waitFor(() =>
       expect(mocks.goto).toHaveBeenCalledWith(BUILDER_URLS.WORKSPACES)
     )
+    expect(mocks.acceptInvite).toHaveBeenCalledWith({
+      inviteCode: "invite-code",
+      tenantId: "invited",
+      firstName: "Alex",
+      lastName: "",
+      password: value,
+    })
     expect(mocks.login).toHaveBeenCalledWith("user@example.com", value)
   })
 })
