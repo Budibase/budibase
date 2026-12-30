@@ -10,6 +10,7 @@ import {
 } from "@budibase/types"
 import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import { createAutomationBuilder } from "../../../automations/tests/utilities/AutomationTestBuilder"
+import { getRowParams } from "../../../db/utils"
 import sdk from "../../../sdk"
 import { withPublishLock } from "../../controllers/deploy"
 import { getQueryToolBindingsForResource } from "../../../sdk/workspace/ai/agents/queryToolReferences"
@@ -336,6 +337,60 @@ describe("explicit project membership", () => {
         expect((await config.api.table.get(table._id!)).projectIds).toEqual([
           other._id,
         ])
+      }
+    )
+
+    it.each([
+      { change: "rename", rename: { old: "description", updated: "notes" } },
+      { change: "deletion", rename: undefined },
+    ])(
+      "leaves row values intact when an assignment conflicts with a column $change",
+      async ({ rename }) => {
+        const { project } = await config.api.project.create({
+          name: "Operations",
+        })
+        const table = await config.api.table.save(basicTable())
+        const row = await config.api.row.save(table._id!, {
+          name: "Customer",
+          description: "Keep me",
+        })
+        const { description, ...schema } = table.schema
+        const allDocs = DatabaseImpl.prototype.allDocs
+        const read = jest
+          .spyOn(DatabaseImpl.prototype, "allDocs")
+          .mockImplementation(async function (this: DatabaseImpl, params) {
+            const result = await allDocs.call(this, params)
+            if (params.startkey === getRowParams(table._id).startkey) {
+              read.mockRestore()
+              await assignResourceWithoutDependencies({
+                resourceId: table._id!,
+                projectIds: [project._id],
+              })
+            }
+            return result
+          })
+        try {
+          await config.api.table.save(
+            {
+              ...table,
+              _rename: rename,
+              schema: rename
+                ? { ...schema, notes: { ...description, name: "notes" } }
+                : schema,
+            },
+            { status: 409 }
+          )
+        } finally {
+          read.mockRestore()
+        }
+
+        const saved = await config.api.table.get(table._id!)
+        expect(saved.projectIds).toEqual([project._id])
+        expect(saved.schema.description).toBeDefined()
+        expect(await config.api.row.get(table._id!, row._id!)).toMatchObject({
+          _rev: row._rev,
+          description: "Keep me",
+        })
       }
     )
 

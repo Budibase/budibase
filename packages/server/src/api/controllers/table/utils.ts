@@ -62,8 +62,7 @@ export async function checkForColumnUpdates(
   columnRename?: RenameColumn
 ) {
   const db = context.getWorkspaceDB()
-  let updatedRows: Row[] | undefined
-  let deletedColumns: any = []
+  let deletedColumns: string[] = []
   if (oldTable && oldTable.schema && updatedTable.schema) {
     deletedColumns = Object.keys(oldTable.schema).filter(
       colName => updatedTable.schema[colName] == null
@@ -72,14 +71,14 @@ export async function checkForColumnUpdates(
   // check for renaming of columns or deleted columns
   if (columnRename || deletedColumns.length !== 0) {
     // Update all rows
-    const rows = await db.allDocs(
+    const rows = await db.allDocs<Row>(
       getRowParams(updatedTable._id, null, {
         include_docs: true,
       })
     )
-    const rawRows = rows.rows.map(({ doc }: any) => doc)
-    updatedRows = rawRows.map((row: any) => {
-      row = cloneDeep(row)
+    const rawRows = rows.rows.map(({ doc }) => doc!)
+    const updatedRows = rawRows.map(original => {
+      const row = cloneDeep(original)
       if (columnRename) {
         const hasUpdated = row[columnRename.updated] !== undefined
         const hasOld = row[columnRename.old] !== undefined
@@ -88,21 +87,14 @@ export async function checkForColumnUpdates(
         }
         delete row[columnRename.old]
       } else if (deletedColumns.length !== 0) {
-        deletedColumns.forEach((colName: any) => delete row[colName])
+        deletedColumns.forEach(colName => delete row[colName])
       }
       return row
     })
 
-    // cleanup any attachments from object storage for deleted attachment columns
-    await AttachmentCleanup.tableUpdate(updatedTable, rawRows, {
-      oldTable,
-      rename: columnRename,
-    })
-    // Update views
     await checkForViewUpdates(updatedTable, deletedColumns, columnRename)
+    return { rawRows, updatedRows }
   }
-
-  return { rows: updatedRows, table: updatedTable }
 }
 
 // makes sure the passed in table isn't going to reset the auto ID
@@ -485,7 +477,6 @@ class TableSaveFunctions {
   userId?: string
   oldTable?: Table
   importRows?: Row[]
-  rows?: Row[]
 
   constructor({
     userId,
@@ -511,17 +502,6 @@ class TableSaveFunctions {
     return table
   }
 
-  // when confirmed valid
-  async mid(table: Table, columnRename?: RenameColumn) {
-    let response = await checkForColumnUpdates(
-      table,
-      this.oldTable,
-      columnRename
-    )
-    this.rows = response.rows
-    return table
-  }
-
   // after saving
   async after(table: Table, opts?: { skipDefinitionRebuildLock?: boolean }) {
     table = await handleSearchIndexes(table)
@@ -534,10 +514,6 @@ class TableSaveFunctions {
       skipDefinitionRebuildLock: opts?.skipDefinitionRebuildLock,
     })
     return table
-  }
-
-  getUpdatedRows() {
-    return this.rows
   }
 }
 

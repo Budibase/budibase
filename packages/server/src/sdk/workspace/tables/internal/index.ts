@@ -16,6 +16,7 @@ import { cloneDeep } from "lodash/fp"
 import isEqual from "lodash/isEqual"
 import { runStaticFormulaChecks } from "../../../../api/controllers/table/bulkFormula"
 import {
+  checkForColumnUpdates,
   hasTypeChanged,
   internalTableCleanup,
   mergePendingColumnRenames,
@@ -24,6 +25,7 @@ import {
 } from "../../../../api/controllers/table/utils"
 import { EventType, updateLinks } from "../../../../db/linkedRows"
 import { generateTableID, getRowParams } from "../../../../db/utils"
+import { AttachmentCleanup } from "../../../../utilities/rowProcessor"
 import * as viewsSdk from "../../views"
 import { getTable } from "../getters"
 import { ensureValidPrimaryDisplay } from "../utils"
@@ -142,7 +144,7 @@ export async function save(
     delete table.pendingColumnRenames
   }
 
-  table = await tableSaveFunctions.mid(table, renaming)
+  const columnUpdates = await checkForColumnUpdates(table, oldTable, renaming)
 
   ensureValidPrimaryDisplay(table)
 
@@ -184,16 +186,14 @@ export async function save(
     table._rev = linkResp._rev
   }
 
-  // don't perform any updates until relationships have been
-  // checked by the updateLinks function
-  const updatedRows = tableSaveFunctions.getUpdatedRows()
-  const writes = updatedRows?.length ? await db.bulkDocs(updatedRows) : []
+  // A conflicting schema write must leave row values and attachments intact.
   let result = await db.put(table)
   table._rev = result.rev
 
-  // Imports that finished before the schema write saw the old columns. Check
-  // revisions only on renames and deletions, then repair new or conflicting rows.
-  if (oldTable && updatedRows) {
+  if (oldTable && columnUpdates) {
+    const { rawRows, updatedRows } = columnUpdates
+    const writes = updatedRows.length ? await db.bulkDocs(updatedRows) : []
+    // Repair rows inserted or edited since the snapshot.
     const revisions = new Map(writes.map(write => [write.id, write.rev]))
     const { rows } = await db.allDocs<RowValue>(
       getRowParams(table._id!, null, { include_docs: false })
@@ -205,6 +205,10 @@ export async function save(
       importedTable: oldTable,
       currentTable: table,
       rowIds,
+    })
+    await AttachmentCleanup.tableUpdate(table, rawRows, {
+      oldTable,
+      rename: renaming,
     })
   }
   const savedTable = cloneDeep(table)
