@@ -4,6 +4,7 @@ import { notifications } from "@budibase/bbui"
 import { Constants } from "@budibase/frontend-core"
 import { sdk } from "@budibase/shared-core"
 import {
+  type AcceptUserInviteRequest,
   DeleteInviteUsersRequest,
   InviteUsersRequest,
   SearchUsersRequest,
@@ -87,19 +88,10 @@ class UserStore extends BudiStore<UserState> {
     return API.removeUserInvites(payload)
   }
 
-  async acceptInvite(
-    inviteCode: string,
-    password: string,
-    firstName: string,
-    lastName?: string,
-    tenantId?: string
-  ) {
+  async acceptInvite({ lastName, ...invite }: AcceptUserInviteRequest) {
     return API.acceptInvite({
-      inviteCode,
-      password,
-      firstName,
+      ...invite,
       lastName: !lastName?.trim() ? undefined : lastName,
-      tenantId,
     })
   }
 

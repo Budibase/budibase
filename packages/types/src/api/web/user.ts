@@ -149,8 +149,8 @@ export interface AddSSoUserResponse {
 
 export interface AcceptUserInviteRequest {
   inviteCode: string
-  password: string
-  firstName: string
+  password?: string
+  firstName?: string
   lastName?: string
   tenantId?: string
 }

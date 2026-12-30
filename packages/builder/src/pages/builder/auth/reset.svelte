@@ -1,5 +1,6 @@
-<script>
+<script lang="ts">
   import {
+    type FancyForm,
     Body,
     Button,
     Heading,
@@ -7,32 +8,31 @@
     ProgressCircle,
     notifications,
   } from "@budibase/bbui"
-  import { goto as gotoStore, params } from "@roxi/routify"
+  import { goto, params } from "@roxi/routify"
   import { auth, organisation, admin } from "@/stores/portal"
+  import { getErrorMessage } from "@/helpers/errors"
   import Logo from "assets/bb-emblem.svg"
   import { PasswordRepeatInput } from "@budibase/frontend-core"
   import { onMount } from "svelte"
 
   $params
 
-  $: goto = $gotoStore
+  $goto
 
-  const resetCode = $params["?code"]
-  let form
-  let loaded = false
-  let loading = false
-  let password
-  let passwordError
-
-  $: forceResetPassword = $auth?.user?.forceResetPassword
+  const resetCode = $derived($params["?code"])
+  let form = $state<FancyForm>()
+  let loaded = $state(false)
+  let loading = $state(false)
+  let password = $state("")
+  let passwordError = $state("")
 
   async function reset() {
-    if (!form.validate() || passwordError) {
+    if (!form?.validate() || passwordError) {
       return
     }
     try {
       loading = true
-      if (forceResetPassword) {
+      if ($auth.user?.forceResetPassword) {
         const email = $auth.user.email
         const tenantId = $auth.user.tenantId
         await auth.updateSelf({
@@ -43,16 +43,16 @@
           // Update self will clear the platform user, so need to login
           await auth.login(email, password, tenantId)
         }
-        goto("/")
+        $goto("/")
       } else {
         await auth.resetPassword(password, resetCode)
         notifications.success("Password reset successfully")
         // send them to login if reset successful
-        goto("./login")
+        $goto("./login")
       }
     } catch (err) {
       loading = false
-      notifications.error(err.message || "Unable to reset password")
+      notifications.error(getErrorMessage(err) || "Unable to reset password")
     }
   }
 
@@ -66,14 +66,14 @@
     loaded = true
   })
 
-  const handleKeydown = evt => {
+  const handleKeydown = (evt: KeyboardEvent) => {
     if (evt.key === "Enter") {
       reset()
     }
   }
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} />
 <div class="page-container">
   <div class="content">
     <Layout gap="S" noPadding>
