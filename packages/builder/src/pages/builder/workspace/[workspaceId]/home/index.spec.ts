@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => {
     hasFetchedProjects: vi.fn().mockReturnValue(true),
     fetchAgents: vi.fn().mockResolvedValue(undefined),
     refreshWorkspace: vi.fn().mockResolvedValue(undefined),
+    refreshBuilderData: vi.fn().mockResolvedValue(undefined),
     saveAssignment: vi.fn(),
     updateAssignment: vi.fn().mockResolvedValue(undefined),
     deleteResource: vi.fn(),
@@ -135,6 +136,7 @@ vi.mock("@roxi/routify", () => ({
 }))
 
 vi.mock("@/stores/builder", () => ({
+  refreshBuilderData: mocks.refreshBuilderData,
   workspaceStore: Object.assign(
     mocks.createStore({ appId: "app_dev_test", name: "Team workspace" }),
     { refresh: mocks.refreshWorkspace }
@@ -425,6 +427,59 @@ describe("workspace home project assignments", () => {
         projectIds: ["project_finance"],
       },
     })
+  })
+
+  it("reloads the current assignments after a conflict and waits for review", async () => {
+    render(WorkspaceHome)
+    await openContextMenu({ name: "Operations portal" })
+    await chooseAssignProject()
+    await selectProject({ name: "Finance" })
+    mocks.saveAssignment.mockRejectedValueOnce({ status: 409 })
+    mocks.refreshBuilderData.mockImplementationOnce(async () => {
+      mocks.workspaceApps.set({
+        workspaceApps: [
+          {
+            ...mocks.apps[0],
+            _rev: "2-operations",
+            projectIds: ["project_reporting"],
+          },
+          mocks.apps[1],
+        ],
+      })
+    })
+    const save = screen.getByRole("button", { name: "Save changes" })
+    await fireEvent.click(save)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getByRole("alert")).toHaveTextContent("Review the latest")
+    expect(screen.getByLabelText("Projects")).toHaveValue(["project_reporting"])
+    expect(mocks.saveAssignment).toHaveBeenCalledTimes(1)
+
+    await selectProject({ name: "Finance" })
+    await fireEvent.click(save)
+    expect(mocks.saveAssignment).toHaveBeenLastCalledWith({
+      resourceId: "workspace_app_operations",
+      selection: {
+        resourceRev: "2-operations",
+        projectIds: ["project_finance"],
+      },
+    })
+  })
+
+  it("retries a failed conflict refresh without resubmitting the stale revision", async () => {
+    render(WorkspaceHome)
+    await openContextMenu({ name: "Operations portal" })
+    await chooseAssignProject()
+    mocks.saveAssignment.mockRejectedValueOnce({ status: 409 })
+    mocks.refreshBuilderData.mockRejectedValueOnce(new Error("Offline"))
+    await fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not reload")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reload assignments" })
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.refreshBuilderData).toHaveBeenCalledTimes(2)
+    expect(mocks.saveAssignment).toHaveBeenCalledTimes(1)
   })
 
   it.each([

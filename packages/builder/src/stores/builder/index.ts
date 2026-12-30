@@ -114,7 +114,7 @@ export const reset = () => {
   workspaceAppStore.reset()
 }
 
-const refreshBuilderData = async () => {
+export const refreshBuilderData = async () => {
   await Promise.all([
     agentsStore.init(),
     automationStore.actions.fetch(),

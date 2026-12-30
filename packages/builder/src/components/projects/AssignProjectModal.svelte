@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { untrack } from "svelte"
+  import { tick, untrack } from "svelte"
   import { Body, ModalContent, keepOpen } from "@budibase/bbui"
   import type { UpdateProjectAssignmentRequest } from "@budibase/types"
   import ProjectSelect from "@/components/common/ProjectSelect.svelte"
+  import { refreshBuilderData, workspaceStore } from "@/stores/builder"
+  import { projectsStore } from "@/stores/portal"
   import { getErrorMessage } from "@/helpers/errors"
 
   interface AssignableProjectResource {
@@ -19,13 +21,41 @@
   }
 
   let { resource, onConfirm }: Props = $props()
-  const resourceRev = untrack(() => resource.revision)
+  let resourceRev = $state(untrack(() => resource.revision))
   let selectedProjectIds = $state(
     untrack(() => [...(resource.projectIds || [])])
   )
   let saveError = $state("")
+  let conflict = $state(false)
+
+  const reloadAssignment = async () => {
+    conflict = true
+    try {
+      await Promise.all([
+        refreshBuilderData(),
+        projectsStore.fetch($workspaceStore.appId),
+      ])
+      await tick()
+      if (!resource.revision || resource.revision === resourceRev) {
+        saveError =
+          "This resource may no longer be available. Reload the workspace to check."
+        return
+      }
+      resourceRev = resource.revision
+      selectedProjectIds = [...(resource.projectIds || [])]
+      saveError =
+        "This resource changed. Review the latest project assignments before saving again."
+      conflict = false
+    } catch {
+      saveError = "Could not reload project assignments. Try again."
+    }
+  }
 
   const confirm = async () => {
+    if (conflict) {
+      await reloadAssignment()
+      return keepOpen
+    }
     saveError = ""
     try {
       return await onConfirm({
@@ -33,7 +63,16 @@
         projectIds: selectedProjectIds,
       })
     } catch (error) {
-      saveError = getErrorMessage(error) || "Unable to update project"
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "status" in error &&
+        error.status === 409
+      ) {
+        await reloadAssignment()
+      } else {
+        saveError = getErrorMessage(error) || "Unable to update project"
+      }
       return keepOpen
     }
   }
@@ -41,7 +80,7 @@
 
 <ModalContent
   title="Assign to projects"
-  confirmText="Save changes"
+  confirmText={conflict ? "Reload assignments" : "Save changes"}
   size="M"
   onConfirm={confirm}
 >

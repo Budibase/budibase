@@ -117,7 +117,7 @@
   let updateAgentModal = $state.raw<Dialog>()
   let confirmDeleteAgentDialog = $state.raw<Dialog>()
   let selectedRow = $state.raw<HomeRow | null>(null)
-  let projectAssignmentRow = $state.raw<HomeRow | null>(null)
+  let assignmentTarget = $state.raw<HomeRow | null>(null)
 
   let createProjectModal: ModalAPI
   let editProjectModal: ModalAPI
@@ -161,17 +161,6 @@
   const canAssignProject = $derived($projectsStore.length > 0)
   const initialProjectIds = $derived(
     selectedProjectId ? [selectedProjectId] : []
-  )
-  const selectedProjectResource = $derived(
-    projectAssignmentRow
-      ? {
-          id: projectAssignmentRow.id,
-          revision: projectAssignmentRow.resource._rev || "",
-          name: projectAssignmentRow.name,
-          typeLabel: getTypeLabel(projectAssignmentRow.type),
-          projectIds: projectAssignmentRow.projectIds,
-        }
-      : null
   )
   const readingProjectNotes = $derived(
     !!notesProjectId && notesProjectId === selectedProjectId
@@ -323,7 +312,7 @@
   }
 
   const openAssignProjectModal = () => {
-    projectAssignmentRow = selectedRow
+    assignmentTarget = selectedRow
     // Reset selections even when reopening during the modal's outro.
     assignProjectModalKey += 1
     assignProjectModal?.show()
@@ -947,6 +936,22 @@
       tables: $tables.list,
       getFavourite,
     })
+  )
+  const projectAssignmentRow = $derived(
+    assignmentTarget &&
+      (baseRows.find(row => row.id === assignmentTarget?.id) ??
+        assignmentTarget)
+  )
+  const selectedProjectResource = $derived(
+    projectAssignmentRow
+      ? {
+          id: projectAssignmentRow.id,
+          revision: projectAssignmentRow.resource._rev || "",
+          name: projectAssignmentRow.name,
+          typeLabel: getTypeLabel(projectAssignmentRow.type),
+          projectIds: projectAssignmentRow.projectIds,
+        }
+      : null
   )
   const projectIdsWithResources = $derived(
     Array.from(new Set(baseRows.flatMap(row => row.projectIds || [])))
