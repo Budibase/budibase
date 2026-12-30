@@ -364,10 +364,10 @@ export async function exportProject(
     includeDatasourceQueries: true,
   })
   const projectDependencies = graph[projectId]?.dependencies || []
-  const [agents, workspaceApps, directMembers] = await Promise.all([
+  const directMembers = sortResources(graph[projectId]?.directMembers ?? [])
+  const [agents, workspaceApps] = await Promise.all([
     sdk.ai.agents.fetch(),
     sdk.workspaceApps.fetch(),
-    getDirectMembers(projectId),
   ])
   const included = new Set(projectDependencies.map(resource => resource.id))
   const excludedDependencies = getDependencies({ directMembers, graph }).filter(

@@ -27,6 +27,7 @@ import {
   DatabaseName,
   datasourceDescribe,
 } from "../../../integrations/tests/utils"
+import sdk from "../../../sdk"
 import { Expectations } from "../../../tests/utilities/api/base"
 import * as setup from "./utilities"
 
@@ -137,6 +138,44 @@ describe("/rowsActions", () => {
         expectations,
         testConfig
       )
+    )
+
+    it.each([
+      { competingName: "First", status: 201, names: ["First", "Second"] },
+      { competingName: "Second", status: 409, names: ["Second"] },
+    ])(
+      "handles a concurrent $competingName action without orphaning automations",
+      async ({ competingName, status, names }) => {
+        const create = sdk.automations.create
+        const spy = jest
+          .spyOn(sdk.automations, "create")
+          .mockImplementationOnce(async automation => {
+            await sdk.rowActions.create(tableId, { name: competingName })
+            return create(automation)
+          })
+        try {
+          await createRowAction(tableId, { name: "Second" }, { status })
+        } finally {
+          spy.mockRestore()
+        }
+        const { actions } = await config.api.rowAction.find(tableId)
+        expect(
+          Object.values(actions)
+            .map(action => action.name)
+            .sort()
+        ).toEqual(names)
+        await config.doInContext(config.getDevWorkspaceId(), async () => {
+          const automations = await sdk.automations.fetch()
+          expect(
+            automations
+              .filter(
+                a => _.get(a, "definition.trigger.inputs.tableId") === tableId
+              )
+              .map(a => a.name)
+              .sort()
+          ).toEqual(names)
+        })
+      }
     )
 
     it("creates new row actions for tables without existing actions", async () => {

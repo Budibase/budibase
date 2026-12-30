@@ -1,6 +1,7 @@
 import { context, docIds, HTTPError } from "@budibase/backend-core"
 import { helpers } from "@budibase/shared-core"
 import {
+  type AnyDocument,
   DocumentType,
   MAX_PROJECT_NAME_LENGTH,
   MAX_PROJECT_README_LENGTH,
@@ -155,30 +156,35 @@ async function clearAssignments(projectId: string) {
   const db = context.getWorkspaceDB()
   const rollbacks: Rollback[] = []
   const assignedDocs = await fetchAssignedProjectDocs(projectId)
-  const originals = assignedDocs.filter(
+  let originals = assignedDocs.filter(
     doc => doc._id && hasProject(doc, projectId)
   )
 
-  if (!originals.length) {
-    return rollbacks
-  }
-
   try {
-    const results = await db.bulkDocs(
-      originals.map(doc => removeProjectId(doc, projectId))
-    )
-    for (const [index, result] of results.entries()) {
-      if (result.error) {
-        continue
+    for (let attempt = 0; originals.length; attempt++) {
+      const results = await db.bulkDocs(
+        originals.map(doc => removeProjectId(doc, projectId))
+      )
+      for (const [index, result] of results.entries()) {
+        if (result.error) continue
+        const original = originals[index]
+        rollbacks.push(async () => {
+          await db.put({ ...original, _rev: result.rev })
+        })
       }
-      const original = originals[index]
-      rollbacks.push(async () => {
-        await db.put({ ...original, _rev: result.rev })
-      })
-    }
-
-    if (results.some(result => result.error)) {
-      throw new HTTPError("Failed to clear project assignments.", 500)
+      const failures = results.filter(result => result.error)
+      if (!failures.length) break
+      if (failures.some(result => result.error !== "conflict")) {
+        throw new HTTPError("Failed to clear project assignments.", 500)
+      }
+      if (attempt >= 2) {
+        throw new HTTPError("Failed to clear project assignments.", 409)
+      }
+      const latest = await db.getMultiple<AnyDocument>(
+        failures.map(result => result.id),
+        { allowMissing: true }
+      )
+      originals = latest.filter(doc => hasProject(doc, projectId))
     }
   } catch (err) {
     await rollbackAssignments(rollbacks)

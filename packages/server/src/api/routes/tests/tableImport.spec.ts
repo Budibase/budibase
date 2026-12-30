@@ -3,6 +3,7 @@ import { helpers } from "@budibase/shared-core"
 import { FieldType, JsonFieldSubType, Row, Table } from "@budibase/types"
 import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import { getRowParams } from "../../../db/utils"
+import sdk from "../../../sdk"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { basicTable } from "../../../tests/utilities/structures"
 import { withPublishLock } from "../../controllers/deploy"
@@ -166,6 +167,32 @@ describe("internal table row imports", () => {
     }
   )
 
+  it("merges options into a table changed after row reconciliation", async () => {
+    const table = await createTable()
+    const save = sdk.tables.internal.save
+    const spy = jest.replaceProperty(sdk.tables, "internal", {
+      ...sdk.tables.internal,
+      save: jest.fn(save).mockImplementationOnce(async (updated, opts) => {
+        const db = context.getWorkspaceDB()
+        const current = await db.get<Table>(table._id!)
+        await db.put({ ...current, name: "Concurrent change" })
+        return save(updated, opts)
+      }),
+    })
+    try {
+      await importRows("bulk", table, [{ name: "Imported", status: "Review" }])
+    } finally {
+      spy.restore()
+    }
+    const saved = await config.api.table.get(table._id!)
+    expect(saved.name).toBe("Concurrent change")
+    expect(saved.schema.status.constraints?.inclusion).toEqual([
+      "Done",
+      "Review",
+    ])
+    expect((await config.api.row.search(table._id!)).rows).toHaveLength(1)
+  })
+
   it("does not rewrite the table when an import adds no options", async () => {
     const table = await createTable()
     await config.api.table.import(table._id!, {
@@ -275,26 +302,28 @@ describe("internal table row imports", () => {
               : {}),
           },
         })
+        let importing: Promise<unknown> | undefined
         try {
           await helpers.withTimeout(5000, () => ready)
-          await helpers.withTimeout(5000, () =>
-            config.api.table.import(table._id!, {
-              identifierFields: ["name"],
-              rows: [
-                {
-                  name: "Existing",
-                  status: "Done",
-                  description: "Edited during import",
-                },
-                { name: "Imported", status: "Done" },
-              ],
-            })
-          )
+          const request = config.api.table.import(table._id!, {
+            identifierFields: ["name"],
+            rows: [
+              {
+                name: "Existing",
+                status: "Done",
+                description: "Edited during import",
+              },
+              { name: "Imported", status: "Done" },
+            ],
+          })
+          importing = request
+          await helpers.withTimeout(5000, () => request)
         } finally {
           releaseSave()
+          await Promise.allSettled([saving, importing])
           allDocs.mockRestore()
-          await saving
         }
+        await saving
 
         const savedTable = await config.api.table.get(table._id!)
         expect(savedTable.schema.status).toBeUndefined()

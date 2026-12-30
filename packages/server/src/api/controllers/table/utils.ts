@@ -1,4 +1,9 @@
-import { context, events, HTTPError } from "@budibase/backend-core"
+import {
+  context,
+  db as dbCore,
+  events,
+  HTTPError,
+} from "@budibase/backend-core"
 import { quotas } from "@budibase/pro"
 import {
   AutoFieldSubType,
@@ -293,43 +298,53 @@ export async function importInternalTableRows({
     }
   }
 
-  const currentTable = await db.get<Table>(tableId)
-  // Schema saves can finish their row cleanup while this import is writing.
-  const reconciledSchema = await reconcileImportedRows({
-    importedTable: { ...importedTable, schema: importedSchema },
-    currentTable,
-    rowIds: importedRows.map(row => row._id!),
-  })
-  let schemaChanged = false
-  for (const [name, importedColumn] of Object.entries(reconciledSchema)) {
-    const currentColumn = currentTable.schema[name]
-    if (
-      (importedColumn.type !== FieldType.OPTIONS &&
-        importedColumn.type !== FieldType.ARRAY) ||
-      currentColumn?.type !== importedColumn.type
-    ) {
-      continue
-    }
-    const existingValues = currentColumn.constraints?.inclusion || []
-    const addedValues = (importedColumn.constraints?.inclusion || []).filter(
-      value => !existingValues.includes(value)
-    )
-    if (addedValues.length) {
-      currentColumn.constraints = {
-        ...currentColumn.constraints,
-        inclusion: [...new Set([...existingValues, ...addedValues])].sort(),
+  for (let attempt = 0; ; attempt++) {
+    const currentTable = await db.get<Table>(tableId)
+    // Schema saves can finish their row cleanup while this import is writing.
+    const reconciledSchema = await reconcileImportedRows({
+      importedTable: { ...importedTable, schema: importedSchema },
+      currentTable,
+      rowIds: importedRows.map(row => row._id!),
+    })
+    let schemaChanged = false
+    for (const [name, importedColumn] of Object.entries(reconciledSchema)) {
+      const currentColumn = currentTable.schema[name]
+      if (
+        (importedColumn.type !== FieldType.OPTIONS &&
+          importedColumn.type !== FieldType.ARRAY) ||
+        currentColumn?.type !== importedColumn.type
+      ) {
+        continue
       }
-      schemaChanged = true
+      const existingValues = currentColumn.constraints?.inclusion || []
+      const addedValues = (importedColumn.constraints?.inclusion || []).filter(
+        value => !existingValues.includes(value)
+      )
+      if (addedValues.length) {
+        currentColumn.constraints = {
+          ...currentColumn.constraints,
+          inclusion: [...new Set([...existingValues, ...addedValues])].sort(),
+        }
+        schemaChanged = true
+      }
+    }
+    if (!schemaChanged) {
+      return currentTable
+    }
+    try {
+      const { table: savedTable } = await sdk.tables.internal.save(
+        currentTable,
+        {
+          tableId,
+          userId,
+          requireCurrentRevision: true,
+        }
+      )
+      return savedTable
+    } catch (error) {
+      if (attempt >= 2 || !dbCore.isDocumentConflictError(error)) throw error
     }
   }
-  if (!schemaChanged) {
-    return currentTable
-  }
-  const { table: savedTable } = await sdk.tables.internal.save(currentTable, {
-    tableId,
-    userId,
-  })
-  return savedTable
 }
 
 export async function reconcileImportedRows({

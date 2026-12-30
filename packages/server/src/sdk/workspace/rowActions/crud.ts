@@ -1,4 +1,10 @@
-import { context, docIds, HTTPError, utils } from "@budibase/backend-core"
+import {
+  context,
+  db as dbCore,
+  docIds,
+  HTTPError,
+  utils,
+} from "@budibase/backend-core"
 import {
   isViewId,
   automations as sharedAutomations,
@@ -76,19 +82,38 @@ export async function create(tableId: string, rowAction: { name: string }) {
     },
   })
 
-  doc.actions[newRowActionId] = {
+  const entry = {
     automationId: automation._id!,
     permissions: {
       table: { runAllowed: true },
       views: {},
     },
   }
-  await db.put(doc)
+  try {
+    for (let attempt = 0; ; attempt++) {
+      doc.actions[newRowActionId] = entry
+      try {
+        await db.put(doc)
+        break
+      } catch (error) {
+        if (attempt >= 2 || !dbCore.isDocumentConflictError(error)) throw error
+        doc = await db.get<TableRowActions>(rowActionsId)
+        await ensureUniqueAndThrow(doc, action.name)
+      }
+    }
+  } catch (error) {
+    try {
+      await automations.remove(automation._id!, automation._rev!)
+    } catch (cleanupError) {
+      console.log("Failed to remove row action automation", cleanupError)
+    }
+    throw error
+  }
 
   return {
     id: newRowActionId,
     name: automation.name,
-    ...doc.actions[newRowActionId],
+    ...entry,
   }
 }
 

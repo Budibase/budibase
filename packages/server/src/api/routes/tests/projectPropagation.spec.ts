@@ -296,31 +296,48 @@ describe("explicit project membership", () => {
       ).toContain("Other app")
     })
 
-    it("keeps a concurrent project assignment when a table save refreshes its revision", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const table = await config.api.table.save(basicTable())
-      const getTable = sdk.tables.getTable
-      const read = jest
-        .spyOn(sdk.tables, "getTable")
-        .mockImplementationOnce(async id => {
-          const previous = await getTable(id)
-          await assignResourceWithoutDependencies({
-            resourceId: table._id!,
-            projectIds: [project._id],
-          })
-          return previous
+    it.each([
+      { request: "omitted", status: 200 },
+      { request: "changed", status: 409 },
+      { request: "cleared", status: 409 },
+    ])(
+      "preserves a concurrent assignment with $request project IDs on table save",
+      async ({ request, status }) => {
+        const { project } = await config.api.project.create({
+          name: "Operations",
         })
-      try {
-        await config.api.table.save(table)
-      } finally {
-        read.mockRestore()
+        const { project: other } = await config.api.project.create({
+          name: "Support",
+        })
+        const requestedIds: Record<string, string[] | undefined> = {
+          changed: [project._id],
+          cleared: [],
+        }
+        const table = await config.api.table.save(basicTable())
+        const getTable = sdk.tables.getTable
+        const read = jest
+          .spyOn(sdk.tables, "getTable")
+          .mockImplementationOnce(async id => {
+            const previous = await getTable(id)
+            await assignResourceWithoutDependencies({
+              resourceId: table._id!,
+              projectIds: [other._id],
+            })
+            return previous
+          })
+        try {
+          await config.api.table.save(
+            { ...table, projectIds: requestedIds[request] },
+            { status }
+          )
+        } finally {
+          read.mockRestore()
+        }
+        expect((await config.api.table.get(table._id!)).projectIds).toEqual([
+          other._id,
+        ])
       }
-      expect((await config.api.table.get(table._id!)).projectIds).toEqual([
-        project._id,
-      ])
-    })
+    )
 
     it("cannot restore a deleted project from a stale agent update", async () => {
       const { project } = await config.api.project.create({

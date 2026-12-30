@@ -75,6 +75,7 @@ export async function save(
     rowsToImport?: Row[]
     renaming?: RenameColumn
     isImport?: boolean
+    requireCurrentRevision?: boolean
     skipDefinitionRebuildLock?: boolean
   }
 ) {
@@ -84,6 +85,9 @@ export async function save(
   let oldTable: Table | undefined
   if (opts?.tableId) {
     oldTable = await getTable(opts.tableId)
+    if (opts.requireCurrentRevision && table._rev !== oldTable._rev) {
+      throw new HTTPError("Table changed while saving.", 409)
+    }
   }
 
   // check all types are correct

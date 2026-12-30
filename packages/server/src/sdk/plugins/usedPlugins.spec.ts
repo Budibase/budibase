@@ -162,40 +162,50 @@ describe("usedPlugins", () => {
       expect(context.getWorkspaceDB).not.toHaveBeenCalled()
     })
 
-    it("preserves plugins added by another screen save on a metadata conflict", async () => {
-      const existing = { _id: "plugin_existing", name: "existing" }
-      const plugin = {
-        _id: dbCore.generatePluginID("chart"),
-        name: "chart",
-        schema: { type: PluginType.COMPONENT },
+    it.each([
+      { name: "chart", writes: 1, expected: ["chart"] },
+      { name: "existing", writes: 2, expected: ["existing", "chart"] },
+    ])(
+      "refreshes after another screen adds $name on a metadata conflict",
+      async ({ name, writes, expected }) => {
+        const existing = { _id: dbCore.generatePluginID(name), name }
+        const plugin = {
+          _id: dbCore.generatePluginID("chart"),
+          name: "chart",
+          schema: { type: PluginType.COMPONENT },
+        }
+        const workspaceDB = {
+          get: jest
+            .fn()
+            .mockResolvedValueOnce({ usedPlugins: [] })
+            .mockResolvedValueOnce({ usedPlugins: [existing] }),
+          put: jest
+            .fn()
+            .mockRejectedValueOnce({ status: 409 })
+            .mockResolvedValue({ ok: true }),
+        }
+        jest
+          .mocked(context.getWorkspaceDB)
+          .mockImplementation(jest.fn().mockReturnValue(workspaceDB))
+        const globalDB = {
+          allDocs: jest.fn().mockResolvedValue({ rows: [{ doc: plugin }] }),
+        }
+        jest
+          .mocked(tenancy.getGlobalDB)
+          .mockImplementation(jest.fn().mockReturnValue(globalDB))
+        const refresh = await addUsedPluginsForScreen(
+          { _component: "plugin/chart", _styles: {}, _instanceName: "Chart" },
+          "ws_1"
+        )
+        expect(refresh).toBe(true)
+        expect(workspaceDB.put).toHaveBeenCalledTimes(writes)
+        expect(workspaceDB.put).toHaveBeenLastCalledWith({
+          usedPlugins: expected.map(name =>
+            expect.objectContaining({ _id: dbCore.generatePluginID(name) })
+          ),
+        })
       }
-      const workspaceDB = {
-        get: jest
-          .fn()
-          .mockResolvedValueOnce({ usedPlugins: [] })
-          .mockResolvedValueOnce({ usedPlugins: [existing] }),
-        put: jest
-          .fn()
-          .mockRejectedValueOnce({ status: 409 })
-          .mockResolvedValue({ ok: true }),
-      }
-      jest
-        .mocked(context.getWorkspaceDB)
-        .mockImplementation(jest.fn().mockReturnValue(workspaceDB))
-      const globalDB = {
-        allDocs: jest.fn().mockResolvedValue({ rows: [{ doc: plugin }] }),
-      }
-      jest
-        .mocked(tenancy.getGlobalDB)
-        .mockImplementation(jest.fn().mockReturnValue(globalDB))
-      await addUsedPluginsForScreen(
-        { _component: "plugin/chart", _styles: {}, _instanceName: "Chart" },
-        "ws_1"
-      )
-      expect(workspaceDB.put).toHaveBeenLastCalledWith({
-        usedPlugins: [existing, expect.objectContaining({ _id: plugin._id })],
-      })
-    })
+    )
 
     it("adds missing plugin, saves metadata, and invalidates cache", async () => {
       const props: ScreenProps = {

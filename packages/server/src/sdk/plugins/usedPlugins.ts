@@ -105,7 +105,8 @@ export async function addUsedPluginsForScreen(
         }
       })
 
-      if (!pluginAdded) return false
+      // A competing save may have added the same plugin since our first read.
+      if (!pluginAdded) return attempt > 0
       application.usedPlugins = usedPlugins
       try {
         await db.put(application)

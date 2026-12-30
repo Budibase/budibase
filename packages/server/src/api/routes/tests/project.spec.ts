@@ -23,6 +23,7 @@ import {
   ToolExecutionPrincipal,
   type Automation,
   type Datasource,
+  type Table,
   type EmailTrigger,
   type EmailTriggerInputs,
   type ImportProjectResponse,
@@ -906,6 +907,27 @@ describe("/projects", () => {
     })
   })
 
+  it("preserves concurrent table edits when retrying project cleanup", async () => {
+    const project = await createAssignedProject()
+    const table = await createAssignedInternalTable(project._id)
+    const bulkDocs = DatabaseImpl.prototype.bulkDocs
+    const spy = jest
+      .spyOn(DatabaseImpl.prototype, "bulkDocs")
+      .mockImplementationOnce(async function (this: DatabaseImpl, docs) {
+        const current = await this.get<Table>(table._id!)
+        await this.put({ ...current, name: "Concurrent edit" })
+        return bulkDocs.call(this, docs)
+      })
+    try {
+      await config.api.project.delete(project._id, project._rev)
+    } finally {
+      spy.mockRestore()
+    }
+    const saved = await config.api.table.get(table._id!)
+    expect(saved.name).toBe("Concurrent edit")
+    expect(saved.projectIds).toBeUndefined()
+  })
+
   it("restores assignments when project cleanup fails after partial cleanup", async () => {
     const project = await createAssignedProject()
     const workspaceApp = await createAssignedWorkspaceApp(project._id)
@@ -922,7 +944,7 @@ describe("/projects", () => {
             } else {
               results.push({
                 id: doc._id!,
-                error: "conflict",
+                error: "forbidden",
                 reason: "cleanup failed",
               })
             }
@@ -1875,6 +1897,36 @@ describe("/projects", () => {
       )
     }
   )
+
+  it("excludes assignments made after export dependency analysis from the index", async () => {
+    const project = await createAssignedProject()
+    const member = await createAssignedInternalTable(project._id)
+    const late = await config.api.table.save(basicTable())
+    const resourcesApi = sdk.resources.getResourcesInfo
+    const resources = jest.replaceProperty(sdk, "resources", {
+      ...sdk.resources,
+      getResourcesInfo: async options => {
+        const graph = await resourcesApi(options)
+        await context
+          .getWorkspaceDB()
+          .put({ ...late, projectIds: [project._id] })
+        return graph
+      },
+    })
+    try {
+      const files = await readTarEntries(
+        await config.api.project.export(project._id)
+      )
+      const index: ProjectPackageDependencyIndex = JSON.parse(
+        files.get("dependency-index.json")!.toString()
+      )
+      expect(index.directMembers.map(resource => resource.id)).toEqual([
+        member._id,
+      ])
+    } finally {
+      resources.restore()
+    }
+  })
 
   it("exports and remaps external tables through their assigned datasource", async () => {
     const { project } = await config.api.project.create({

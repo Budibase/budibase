@@ -189,16 +189,8 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
     assertTableId(table._id)
   }
   ctx.request.body = table
-  let previousTable: Table | undefined
-  if (!isExternalTable(table)) {
-    if (table._id) {
-      previousTable = await sdk.tables.getTable(table._id)
-      table._rev = previousTable._rev
-    }
-    table.projectIds = await sdk.projects.resolveUpdatedProjectIds({
-      projectIds: table.projectIds,
-      currentProjectIds: previousTable?.projectIds,
-    })
+  if (!isExternalTable(table) && !table._id) {
+    table.projectIds = await sdk.projects.resolveProjectIds(table.projectIds)
   }
   const result = await persistTable(ctx)
   let { savedTable } = result

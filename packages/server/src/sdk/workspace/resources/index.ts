@@ -58,7 +58,7 @@ export { getResourceType } from "./utils"
 
 export type ResourceDependencyGraph = Record<
   string,
-  { dependencies: UsedResource[] }
+  { dependencies: UsedResource[]; directMembers?: UsedResource[] }
 >
 
 export interface GetResourcesInfoOptions {
@@ -107,7 +107,7 @@ export async function analyseResourceDependencies({
   const projects = includeProjects ? await sdk.projects.fetch() : []
   const workspaceApps = await sdk.workspaceApps.fetch()
 
-  const dependencies: Record<string, { dependencies: UsedResource[] }> = {}
+  const dependencies: ResourceDependencyGraph = {}
   const addDependency = (forResource: string, dependency: UsedResource) => {
     dependencies[forResource] ??= { dependencies: [] }
     if (
@@ -473,6 +473,9 @@ export async function analyseResourceDependencies({
           ),
       ]
 
+      if (exportSelection?.projectId === project._id) {
+        dependencies[project._id].directMembers = directMembers
+      }
       addDependencies(project._id, directMembers)
       const directDatasourceIds = new Set(
         directMembers
