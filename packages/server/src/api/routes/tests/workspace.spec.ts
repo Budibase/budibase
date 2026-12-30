@@ -9,6 +9,7 @@ import {
   events,
   objectStore,
   roles,
+  withEnv as withCoreEnv,
 } from "@budibase/backend-core"
 import { mocks, structures } from "@budibase/backend-core/tests"
 import { quotas } from "@budibase/pro"
@@ -2020,6 +2021,115 @@ describe("/applications", () => {
   })
 
   describe("manage client library version", () => {
+    const setStoredVersion = async (version: string) => {
+      await config.doInContext(workspace.appId, async () => {
+        const metadata = await sdk.workspaces.metadata.get()
+        await context.getWorkspaceDB().put({ ...metadata, version })
+      })
+    }
+
+    const loadPackage = (version: string) =>
+      withCoreEnv({ VERSION: version }, () =>
+        config.api.workspace.getAppPackage(workspace.appId)
+      )
+
+    it.each(["3.24.0", "3.24.0-cloud.1", "4.6.0"])(
+      "tracks the server bundle across upgrades from %s",
+      async version => {
+        await setStoredVersion(version)
+        const before = await loadPackage("4.6.0")
+        const after = await loadPackage("4.7.0-cloud.1")
+        expect(before.clientLibPath).toContain(
+          "/api/assets/global/client?version=4.6.0"
+        )
+        expect(after.clientLibPath).toBe(
+          `/api/assets/global/client?${after.clientCacheKey}`
+        )
+        expect(after.clientCacheKey).toContain("version=4.7.0-cloud.1")
+        expect(after.application).toMatchObject({
+          version: "4.7.0-cloud.1",
+          upgradableVersion: "4.7.0-cloud.1",
+          features: { skeletonLoader: true },
+        })
+      }
+    )
+
+    it("uses the same bundled assets in preview, published apps and microfrontends", async () => {
+      mocks.licenses.useMicrofrontend()
+      await setStoredVersion("3.24.0")
+      await config.publish()
+      const headers = config.defaultHeaders()
+      delete headers[Header.WORKSPACE_ID]
+      const appPath = `/app${config.getProdWorkspace().url}`
+      await withCoreEnv({ VERSION: "4.7.0" }, async () => {
+        const pkg = await config.api.workspace.getAppPackage(workspace.appId)
+        const preview = await setup
+          .getRequest()
+          .get(`/app/${workspace.appId}/preview`)
+          .set(config.defaultHeaders())
+          .expect(200)
+        const published = await setup
+          .getRequest()
+          .get(appPath)
+          .set(headers)
+          .expect(200)
+        const bootstrap = await config.api.workspace.getMicrofrontendBootstrap(
+          appPath,
+          { publicUser: true }
+        )
+        expect(pkg.clientLibPath).toContain(
+          "/api/assets/global/client?version=4.7.0"
+        )
+        expect(preview.body.clientLibPath).toBe(pkg.clientLibPath)
+        expect(published.body.clientLibPath).toBe(pkg.clientLibPath)
+        expect(bootstrap.clientLibPath).toBe(pkg.clientLibPath)
+      })
+    })
+
+    it("keeps the pinned bundle and offers a manual upgrade below the cutoff", async () => {
+      await setStoredVersion("3.23.47")
+      const before = await loadPackage("4.6.0")
+      const after = await loadPackage("4.7.0")
+      expect(after.clientLibPath).toBe(before.clientLibPath)
+      expect(after.clientLibPath).toContain(
+        `/api/assets/${workspace.appId}/client?version=3.23.47`
+      )
+      expect(after.application).toMatchObject({
+        version: "3.23.47",
+        upgradableVersion: "4.7.0",
+      })
+    })
+
+    it("tracks the server bundle after a manual upgrade", async () => {
+      await setStoredVersion("3.23.47")
+      await withCoreEnv({ VERSION: "4.6.0" }, () =>
+        config.api.workspace.updateClient(workspace.appId)
+      )
+      const pkg = await loadPackage("4.7.0")
+      expect(pkg.clientLibPath).toContain(
+        "/api/assets/global/client?version=4.7.0"
+      )
+    })
+
+    it("returns to the original pinned client on revert", async () => {
+      await setStoredVersion("3.23.47")
+      await withCoreEnv({ VERSION: "4.6.0" }, async () => {
+        await config.api.workspace.updateClient(workspace.appId)
+        await config.api.workspace.revertClient(workspace.appId)
+      })
+      const pkg = await loadPackage("4.7.0")
+      expect(pkg.clientLibPath).toContain(
+        `/api/assets/${workspace.appId}/client?version=3.23.47`
+      )
+    })
+
+    it("creates workspaces without a private copy of the bundled client", async () => {
+      const app = await withCoreEnv({ VERSION: "4.7.0" }, () =>
+        config.api.workspace.create({ name: generateAppName() })
+      )
+      expect(await getAppObjectStorageEtags(app.appId)).toEqual({})
+    })
+
     it("should be able to update the app client library version", async () => {
       await config.api.workspace.updateClient(workspace.appId)
       expect(events.app.versionUpdated).toHaveBeenCalledTimes(1)

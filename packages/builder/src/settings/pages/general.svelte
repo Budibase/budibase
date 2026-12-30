@@ -205,7 +205,7 @@
         The workspace is currently using version
         <strong>{displayedVersion}</strong>.
         <br />
-        You're running the latest!
+        The client updates automatically with Budibase.
       </Body>
       {#if revertAvailable}
         <div class="buttons">

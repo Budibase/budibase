@@ -1,7 +1,13 @@
 import path from "path"
 import { join } from "path"
 import { cache, db, objectStore } from "@budibase/backend-core"
-import { FieldType, type Row, type RowAttachment } from "@budibase/types"
+import {
+  DocumentType,
+  type Workspace,
+  FieldType,
+  type Row,
+  type RowAttachment,
+} from "@budibase/types"
 import sdk from "../../../sdk"
 import { getAppObjectStorageEtags } from "../../../tests/utilities/objectStore"
 import * as setup from "./utilities"
@@ -28,6 +34,144 @@ describe("/applications/:appId/import", () => {
 
   beforeEach(async () => {
     await config.newTenant()
+  })
+
+  describe("published client assets", () => {
+    const pinned = "3.23.47"
+    const bundled = "3.24.0-cloud.1"
+
+    const setVersion = async (version: string) => {
+      const workspaceDb = db.getDB(config.getDevWorkspaceId())
+      const workspace = await workspaceDb.get<Workspace>(
+        DocumentType.WORKSPACE_METADATA
+      )
+      await workspaceDb.put({ ...workspace, version })
+    }
+
+    const storeClient = async (version: string) => {
+      for (const file of [
+        "budibase-client.js",
+        "manifest.json",
+        "chunks/shared.js",
+      ]) {
+        await objectStore.upload({
+          bucket: objectStore.ObjectStoreBuckets.APPS,
+          filename: `${config.getProdWorkspaceId()}/${file}`,
+          body: Buffer.from(version),
+          type: "application/javascript",
+        })
+      }
+    }
+
+    const importWorkspace = (exportPath: string) =>
+      request
+        .post(`/api/applications/${config.getDevWorkspaceId()}/import`)
+        .attach("appExport", exportPath)
+        .set(config.defaultHeaders())
+
+    const prepareImport = async ({
+      source,
+      destination,
+      includeClient = true,
+    }: {
+      source: string
+      destination: string
+      includeClient?: boolean
+    }) => {
+      await setVersion(source)
+      if (includeClient) {
+        await storeClient(source)
+      }
+      const path = await sdk.backups.exportWorkspace(
+        config.getDevWorkspaceId(),
+        { tar: true }
+      )
+      const sourceAssets = await getAppObjectStorageEtags(
+        config.getDevWorkspaceId()
+      )
+      await config.createWorkspace()
+      await setVersion(destination)
+      await config.publish()
+      if (destination === pinned) {
+        await storeClient(destination)
+      }
+      const id = config.getDevWorkspaceId()
+      const before = await getAppObjectStorageEtags(id)
+      return { id, path, sourceAssets, before }
+    }
+
+    it.each([
+      [bundled, pinned, false],
+      [bundled, pinned, true],
+      [bundled, bundled, true],
+    ] as const)(
+      "serves %s from the bundle without changing %s assets (includes client: %s)",
+      async (source, destination, includeClient) => {
+        const { id, path, before } = await prepareImport({
+          source,
+          destination,
+          includeClient,
+        })
+        await importWorkspace(path).expect(200)
+        expect(await getAppObjectStorageEtags(id)).toEqual(before)
+        const published = await db
+          .getDB(config.getProdWorkspaceId())
+          .get<Workspace>(DocumentType.WORKSPACE_METADATA)
+        expect(published.version).toBe(destination)
+        const preview = await config.api.workspace.getAppPackage(id)
+        expect(preview.clientLibPath).toContain("/api/assets/global/client?")
+      }
+    )
+
+    it("keeps the applied version when both clients are pinned", async () => {
+      const { id, path, before } = await prepareImport({
+        source: "3.22.0",
+        destination: pinned,
+      })
+      await importWorkspace(path).expect(200)
+      expect(await getAppObjectStorageEtags(id)).toEqual(before)
+      const preview = await config.api.workspace.getAppPackage(id)
+      expect(preview.application.version).toBe(pinned)
+    })
+
+    it("imports a pinned client while the published workspace keeps using the bundled client", async () => {
+      const { id, path, sourceAssets } = await prepareImport({
+        source: pinned,
+        destination: bundled,
+      })
+      await importWorkspace(path).expect(200)
+      expect(await getAppObjectStorageEtags(id)).toEqual(sourceAssets)
+      const published = await config.withProdApp(() =>
+        config.api.workspace.getAppPackage(config.getProdWorkspaceId())
+      )
+      expect(published.clientLibPath).toContain("/api/assets/global/client?")
+      const preview = await config.api.workspace.getAppPackage(id)
+      expect(preview.application.version).toBe(pinned)
+      const deployed = await config.publish()
+      expect(deployed.version).toBe(pinned)
+    })
+
+    it("preserves published files when the workspace write fails after uploading assets", async () => {
+      const { id, path, before } = await prepareImport({
+        source: bundled,
+        destination: pinned,
+      })
+      const original = DatabaseImpl.prototype.bulkDocs
+      const spy = jest
+        .spyOn(DatabaseImpl.prototype, "bulkDocs")
+        .mockImplementation(async function (this: DatabaseImpl, docs) {
+          if (this.name === id) {
+            throw new Error("Workspace write failed")
+          }
+          return original.call(this, docs)
+        })
+      try {
+        await importWorkspace(path).expect(500)
+        expect(await getAppObjectStorageEtags(id)).toEqual(before)
+      } finally {
+        spy.mockRestore()
+      }
+    })
   })
 
   it("should be able to perform an old import", async () => {

@@ -3,6 +3,7 @@ import {
   db as dbCore,
   DesignDocuments,
   HTTPError,
+  objectStore,
 } from "@budibase/backend-core"
 import {
   Database,
@@ -12,6 +13,7 @@ import {
   RowValue,
   Workspace,
 } from "@budibase/types"
+import { usesBundledClient } from "../../../utilities/fileSystem/clientVersion"
 import { getWorkspaceMigrationCacheKey } from "../../../workspaceMigrations"
 import { processMigrations } from "../../../workspaceMigrations/migrationsProcessor"
 import backups from "../backups"
@@ -55,6 +57,8 @@ async function getNewWorkspaceMetadata(
       scripts: tempMetadata.scripts,
       type: tempMetadata.type,
       version: tempMetadata.version,
+      revertableVersion: undefined,
+      revertToStoredClient: undefined,
     }
   } catch (err: any) {
     throw new Error(
@@ -188,10 +192,29 @@ export async function updateWithExport(
       },
     }
 
+    const prodId = dbCore.getProdWorkspaceID(devId)
+    const published = (await dbCore.dbExists(prodId))
+      ? await dbCore
+          .getDB(prodId)
+          .tryGet<Workspace>(DocumentType.WORKSPACE_METADATA)
+      : undefined
+    const hasPinnedClient =
+      !!published &&
+      !usesBundledClient(published.version) &&
+      (await objectStore.objectExists(
+        objectStore.ObjectStoreBuckets.APPS,
+        objectStore.clientLibraryPath(prodId)
+      ))
     await backups.importApp(devId, tempDb, template, {
+      preserveClientAssets: version =>
+        hasPinnedClient || usesBundledClient(version),
       updateAttachmentColumns: true,
     })
     const newMetadata = await getNewWorkspaceMetadata(tempDb, workspaceDb)
+    // Two pinned clients share one storage path. Keep the version in sync with the files.
+    if (hasPinnedClient && !usesBundledClient(newMetadata.version)) {
+      newMetadata.version = published.version
+    }
     // get the documents to copy
     const toUpdate = await getImportableDocuments(tempDb)
     // clear out the old documents

@@ -1,5 +1,6 @@
 export * from "./app"
 export * from "./clientLibrary"
+export * from "./clientVersion"
 export * from "./filesystem"
 export * from "./plugin"
 export * from "./template"

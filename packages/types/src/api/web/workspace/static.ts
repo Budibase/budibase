@@ -10,6 +10,7 @@ export type ServeAppResponse = string | ServeAppWorkspaceResponse
 
 interface BuilderPreview extends Workspace {
   builderPreview: boolean
+  clientLibPath: string
 }
 
 export type ServeBuilderPreviewResponse = BuilderPreview | string

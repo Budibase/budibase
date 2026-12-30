@@ -1,26 +1,10 @@
-import { context, env, objectStore } from "@budibase/backend-core"
-import fs from "fs"
+import { context, objectStore } from "@budibase/backend-core"
 import { join } from "path"
 import { ObjectStoreBuckets } from "../../constants"
-import environment from "../../environment"
 import { budibaseTempDir } from "../budibaseDir"
-import { deleteFolderFileSystem, TOP_LEVEL_PATH } from "./filesystem"
+import { getBundledManifest, usesBundledClient } from "./clientVersion"
+import { deleteFolderFileSystem } from "./filesystem"
 import { shouldServeLocally, updateClientLibrary } from "./clientLibrary"
-
-export const NODE_MODULES_PATH = join(TOP_LEVEL_PATH, "node_modules")
-
-/**
- * Uploads the latest client library to the object store.
- * @param appId The ID of the app which is being created.
- * @return once promise completes app resources should be ready in object store.
- */
-export const uploadAppFiles = async (appId: string) => {
-  if (env.isTest() && !environment.UPLOAD_APPS_FILES_ON_TEST) {
-    // We don't need the real data on tests, and parallel workspace creation is making all tests really slow
-    return
-  }
-  await updateClientLibrary(appId)
-}
 
 /**
  * Removes all of the assets created for an app in the object store.
@@ -32,27 +16,20 @@ export const deleteAppFiles = async (appId: string) => {
 }
 
 /**
- * Retrieves component libraries from object store (or tmp symlink if in local)
+ * Pinned workspaces keep their stored manifest until a manual upgrade.
  */
-export const getComponentLibraryManifest = async (library: string) => {
+export const getComponentLibraryManifest = async ({
+  library,
+  version,
+}: {
+  library: string
+  version: string
+}) => {
   const appId = context.getWorkspaceId()
   const filename = "manifest.json"
 
-  if (await shouldServeLocally()) {
-    const paths = [
-      join(TOP_LEVEL_PATH, "packages/client", filename),
-      join(process.cwd(), "client", filename),
-    ]
-    for (let path of paths) {
-      if (fs.existsSync(path)) {
-        // always load from new so that updates are refreshed
-        delete require.cache[require.resolve(path)]
-        return require(path)
-      }
-    }
-    throw new Error(
-      `Unable to find ${filename} in development environment (may need to build).`
-    )
+  if (usesBundledClient(version) || (await shouldServeLocally())) {
+    return getBundledManifest()
   }
 
   if (!appId) {

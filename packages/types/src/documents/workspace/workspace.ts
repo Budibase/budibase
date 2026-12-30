@@ -19,6 +19,8 @@ export interface Workspace extends Document {
   theme?: Theme
   customTheme?: AppCustomTheme
   revertableVersion?: string
+  /** Manual upgrades to the bundled client leave the pinned files in place. */
+  revertToStoredClient?: boolean
   lockedBy?: User
   sessions?: SocketSession[]
   /** @deprecated use workspace app navigation instead */

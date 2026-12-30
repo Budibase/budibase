@@ -6,10 +6,6 @@ jest.mock("@budibase/backend-core", () => {
       ...actual.context,
       getWorkspaceId: jest.fn(),
     },
-    env: {
-      ...actual.env,
-      isTest: jest.fn(),
-    },
     objectStore: {
       ...actual.objectStore,
       deleteFolder: jest.fn(),
@@ -17,19 +13,6 @@ jest.mock("@budibase/backend-core", () => {
     },
   }
 })
-
-jest.mock("../../../environment", () => ({
-  __esModule: true,
-  default: {
-    UPLOAD_APPS_FILES_ON_TEST: false,
-  },
-  UPLOAD_APPS_FILES_ON_TEST: false,
-}))
-
-jest.mock("../filesystem", () => ({
-  TOP_LEVEL_PATH: "/mock/top/level/path",
-  deleteFolderFileSystem: jest.fn(),
-}))
 
 jest.mock("../clientLibrary", () => ({
   shouldServeLocally: jest.fn(),
@@ -66,15 +49,25 @@ describe("getComponentLibraryManifest", () => {
     jest.restoreAllMocks()
   })
 
+  it("reads the bundled manifest without consulting stored assets", async () => {
+    const result = await getComponentLibraryManifest({
+      library: "@budibase/standard-components",
+      version: "3.24.0-cloud.1",
+    })
+    expect(result.features.skeletonLoader).toBe(true)
+    expect(mockedObjectStore.retrieve).not.toHaveBeenCalled()
+  })
+
   it("loads a legacy manifest without updating the client library", async () => {
     const manifest = { Button: { name: "Button" } }
     mockedObjectStore.retrieve
       .mockRejectedValueOnce(noSuchKey())
       .mockResolvedValueOnce(JSON.stringify(manifest))
 
-    const result = await getComponentLibraryManifest(
-      "@budibase/standard-components"
-    )
+    const result = await getComponentLibraryManifest({
+      library: "@budibase/standard-components",
+      version: "3.23.47",
+    })
 
     expect(result).toEqual(manifest)
     expect(mockedObjectStore.retrieve).toHaveBeenCalledWith(
@@ -91,9 +84,10 @@ describe("getComponentLibraryManifest", () => {
       .mockRejectedValueOnce(noSuchKey())
     mockedUpdateClientLibrary.mockResolvedValue(manifest)
 
-    const result = await getComponentLibraryManifest(
-      "@budibase/standard-components"
-    )
+    const result = await getComponentLibraryManifest({
+      library: "@budibase/standard-components",
+      version: "3.23.47",
+    })
 
     expect(result).toEqual(manifest)
     expect(mockedUpdateClientLibrary).toHaveBeenCalledWith("app_dev_123")

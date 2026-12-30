@@ -4,7 +4,7 @@ import { DocumentType, Workspace } from "@budibase/types"
 import path from "path"
 import * as tar from "tar"
 import tk from "timekeeper"
-import { withEnv } from "../../../environment"
+import { updateClientLibrary } from "../../../utilities/fileSystem"
 import sdk from "../../../sdk"
 import * as setup from "./utilities"
 import { checkBuilderEndpoint } from "./utilities/TestFunctions"
@@ -21,7 +21,7 @@ describe("/backups", () => {
   beforeEach(async () => {
     tk.reset()
     jest.clearAllMocks()
-    await withEnv({ UPLOAD_APPS_FILES_ON_TEST: "1" }, () => config.init())
+    await config.init()
   })
 
   describe("/api/backups/export", () => {
@@ -63,6 +63,8 @@ describe("/backups", () => {
     }
 
     beforeEach(async () => {
+      // Legacy exports include the pinned bundle and its chunks.
+      await updateClientLibrary(config.getDevWorkspaceId())
       const table = await config.api.table.save(
         setup.structures.basicTableWithAttachmentField()
       )
