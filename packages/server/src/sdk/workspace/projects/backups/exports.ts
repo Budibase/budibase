@@ -139,6 +139,9 @@ function getDependencies({
 }
 
 export async function getProjectDependencies(projectId: string) {
+  if (!(await sdk.projects.get(projectId))) {
+    throw new HTTPError(`Project with id '${projectId}' not found.`, 404)
+  }
   const [graph, directMembers] = await Promise.all([
     sdk.resources.analyseResourceDependencies({
       includeProjects: false,

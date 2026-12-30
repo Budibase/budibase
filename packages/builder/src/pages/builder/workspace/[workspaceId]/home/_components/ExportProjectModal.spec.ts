@@ -47,12 +47,14 @@ describe("Project export", () => {
     )
   })
   it("blocks export when dependencies cannot be loaded", async () => {
-    render(ExportProjectModal, {
-      projects,
-      loadDependencies: vi.fn().mockRejectedValue(new Error("Failed")),
-    })
+    const loadDependencies = vi.fn().mockRejectedValue(new Error("Failed"))
+    render(ExportProjectModal, { projects, loadDependencies })
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Export" })).toBeDisabled()
+      expect(loadDependencies).toHaveBeenCalledWith("project_one")
     )
+    await waitFor(() =>
+      expect(screen.queryByText(/Loading dependencies/)).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("button", { name: "Export" })).toBeDisabled()
   })
 })

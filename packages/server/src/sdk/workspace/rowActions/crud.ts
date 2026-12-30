@@ -102,12 +102,16 @@ export async function create(tableId: string, rowAction: { name: string }) {
       }
     }
   } catch (error) {
-    try {
-      await automations.remove(automation._id!, automation._rev!)
-    } catch (cleanupError) {
-      console.log("Failed to remove row action automation", cleanupError)
+    // A lost response can hide a successful write. Verify before deleting its automation.
+    const persisted = await getAllForTable(tableId)
+    if (persisted?.actions[newRowActionId]?.automationId !== automation._id) {
+      try {
+        await automations.remove(automation._id!, automation._rev!)
+      } catch (cleanupError) {
+        console.log("Failed to remove row action automation", cleanupError)
+      }
+      throw error
     }
-    throw error
   }
 
   return {

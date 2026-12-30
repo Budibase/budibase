@@ -339,7 +339,6 @@ export function screenValidator() {
   return auth.joiValidator.body(
     Joi.object({
       name: Joi.string().required(),
-      projectIds: Joi.any().strip(),
       showNavigation: OPTIONAL_BOOLEAN,
       width: OPTIONAL_STRING,
       routing: Joi.object({

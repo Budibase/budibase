@@ -1780,6 +1780,13 @@ describe("/projects", () => {
     })
   })
 
+  it("returns 404 when loading dependencies for an unknown project", async () => {
+    await config.api.project.dependencies("project_missing", {
+      status: 404,
+      body: { message: "Project with id 'project_missing' not found." },
+    })
+  })
+
   it("returns 404 when exporting an unknown project", async () => {
     await config.api.project.export("project_missing", undefined, {
       status: 404,

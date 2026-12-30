@@ -33,6 +33,8 @@ export async function save(
 ) {
   const { navigationLinkLabel, ...screen } = ctx.request.body
 
+  if ("projectIds" in screen) delete screen.projectIds
+
   if (screen._id) {
     assertDocumentIdType(screen._id, DocumentType.SCREEN)
   }

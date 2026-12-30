@@ -109,6 +109,10 @@ describe("Project package ownership", () => {
     const imported = await config.api.project.import(archive)
     expect(imported.resources.query).toHaveLength(1)
     expect(imported.resources.datasource).toHaveLength(1)
+    const datasource = await config.api.datasource.get(
+      imported.resources.datasource![0]
+    )
+    expect(datasource.projectIds).toBeUndefined()
     expect(imported.requirements).toContainEqual(
       expect.objectContaining({
         type: "datasource_secrets",

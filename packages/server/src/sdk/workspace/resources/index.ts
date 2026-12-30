@@ -84,9 +84,10 @@ export function collectTransitiveResourceDependencies({
   if (seen.has(resourceId)) return []
   seen.add(resourceId)
   return (graph[resourceId]?.dependencies || []).flatMap(dependency => {
-    if (seen.has(dependency.id) || (include && !include(dependency))) return []
+    if (seen.has(dependency.id)) return []
+    // An unchecked dependency can still lead to a selected descendant.
     return [
-      dependency,
+      ...(!include || include(dependency) ? [dependency] : []),
       ...collectTransitiveResourceDependencies({
         graph,
         resourceId: dependency.id,
@@ -495,9 +496,12 @@ export async function analyseResourceDependencies({
               ...exportSelection.dependencyIds,
             ])
           : undefined
-      // Queries and row actions travel with their owner, even when it is a dependency.
+      // Child resources travel with their owner, even when it is a dependency.
       const ownerIds = new Map<string, string>()
       if (selected) {
+        for (const screen of screens) {
+          if (screen._id) ownerIds.set(screen._id, screen.workspaceAppId)
+        }
         for (const datasource of datasources) {
           if (datasource._id === INTERNAL_TABLE_SOURCE_ID) continue
           for (const table of Object.values(datasource.entities || {})) {
@@ -524,7 +528,6 @@ export async function analyseResourceDependencies({
             include: resource =>
               resource.id !== InternalTable.USER_METADATA &&
               (!selected ||
-                resource.type === ResourceType.SCREEN ||
                 selected.has(ownerIds.get(resource.id) ?? resource.id)),
           })
         )

@@ -98,8 +98,10 @@ export class ProjectAPI extends TestAPI {
     )
   }
 
-  dependencies = async (id: string) =>
-    this._get<ProjectDependenciesResponse>(`/api/projects/${id}/dependencies`)
+  dependencies = async (id: string, expectations?: Expectations) =>
+    this._get<ProjectDependenciesResponse>(`/api/projects/${id}/dependencies`, {
+      expectations,
+    })
 
   updateAssignment = async (
     resourceId: string,

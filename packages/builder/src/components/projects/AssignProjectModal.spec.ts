@@ -76,10 +76,29 @@ const selectProjects = async (projectNames: string[]) => {
 describe("AssignProjectModal", () => {
   it("saves only the membership and original revision", async () => {
     const onConfirm = vi.fn()
-    render(AssignProjectModal, { resource, onConfirm })
+    const { rerender } = render(AssignProjectModal, { resource, onConfirm })
     await selectProjects(["Finance"])
+    await rerender({
+      resource: { ...resource, revision: "2-rev", projectIds: ["project_2"] },
+      onConfirm,
+    })
     await fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     expect(onConfirm).toHaveBeenCalledWith({
+      resourceRev: resource.revision,
+      projectIds: ["project_3"],
+    })
+  })
+
+  it("announces a failed save and lets the user retry", async () => {
+    const onConfirm = vi.fn().mockRejectedValueOnce(new Error("Save failed"))
+    render(AssignProjectModal, { resource, onConfirm })
+    await selectProjects(["Finance"])
+    const save = screen.getByRole("button", { name: "Save changes" })
+    await fireEvent.click(save)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Save failed")
+    await fireEvent.click(save)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(onConfirm).toHaveBeenNthCalledWith(2, {
       resourceRev: resource.revision,
       projectIds: ["project_3"],
     })

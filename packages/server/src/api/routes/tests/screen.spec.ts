@@ -40,6 +40,15 @@ describe("/screens", () => {
     screen = await config.createScreen()
   })
 
+  it("ignores project IDs when creating and updating screens", async () => {
+    const input = { ...basicScreen("/unassigned"), projectIds: ["project_one"] }
+    const created = await config.api.screen.save(input)
+    const update = { ...created, projectIds: ["project_two"] }
+    const updated = await config.api.screen.save(update)
+    expect(created).not.toHaveProperty("projectIds")
+    expect(updated).not.toHaveProperty("projectIds")
+  })
+
   function popRandomScreen(screens: Screen[]) {
     const index = Math.floor(Math.random() * screens.length)
     return screens.splice(index, 1)[0]

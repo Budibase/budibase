@@ -92,13 +92,13 @@ describe("project resource dependency traversal", () => {
     ).toEqual(["automation", "table"])
   })
 
-  it("stops at excluded assignable dependencies", () => {
+  it("includes a selected table behind an excluded automation", () => {
     const graph: ResourceDependencyGraph = {
       app: {
-        dependencies: [resource("datasource", ResourceType.DATASOURCE)],
+        dependencies: [resource("automation", ResourceType.AUTOMATION)],
       },
-      datasource: {
-        dependencies: [resource("query", ResourceType.QUERY)],
+      automation: {
+        dependencies: [resource("table", ResourceType.TABLE)],
       },
     }
 
@@ -106,12 +106,12 @@ describe("project resource dependency traversal", () => {
       collectTransitiveResourceDependencies({
         graph,
         resourceId: "app",
-        include: resource => resource.id !== "datasource",
+        include: resource => resource.id === "table",
       })
-    ).toEqual([])
+    ).toEqual([resource("table", ResourceType.TABLE)])
   })
 
-  it("includes descendants reached through another included path", () => {
+  it("deduplicates descendants reached through selected and excluded paths", () => {
     const graph: ResourceDependencyGraph = {
       app: {
         dependencies: [
@@ -138,7 +138,7 @@ describe("project resource dependency traversal", () => {
         include: resource =>
           resource.type === ResourceType.SCREEN || selected.has(resource.id),
       }).map(dependency => dependency.id)
-    ).toEqual(["screen", "datasource"])
+    ).toEqual(["datasource", "screen"])
   })
 })
 

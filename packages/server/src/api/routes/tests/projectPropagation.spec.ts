@@ -709,6 +709,32 @@ describe("explicit project membership", () => {
       }
     })
 
+    it("exports a selected table even when its referencing automation is excluded", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const { workspaceApp } = await config.api.workspaceApp.create(
+        structures.workspaceApps.createRequest({ projectIds: [project._id] })
+      )
+      const table = await config.api.table.save(basicTable())
+      const { automation } = await createAutomationBuilder(config)
+        .onAppAction({})
+        .createRow({ row: { tableId: table._id!, name: "New row" } })
+        .save()
+      await config.api.screen.save(
+        createAutomationButtonScreen({
+          workspaceAppId: workspaceApp._id!,
+          automationId: automation._id!,
+        })
+      )
+      const archive = await config.api.project.export(project._id, {
+        dependencyIds: [table._id!],
+      })
+      const imported = await config.api.project.import(archive)
+      expect(imported.resources.table).toHaveLength(1)
+      expect(imported.resources.automation).toBeUndefined()
+    })
+
     it("discovers the screen automation without changing its membership", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
@@ -937,6 +963,22 @@ describe("explicit project membership", () => {
     expect(
       (await config.api.table.get(automationDependency._id!)).projectIds
     ).toBeUndefined()
+  })
+
+  it("rejects a table as the source of a duplicated automation", async () => {
+    const table = await config.api.table.save(basicTable())
+    const { automation } = await createAutomationBuilder(config)
+      .onAppAction({})
+      .save()
+    await config.api.automation.post(
+      {
+        ...automation,
+        _id: undefined,
+        _rev: undefined,
+        sourceAutomationId: table._id,
+      },
+      { status: 400, body: { message: "Invalid document ID" } }
+    )
   })
 
   it("restores a duplicated automation without its source", async () => {

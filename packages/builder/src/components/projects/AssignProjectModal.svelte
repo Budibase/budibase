@@ -19,6 +19,7 @@
   }
 
   let { resource, onConfirm }: Props = $props()
+  const resourceRev = untrack(() => resource.revision)
   let selectedProjectIds = $state(
     untrack(() => [...(resource.projectIds || [])])
   )
@@ -28,7 +29,7 @@
     saveError = ""
     try {
       return await onConfirm({
-        resourceRev: resource.revision,
+        resourceRev,
         projectIds: selectedProjectIds,
       })
     } catch (error) {
@@ -52,6 +53,8 @@
   <ProjectSelect bind:value={selectedProjectIds} />
 
   {#if saveError}
-    <Body size="S" color="var(--color-red-500)">{saveError}</Body>
+    <div role="alert">
+      <Body size="S" color="var(--color-red-500)">{saveError}</Body>
+    </div>
   {/if}
 </ModalContent>

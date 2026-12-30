@@ -20,6 +20,7 @@ import {
   Table,
   TableRowActions,
 } from "@budibase/types"
+import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import { BUILTIN_ACTION_DEFINITIONS } from "../../../automations"
 import { captureRunMetadata } from "../../../automations/tests/utilities"
 import { generateRowActionsID } from "../../../db/utils"
@@ -177,6 +178,28 @@ describe("/rowsActions", () => {
         })
       }
     )
+
+    it("keeps the automation when the row action write succeeds but its response is lost", async () => {
+      const put = DatabaseImpl.prototype.put
+      const spy = jest
+        .spyOn(DatabaseImpl.prototype, "put")
+        .mockImplementation(async function (this: DatabaseImpl, doc, opts) {
+          const result = await put.call(this, doc, opts)
+          if (doc._id === generateRowActionsID(tableId))
+            throw new Error("Response lost")
+          return result
+        })
+      const request = createRowActionRequest()
+      try {
+        await createRowAction(tableId, request)
+      } finally {
+        spy.mockRestore()
+      }
+      const { actions } = await config.api.rowAction.find(tableId)
+      expect(Object.values(actions).map(action => action.name)).toEqual([
+        request.name,
+      ])
+    })
 
     it("creates new row actions for tables without existing actions", async () => {
       const rowAction = createRowActionRequest()
