@@ -1,13 +1,11 @@
-<script>
+<script lang="ts">
   import { auth, admin } from "@/stores/portal"
   import { redirect } from "@roxi/routify"
   import { CookieUtils } from "@budibase/frontend-core"
 
   $redirect
 
-  // If already authenticated, redirect away from the auth section.
-  // Check this onMount rather than a reactive statement to avoid trumping
-  // the login return URL functionality.
+  // Redirect only on entry so login can honour the return URL.
   if ($auth.user && !$auth.user.forceResetPassword) {
     $redirect("../")
   }
@@ -24,13 +22,13 @@
   }
 
   if ($admin?.cloud && $admin?.checklist?.branding) {
-    let url = new URL(window.location.href)
-    let hostname = url.hostname
-    let parts = hostname.split(".")
-    let newTenantId = parts[0]
-    let domain = parts.slice(-2).join(".")
+    const url = new URL(window.location.href)
+    const hostname = url.hostname
+    const parts = hostname.split(".")
+    const newTenantId = parts[0]
+    const domain = parts.slice(-2).join(".")
 
-    let existingTenantId = CookieUtils.getCookie("tenantId")
+    const existingTenantId = CookieUtils.getCookie("tenantId")
 
     if (!existingTenantId || existingTenantId !== newTenantId) {
       CookieUtils.setCookie("tenantId", newTenantId, domain)
@@ -39,5 +37,6 @@
 </script>
 
 {#if !$auth.user || $auth.user.forceResetPassword}
-  <slot />
+  <!-- Routify supplies a scoped slot, not a children snippet. -->
+  <slot scoped={{}} />
 {/if}

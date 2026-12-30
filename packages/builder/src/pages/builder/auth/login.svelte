@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     ActionButton,
     Body,
@@ -11,55 +11,48 @@
     FancyForm,
     FancyInput,
   } from "@budibase/bbui"
+  import { get } from "svelte/store"
   import { goto as gotoStore } from "@roxi/routify"
-  import {
-    auth,
-    organisation,
-    oidc,
-    admin,
-    translations,
-  } from "@/stores/portal"
+  import { auth, organisation, admin, translations } from "@/stores/portal"
   import { resolveTranslationGroup } from "@budibase/shared-core"
   import GoogleButton from "./_components/GoogleButton.svelte"
   import OIDCButton from "./_components/OIDCButton.svelte"
-  import { handleError } from "./_components/utils"
+  import { getErrorMessage } from "@/helpers/errors"
   import Logo from "assets/bb-emblem.svg"
   import { onMount } from "svelte"
-  import { pushNumSessionsInvalidated } from "../../../../../frontend-core/src"
-  import { CookieUtils, Constants } from "@budibase/frontend-core"
+  import {
+    pushNumSessionsInvalidated,
+    CookieUtils,
+    Constants,
+  } from "@budibase/frontend-core"
 
-  $: goto = $gotoStore
+  const goto = get(gotoStore)
 
-  let loaded = false
-  let form
-  let errors = {}
-  let formData = {}
+  let loaded = $state(false)
+  let form = $state<FancyForm>()
+  let username = $state("")
+  let password = $state("")
+  let usernameError = $state<string | null>(null)
+  let passwordError = $state<string | null>(null)
 
-  $: company = $organisation.company || "Budibase"
-  $: cloud = $admin.cloud
-  $: translationOverrides = (() => {
+  const company = $derived($organisation.company || "Budibase")
+  const translationOverrides = $derived.by(() => {
     if (!$translations.loaded) {
       return {}
     }
     const locale = $translations.config.defaultLocale
     return $translations.config.locales[locale]?.overrides ?? {}
-  })()
-  $: loginLabels = resolveTranslationGroup("login", translationOverrides)
-  $: passwordBlankError = loginLabels.passwordError
-  $: passwordIncorrectError =
-    loginLabels.passwordIncorrectError || loginLabels.invalidCredentials
+  })
+  const loginLabels = $derived(
+    resolveTranslationGroup("login", translationOverrides)
+  )
 
   async function login() {
-    form.validate()
-    if (Object.keys(errors).length > 0) {
-      console.error("errors", errors)
+    if (!form?.validate()) {
       return
     }
     try {
-      const loginResult = await auth.login(
-        formData?.username.trim(),
-        formData?.password
-      )
+      const loginResult = await auth.login(username.trim(), password)
       if ($auth?.user?.forceResetPassword) {
         goto("./reset")
       } else {
@@ -81,12 +74,15 @@
       }
     } catch (err) {
       notifications.error(
-        passwordIncorrectError || err?.message || "Invalid credentials"
+        loginLabels.passwordIncorrectError ||
+          loginLabels.invalidCredentials ||
+          getErrorMessage(err) ||
+          "Invalid credentials"
       )
     }
   }
 
-  function handleKeydown(evt) {
+  function handleKeydown(evt: KeyboardEvent) {
     if (evt.key === "Enter") login()
   }
 
@@ -103,7 +99,7 @@
   })
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} />
 {#if loaded}
   <div class="page-container">
     <div class="content">
@@ -119,12 +115,7 @@
         <Layout gap="S" noPadding>
           {#if loaded && ($organisation.google || $organisation.oidc)}
             <FancyForm>
-              <OIDCButton
-                oidcIcon={$oidc.logo}
-                oidcName={$oidc.name}
-                loginWith={loginLabels.loginWith}
-                samePage
-              />
+              <OIDCButton loginWith={loginLabels.loginWith} samePage />
               <GoogleButton loginWith={loginLabels.loginWith} samePage />
             </FancyForm>
           {/if}
@@ -133,42 +124,22 @@
             <FancyForm bind:this={form}>
               <FancyInput
                 label={loginLabels.emailLabel}
-                value={formData.username}
-                on:change={e => {
-                  formData = {
-                    ...formData,
-                    username: e.detail,
-                  }
+                bind:value={username}
+                validate={value => {
+                  usernameError = value ? null : loginLabels.emailError
+                  return usernameError
                 }}
-                validate={() => {
-                  let fieldError = {
-                    username: !formData.username
-                      ? loginLabels.emailError
-                      : undefined,
-                  }
-                  errors = handleError({ ...errors, ...fieldError })
-                }}
-                error={errors.username}
+                error={usernameError}
               />
               <FancyInput
                 label={loginLabels.passwordLabel}
-                value={formData.password}
                 type="password"
-                on:change={e => {
-                  formData = {
-                    ...formData,
-                    password: e.detail,
-                  }
+                bind:value={password}
+                validate={value => {
+                  passwordError = value ? null : loginLabels.passwordError
+                  return passwordError
                 }}
-                validate={() => {
-                  let fieldError = {
-                    password: !formData.password
-                      ? passwordBlankError
-                      : undefined,
-                  }
-                  errors = handleError({ ...errors, ...fieldError })
-                }}
-                error={errors.password}
+                error={passwordError}
               />
             </FancyForm>
           {/if}
@@ -178,7 +149,7 @@
             <Button
               size="L"
               cta
-              disabled={Object.keys(errors).length > 0}
+              disabled={!!usernameError || !!passwordError}
               on:click={login}
             >
               {$organisation.loginButton || `Log in to ${company}`}
@@ -193,8 +164,8 @@
           </Layout>
         {/if}
 
-        {#if cloud}
-          <Body size="xs" textAlign="center">
+        {#if $admin.cloud}
+          <Body size="XS" textAlign="center">
             By using Budibase Cloud
             <br />
             you are agreeing to our
