@@ -2753,7 +2753,7 @@ __metadata:
     safe-regex: "npm:2.1.1"
     sanitize-s3-objectkey: "npm:0.0.1"
     semver: "npm:^7.5.4"
-    tar: "npm:8.1.1"
+    tar: "npm:8.1.6"
     timekeeper: "npm:2.2.0"
     typescript: "npm:6.0.3"
     undici: "npm:^8.5.0"
@@ -2906,7 +2906,7 @@ __metadata:
     posthog-node: "npm:4.0.1"
     pouchdb: "npm:9.0.0"
     randomstring: "npm:1.1.5"
-    tar: "npm:8.1.1"
+    tar: "npm:8.1.6"
     ts-node: "npm:10.8.1"
     typescript: "npm:6.0.3"
     yaml: "npm:^2.8.3"
@@ -3165,7 +3165,7 @@ __metadata:
     jest-mock: "npm:^30.0.5"
     jest-openapi: "npm:0.14.2"
     joi: "npm:18.3.1"
-    js-yaml: "npm:5.6.1"
+    js-yaml: "npm:5.6.2"
     jsonschema: "npm:1.4.0"
     jsonwebtoken: "npm:9.0.2"
     knex: "npm:2.4.2"
@@ -3201,7 +3201,7 @@ __metadata:
     supertest: "npm:6.3.3"
     svelte: "npm:5.59.1"
     swagger-jsdoc: "npm:6.1.0"
-    tar: "npm:8.1.1"
+    tar: "npm:8.1.6"
     timekeeper: "npm:2.2.0"
     tmp: "npm:0.2.7"
     to-json-schema: "npm:0.2.5"
@@ -20033,14 +20033,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"js-yaml@npm:5.6.1":
-  version: 5.6.1
-  resolution: "js-yaml@npm:5.6.1"
+"js-yaml@npm:5.6.2":
+  version: 5.6.2
+  resolution: "js-yaml@npm:5.6.2"
   dependencies:
     argparse: "npm:^3.0.3"
   bin:
     js-yaml: bin/js-yaml.mjs
-  checksum: 10c0/6b73683797aa43b6cc2aacbf6ab1fb1e3e59d9731ebf83d516921ccb2c5b05f19d4ccd296be8b2d3a70d517182cf68acb69a995bc1925cdf284442b16da36fc9
+  checksum: 10c0/46cdc8ccc80f8670d071e1a598a37a4a524db3a8b00ce9aacb3062ba8c6718aa3377171988ffd3f3cfd35e1e4840e6ae6c2ff2c306449d69bb82581636fce569
   languageName: node
   linkType: hard
 
@@ -28477,10 +28477,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.1.1":
-  version: 8.1.1
-  resolution: "tar@npm:8.1.1"
-  checksum: 10c0/c0444164b49d0234f17a89e1e516d00f16f0479cf9dbcb582066ebdc673dc40e8a74abcd7044b108fbb72f5be77f2be28245611647a583225b724702fbff86e3
+"tar@npm:8.1.6":
+  version: 8.1.6
+  resolution: "tar@npm:8.1.6"
+  checksum: 10c0/847b303cc8c59c2f74372e46bbd4379b2742881a153c45c6b0ee23bc697f1e32803f1f90b04ecc3bc1216e9c16c826ee9839df9dbaff84b7ba69f3323ef2547e
   languageName: node
   linkType: hard
 
