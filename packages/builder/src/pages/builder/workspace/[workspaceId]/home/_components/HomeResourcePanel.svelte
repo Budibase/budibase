@@ -25,7 +25,7 @@
     border-radius: var(--border-radius-s);
     border-top-left-radius: 0;
     overflow: hidden;
-    background: var(--spectrum-global-color-gray-100);
+    background: var(--home-surface-background);
   }
 
   .resource-panel__toolbar {
@@ -36,9 +36,5 @@
     padding: 6px;
     border-bottom: 1px solid var(--spectrum-global-color-gray-200);
     flex-wrap: wrap;
-  }
-
-  .resource-panel__content {
-    background: var(--spectrum-global-color-gray-100);
   }
 </style>

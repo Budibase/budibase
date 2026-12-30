@@ -315,7 +315,7 @@
   .table {
     --border: 1px solid var(--spectrum-global-color-gray-200);
     overflow: hidden;
-    background: transparent;
+    background: var(--home-surface-background);
     /* Keep the name track readable alongside the fixed columns and padding. */
     min-width: 844px;
   }
@@ -343,7 +343,6 @@
     padding: 8px 12px;
     font-size: var(--font-size-s);
     color: var(--spectrum-global-color-gray-700);
-    background: var(--spectrum-global-color-gray-100);
   }
 
   .header-cell {
@@ -387,7 +386,6 @@
   .table-body {
     display: flex;
     flex-direction: column;
-    background: var(--spectrum-global-color-gray-100);
   }
 
   .row {
@@ -395,7 +393,7 @@
     text-align: left;
     border: none;
     border-bottom: 1px solid var(--spectrum-global-color-gray-200);
-    background: var(--spectrum-global-color-gray-100);
+    background: transparent;
     transition: background 130ms ease-out;
     cursor: pointer;
   }

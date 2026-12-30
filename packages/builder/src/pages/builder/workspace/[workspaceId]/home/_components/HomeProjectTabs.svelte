@@ -272,14 +272,14 @@
     position: relative;
     z-index: 2;
     border-color: var(--spectrum-global-color-gray-200);
-    background: var(--spectrum-global-color-gray-100);
+    background: var(--home-surface-background);
     color: var(--spectrum-global-color-gray-900);
     font-weight: 500;
   }
 
   .project-tab--selected:hover {
     border-color: var(--spectrum-global-color-gray-200);
-    background: var(--spectrum-global-color-gray-100);
+    background: var(--home-surface-background);
     color: var(--spectrum-global-color-gray-900);
     transform: none;
   }
