@@ -1,24 +1,10 @@
-<script>
+<script lang="ts">
   import { redirect } from "@roxi/routify"
   import { auth, admin } from "@/stores/portal"
   import { onMount } from "svelte"
   import { notifications } from "@budibase/bbui"
 
   $redirect
-
-  $: tenantSet = $auth.tenantSet
-  $: multiTenancyEnabled = $admin.multiTenancy
-  $: useAccountPortal = $admin.cloud && !$admin.disableAccountPortal
-
-  let loaded = false
-
-  $: {
-    if (loaded && multiTenancyEnabled && !tenantSet && !useAccountPortal) {
-      $redirect("./org")
-    } else if (loaded) {
-      $redirect("./login")
-    }
-  }
 
   onMount(async () => {
     try {
@@ -28,6 +14,9 @@
     } catch (error) {
       notifications.error("Error getting checklist")
     }
-    loaded = true
+    const useAccountPortal = $admin.cloud && !$admin.disableAccountPortal
+    const selectOrg =
+      $admin.multiTenancy && !$auth.tenantSet && !useAccountPortal
+    $redirect(selectOrg ? "./org" : "./login")
   })
 </script>

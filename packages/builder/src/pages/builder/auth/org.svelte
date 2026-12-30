@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     Body,
     Button,
@@ -8,19 +8,16 @@
     Layout,
     notifications,
   } from "@budibase/bbui"
-  import { goto as gotoStore } from "@roxi/routify"
+  import { goto } from "@roxi/routify"
   import { auth, admin } from "@/stores/portal"
   import Logo from "assets/bb-emblem.svg"
   import { get } from "svelte/store"
   import { onMount } from "svelte"
 
-  $: goto = $gotoStore
+  $goto
 
-  let tenantId = get(auth).tenantSet ? get(auth).tenantId : ""
-  $: multiTenancyEnabled = $admin.multiTenancy
-  $: cloud = $admin.cloud
-
-  $: useAccountPortal = cloud && !$admin.disableAccountPortal
+  const initialAuth = get(auth)
+  let tenantId = $state(initialAuth.tenantSet ? initialAuth.tenantId : "")
 
   async function setOrg() {
     try {
@@ -30,27 +27,28 @@
       await auth.setOrg(tenantId)
       // re-init now org selected
       await admin.init()
-      goto("../")
+      $goto("../")
     } catch (error) {
       notifications.error("Error setting organisation")
     }
   }
 
-  function handleKeydown(evt) {
+  function handleKeydown(evt: KeyboardEvent) {
     if (evt.key === "Enter") setOrg()
   }
 
   onMount(async () => {
     await auth.checkQueryString()
-    if (!multiTenancyEnabled || useAccountPortal) {
-      goto("../")
+    const useAccountPortal = $admin.cloud && !$admin.disableAccountPortal
+    if (!$admin.multiTenancy || useAccountPortal) {
+      $goto("../")
     } else {
       admin.unload()
     }
   })
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} />
 <div class="login">
   <div class="main">
     <Layout>
