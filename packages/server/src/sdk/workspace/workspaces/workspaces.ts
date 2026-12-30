@@ -13,7 +13,7 @@ export function filterAppList(user: User, apps: Workspace[]) {
   if (users.hasAppBuilderPermissions(user)) {
     appList = user.builder?.apps || []
     appList = appList.concat(roleApps)
-  } else if (!users.isAdminOrBuilder(user)) {
+  } else if (!users.isBuilder(user)) {
     appList = roleApps
   } else {
     return apps

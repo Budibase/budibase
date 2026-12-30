@@ -42,7 +42,6 @@ export {
   joiValidator,
   oidc,
   ssoCallbackUrl,
-  workspaceBuilderOrAdmin,
 } from "../middleware"
 export const buildAuthMiddleware = authenticated
 export const buildTenancyMiddleware = tenancy

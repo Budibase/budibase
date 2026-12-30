@@ -359,12 +359,12 @@ describe("Current workspace middleware", () => {
       expect(config.next).toHaveBeenCalled()
     })
 
-    it("allows a global builder", async () => {
+    it("allows a grandfathered Creator", async () => {
       mockWorkspaceRequest({
         user: {
           _id: "us_uuid1",
           roleId: "BASIC",
-          builder: { global: true },
+          builder: { creator: true, allWorkspaces: true },
         },
       })
       config.setUser()

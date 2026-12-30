@@ -14,6 +14,9 @@ async function assign(
   next: Next
 ) {
   const { userIds, ...assignmentProps } = ctx.request.body
+  if ("builder" in assignmentProps) {
+    ctx.throw(400, "Global builder permissions have been retired.")
+  }
   validateGlobalRoleUpdate(ctx, assignmentProps)
   await sdk.publicApi.roles.assign(userIds, assignmentProps)
   const workspaceIds = [
@@ -30,6 +33,9 @@ async function unAssign(
   next: Next
 ) {
   const { userIds, ...unAssignmentProps } = ctx.request.body
+  if ("builder" in unAssignmentProps) {
+    ctx.throw(400, "Global builder permissions have been retired.")
+  }
   validateGlobalRoleUpdate(ctx, unAssignmentProps)
   await sdk.publicApi.roles.unAssign(userIds, unAssignmentProps)
   const workspaceIds = [

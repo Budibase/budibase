@@ -161,7 +161,9 @@
     )
   }
   const canEditWorkspaceRole = $derived(
-    !user || canWorkspaceRoleOverrideGlobalRole(users.getUserRole(user))
+    !user ||
+      (!user.builder?.allWorkspaces &&
+        canWorkspaceRoleOverrideGlobalRole(users.getUserRole(user)))
   )
   const disableRole = $derived(
     readonly ||

@@ -740,7 +740,7 @@ describe("chat conversation path validation", () => {
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
     await context.doInWorkspaceContext(

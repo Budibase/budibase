@@ -10,7 +10,6 @@ interface AssignmentOpts {
   appBuilder?: {
     appId: string
   }
-  builder?: boolean
   admin?: boolean
 }
 
@@ -32,18 +31,11 @@ export async function assign(userIds: string[], opts: AssignmentOpts) {
         apps: existing.concat([prodWorkspaceId]),
       }
     }
-    if (opts.builder) {
-      user.builder = {
-        ...user.builder,
-        global: true,
-      }
-    }
     if (opts.admin) {
       user.admin = {
         global: true,
       }
     }
-    user.roles
   }
   await userDB.bulkUpdate(users)
 }
@@ -65,9 +57,6 @@ export async function unAssign(userIds: string[], opts: AssignmentOpts) {
       user.builder.apps = user.builder.apps.filter(
         appId => appId !== prodWorkspaceId
       )
-    }
-    if (opts.builder && user.builder) {
-      delete user.builder
     }
     if (opts.admin && user.admin) {
       delete user.admin

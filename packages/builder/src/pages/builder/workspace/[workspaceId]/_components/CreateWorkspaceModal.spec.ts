@@ -23,11 +23,16 @@ vi.mock("@/stores/builder", () => ({
   reset: vi.fn(),
 }))
 vi.mock("@/stores/portal", () => ({
-  auth: readable({ user: { firstName: "Chris", builder: { global: true } } }),
+  auth: readable({
+    user: {
+      firstName: "Chris",
+      builder: { creator: true, allWorkspaces: true },
+    },
+  }),
   workspacesStore: readable({ apps: [{ name: "Existing", url: "/existing" }] }),
 }))
 vi.mock("@/stores/portal/auth", () => ({
-  auth: readable({ user: { builder: { global: true } } }),
+  auth: readable({ user: { builder: { creator: true, allWorkspaces: true } } }),
 }))
 vi.mock("@/stores/portal/workspaces", () => ({ workspacesStore: { load } }))
 

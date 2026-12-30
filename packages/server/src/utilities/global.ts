@@ -98,12 +98,11 @@ export async function getCachedSelf(
 }
 
 export async function getRawGlobalUser(userId: string): Promise<User> {
-  const db = tenancy.getGlobalDB()
   const globalId = getGlobalIDFromUserMetadataID(userId)
   if (!globalId.startsWith(`${dbCore.DocumentType.USER}${dbCore.SEPARATOR}`)) {
     throw new HTTPError("User not found", 404)
   }
-  return db.get<User>(globalId)
+  return users.getById(globalId)
 }
 
 export async function getGlobalUser(userId: string): Promise<ContextUser> {
@@ -113,24 +112,10 @@ export async function getGlobalUser(userId: string): Promise<ContextUser> {
 }
 
 export async function getRawGlobalUsers(userIds?: string[]): Promise<User[]> {
-  const db = tenancy.getGlobalDB()
-  let globalUsers: User[]
-  if (userIds) {
-    globalUsers = await db.getMultiple<User>(userIds, {
-      allowMissing: true,
-    })
-  } else {
-    globalUsers = (
-      await db.allDocs<User>(
-        dbCore.getGlobalUserParams(null, {
-          include_docs: true,
-        })
-      )
-    ).rows.map(row => row.doc!)
-  }
-  return globalUsers
-    .filter(user => user != null)
-    .map(user => stripSensitiveUserFields(user))
+  const globalUsers = userIds
+    ? await users.bulkGetGlobalUsersById(userIds)
+    : await users.getAllUsers()
+  return globalUsers.map(user => stripSensitiveUserFields(user))
 }
 
 export async function getGlobalUsers(

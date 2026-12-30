@@ -173,7 +173,11 @@ async function claimInviteAndSaveUser(
     },
     async () => {
       try {
-        await cache.invite.getCode(invite.code, invite.info.tenantId)
+        const current = await cache.invite.getCode(
+          invite.code,
+          invite.info.tenantId
+        )
+        invite = { ...current, code: invite.code }
       } catch (err: any) {
         // could be a concurrent claim by this same identity, or an
         // expired/revoked/unreadable invite - only reuse if positively
@@ -197,13 +201,17 @@ async function claimInviteAndSaveUser(
         })
       }
 
+      if (!details.emailVerified && invite.info.admin?.global) {
+        throw new Error("Email verification is required to accept this invite.")
+      }
+
       // set up a blank user using the third party id, applying any access
       // granted by the matching pending invite
       const user: User = {
         _id: userId,
         email: details.email!,
         tenantId: invite.info.tenantId || context.getTenantId(),
-        ...users.deriveUserFieldsFromInvite(invite.info),
+        ...(await users.deriveUserFieldsFromInvite(invite.info)),
       }
 
       const ssoUser = await syncAndSaveUser({

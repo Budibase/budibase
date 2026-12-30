@@ -36,9 +36,6 @@ export const adminUser = (userProps?: any): AdminUser => {
     admin: {
       global: true,
     },
-    builder: {
-      global: true,
-    },
   }
 }
 
@@ -55,7 +52,7 @@ export const builderUser = (userProps?: Partial<User>): BuilderUser => {
   return {
     ...user(userProps),
     builder: {
-      global: true,
+      creator: true,
     },
   }
 }

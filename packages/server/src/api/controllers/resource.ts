@@ -18,7 +18,7 @@ export async function duplicateResourceToWorkspace(
   ctx: UserCtx<DuplicateResourceToWorkspaceRequest, void>
 ) {
   const { toWorkspace, resources, copyRows } = ctx.request.body
-  if (!users.isAdminOrBuilder(ctx.user, toWorkspace)) {
+  if (!users.isBuilder(ctx.user, toWorkspace)) {
     ctx.throw(403, "Only app builders or admins can duplicate resources.")
   }
 

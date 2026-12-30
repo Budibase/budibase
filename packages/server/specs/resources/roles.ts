@@ -13,11 +13,6 @@ const roleSchema = object(
       },
       { description: "Allow setting users to builders per app." }
     ),
-    builder: {
-      type: "boolean",
-      description:
-        "Add/remove global builder permissions from the list of users.",
-    },
     admin: {
       type: "boolean",
       description:

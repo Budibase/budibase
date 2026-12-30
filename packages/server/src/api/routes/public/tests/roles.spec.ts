@@ -8,7 +8,6 @@ describe("public roles API", () => {
   const config = setup.getConfig()
   let targetUser: User
   let appBuilderRequest: PublicAPIRequest
-  let globalBuilderRequest: PublicAPIRequest
   let adminRequest: PublicAPIRequest
 
   const getGlobalUser = async (userId: string) => {
@@ -25,7 +24,7 @@ describe("public roles API", () => {
 
   beforeEach(async () => {
     targetUser = await config.globalUser({
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
     const appBuilderUser = await config.globalUser({
@@ -34,66 +33,35 @@ describe("public roles API", () => {
       },
       admin: { global: false },
     })
-    const globalBuilderUser = await config.globalUser({
-      builder: { global: true },
-      admin: { global: false },
-    })
     const adminUser = await config.globalUser({
-      builder: { global: false },
+      builder: {},
       admin: { global: true },
     })
 
     appBuilderRequest = await PublicAPIRequest.init(config, appBuilderUser)
-    globalBuilderRequest = await PublicAPIRequest.init(
-      config,
-      globalBuilderUser
-    )
     adminRequest = await PublicAPIRequest.init(config, adminUser)
   })
 
-  it("rejects global builder grants from app builders", async () => {
+  it.each(["assign", "unassign"])(
+    "rejects retired global builder flags on %s",
+    async action => {
+      await adminRequest.send(
+        "post",
+        `/roles/${action}`,
+        { userIds: [targetUser._id], builder: true },
+        { status: 400 }
+      )
+    }
+  )
+
+  it("rejects global admin grants from workspace builders", async () => {
     await appBuilderRequest.send(
       "post",
       "/roles/assign",
-      {
-        userIds: [targetUser._id],
-        builder: true,
-      },
+      { userIds: [targetUser._id], admin: true },
       { status: 403 }
     )
-
-    const user = await getGlobalUser(targetUser._id!)
-    expect(user.builder?.global).toBe(false)
-  })
-
-  it("allows global builder grants from global builders", async () => {
-    await globalBuilderRequest.send(
-      "post",
-      "/roles/assign",
-      {
-        userIds: [targetUser._id],
-        builder: true,
-      },
-      { status: 200 }
-    )
-
-    const user = await getGlobalUser(targetUser._id!)
-    expect(user.builder?.global).toBe(true)
-  })
-
-  it("rejects global admin grants from global builders", async () => {
-    await globalBuilderRequest.send(
-      "post",
-      "/roles/assign",
-      {
-        userIds: [targetUser._id],
-        admin: true,
-      },
-      { status: 403 }
-    )
-
-    const user = await getGlobalUser(targetUser._id!)
-    expect(user.admin?.global).toBe(false)
+    expect((await getGlobalUser(targetUser._id!)).admin?.global).toBe(false)
   })
 
   it("allows a global admin API key to grant global admin access without a workspace header", async () => {
@@ -127,9 +95,9 @@ describe("public roles API", () => {
     expect(user.admin?.global).toBe(true)
   })
 
-  it("preserves global builder privileges when assigning an app builder", async () => {
+  it("preserves Creator permission when granting workspace builder access", async () => {
     const privilegedUser = await config.globalUser({
-      builder: { global: true, creator: true },
+      builder: { creator: true },
       admin: { global: false },
     })
 
@@ -145,30 +113,6 @@ describe("public roles API", () => {
 
     const user = await getGlobalUser(privilegedUser._id!)
     expect(user.builder).toMatchObject({
-      global: true,
-      creator: true,
-      apps: [config.getProdWorkspaceId()],
-    })
-  })
-
-  it("preserves app assignments when granting global builder", async () => {
-    const appBuilder = await config.globalUser({
-      builder: {
-        creator: true,
-        apps: [config.getProdWorkspaceId()],
-      },
-    })
-
-    await globalBuilderRequest.send(
-      "post",
-      "/roles/assign",
-      { userIds: [appBuilder._id], builder: true },
-      { status: 200 }
-    )
-
-    const user = await getGlobalUser(appBuilder._id!)
-    expect(user.builder).toMatchObject({
-      global: true,
       creator: true,
       apps: [config.getProdWorkspaceId()],
     })

@@ -41,7 +41,6 @@ describe("Slack app config routes", () => {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
       builder: {
-        global: false,
         apps: [config.getProdWorkspaceId()],
       },
       admin: { global: false },
@@ -98,7 +97,7 @@ describe("Slack app config routes", () => {
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
-      builder: { global: false, apps: ["app_another_workspace"] },
+      builder: { apps: ["app_another_workspace"] },
       admin: { global: false },
     })
 

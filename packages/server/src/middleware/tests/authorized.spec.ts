@@ -141,7 +141,7 @@ describe("Authorization middleware", () => {
     it("rejects builder access from an embed SSO session", async () => {
       config.setMiddlewareRequiredPermission(PermissionType.BUILDER)
       config.ctx.state.embedSSOWorkspaceId = "app_test"
-      config.setUser({ builder: { global: true } })
+      config.setUser({ admin: { global: true } })
       await config.executeMiddleware()
       expect(config.throw).toHaveBeenCalledWith(
         403,

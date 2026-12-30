@@ -40,7 +40,7 @@ export const clearAllWorkspaces = async (
   await tenancy.doInTenant(tenantId, async () => {
     const req: any = {
       query: { status: WorkspaceStatus.DEV },
-      user: { tenantId, builder: { global: true } },
+      user: { tenantId, admin: { global: true } },
     }
     await workspaceController.fetch(req)
     const workspaces = req.body

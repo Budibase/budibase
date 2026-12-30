@@ -402,10 +402,7 @@ const resolveChatStreamRequest = async (
   if (!workspaceId) {
     throw new HTTPError("Workspace context is required", 400)
   }
-  const isBuilderOrAdmin = usersSdk.users.isAdminOrBuilder(
-    ctx.user,
-    workspaceId
-  )
+  const isBuilderOrAdmin = usersSdk.users.isBuilder(ctx.user, workspaceId)
 
   if (chat.isPreview !== true) {
     throw new HTTPError("Preview mode is required", 400)

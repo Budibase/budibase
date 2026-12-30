@@ -350,13 +350,13 @@ describe("/api/global/groups", () => {
     })
   })
 
-  describe("with global builder role", () => {
+  describe("with a Creator assigned to a workspace", () => {
     let builder: User
     let group: UserGroup
 
     beforeAll(async () => {
       builder = await config.createUser({
-        builder: { global: true },
+        builder: { creator: true, apps: ["app_builder_workspace"] },
         admin: { global: false },
       })
       await config.createSession(builder)
@@ -384,7 +384,7 @@ describe("/api/global/groups", () => {
     it("can update group app roles", async () => {
       await config.withUser(builder, async () => {
         await config.api.groups.updateGroupApps(group._id!, {
-          add: [{ appId: "app_global_builder", roleId: "BASIC" }],
+          add: [{ appId: "app_builder_workspace", roleId: "BASIC" }],
         })
       })
     })
@@ -412,7 +412,6 @@ describe("/api/global/groups", () => {
     beforeAll(async () => {
       builder = await config.createUser({
         builder: {
-          global: false,
           creator: true,
           apps: [allowedAppId],
         },
@@ -516,7 +515,7 @@ describe("/api/global/groups", () => {
   describe("with basic role", () => {
     it("fetch should return forbidden", async () => {
       const user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 

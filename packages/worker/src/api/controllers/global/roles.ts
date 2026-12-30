@@ -1,10 +1,4 @@
-import {
-  cache,
-  context,
-  db as dbCore,
-  roles,
-  tenancy,
-} from "@budibase/backend-core"
+import { context, db as dbCore, roles } from "@budibase/backend-core"
 import {
   Ctx,
   FetchGlobalRolesResponse,
@@ -62,15 +56,12 @@ export async function removeAppRole(
   ctx: Ctx<void, RemoveWorkspaceRoleResponse>
 ) {
   const { appId } = ctx.params
-  const db = tenancy.getGlobalDB()
   const users = await sdk.users.db.allUsers()
   const bulk = []
-  const cacheInvalidations = []
   const prodAppId = dbCore.getProdWorkspaceID(appId)
   for (let user of users) {
     let updated = false
     if (user.roles[prodAppId]) {
-      cacheInvalidations.push(cache.user.invalidateUser(user._id!))
       delete user.roles[prodAppId]
       updated = true
     }
@@ -85,8 +76,7 @@ export async function removeAppRole(
       bulk.push(user)
     }
   }
-  await db.bulkDocs(bulk)
-  await Promise.all(cacheInvalidations)
+  await sdk.users.db.bulkUpdate(bulk)
   ctx.body = {
     message: "App role removed from all users",
   }

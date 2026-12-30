@@ -1,7 +1,7 @@
 import * as controller from "../controllers/plugin"
-import { globalBuilderRoutes } from "./endpointGroups"
+import { adminRoutes } from "./endpointGroups"
 
-globalBuilderRoutes
+adminRoutes
   .post("/api/plugin/upload", controller.upload)
   .post("/api/plugin", controller.create)
   .get("/api/plugin", controller.fetch)

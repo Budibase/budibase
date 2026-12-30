@@ -54,7 +54,7 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
     if (
       isApiKey(ctx) &&
       !ctx.internal &&
-      !users.isAdminOrBuilder(globalUser, workspaceId)
+      !users.isBuilder(globalUser, workspaceId)
     ) {
       ctx.throw(403, "API key requires builder or global admin access")
     }
@@ -76,7 +76,7 @@ export const currentWorkspaceMiddleware = (async (ctx: UserCtx, next: Next) => {
   const canAccessWorkspace =
     !isDevWorkspaceID(requestWorkspaceId) ||
     isPublicWebhookEndpoint(ctx) ||
-    users.isAdminOrBuilder(effectiveUser, requestWorkspaceId)
+    users.isBuilder(effectiveUser, requestWorkspaceId)
 
   if (!canAccessWorkspace) {
     if (isBrowserNavigation(ctx)) {

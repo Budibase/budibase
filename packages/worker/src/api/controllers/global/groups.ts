@@ -82,7 +82,7 @@ export async function updateGroupApps(
   }))
 
   for (const { appId } of [...(toAdd || []), ...(toRemove || [])]) {
-    if (!ctx.internal && !users.isAdminOrBuilder(ctx.user, appId)) {
+    if (!ctx.internal && !users.isBuilder(ctx.user, appId)) {
       ctx.throw(403, "Only app builders or admins can update app permissions.")
     }
   }

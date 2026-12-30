@@ -44,7 +44,6 @@ export const orgRoutes = (
   admin: AdminState
 ): Route[] => {
   const isAdmin = user != null && sdk.users.isAdmin(user)
-  const isGlobalBuilder = user != null && sdk.users.isGlobalBuilder(user)
   const cloud = admin?.cloud
 
   const emailRoutes: Route[] = [
@@ -134,7 +133,7 @@ export const orgRoutes = (
     },
     {
       section: "Plugins",
-      access: () => isGlobalBuilder,
+      access: () => isAdmin,
       path: "plugins",
       icon: "plug",
       component: Pages.get("plugins"),

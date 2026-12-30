@@ -37,19 +37,11 @@ export const enum TableNames {
 
 export const BudibaseRoles = {
   AppUser: "appUser",
-  Developer: "developer",
   Creator: "creator",
   Admin: "admin",
   Owner: "owner",
 }
 
-export const BudibaseRoleOptionsOld = [
-  {
-    label: "Developer",
-    value: BudibaseRoles.Developer,
-    sortOrder: 2,
-  },
-]
 export const BudibaseRoleOptions = [
   {
     label: "Organisation admin",
@@ -78,7 +70,6 @@ export const ExtendedBudibaseRoleOptions = [
     sortOrder: 0,
   },
   ...BudibaseRoleOptions,
-  ...BudibaseRoleOptionsOld,
 ]
 
 export const PlanType = {

@@ -4,6 +4,7 @@ import * as context from "../context"
 import * as platform from "../platform"
 import env from "../environment"
 import * as accounts from "../accounts"
+import { fromStoredUser, toStoredUser } from "../users/storage"
 import { UserDB } from "../users"
 import { sdk } from "@budibase/shared-core"
 import { ContextUser, User, SSOUser, UserMetadata } from "@budibase/types"
@@ -112,20 +113,23 @@ export async function getUser({
       : await populateFromDB(userId, tenantId)
     user = populated.user
     if (!populated.accountLookupFailed) {
-      await client.store(userId, user, EXPIRY_SECONDS)
+      const cached = user.builder?.allWorkspaces ? toStoredUser(user) : user
+      await client.store(userId, cached, EXPIRY_SECONDS)
     }
   }
   if (user && !user.tenantId && tenantId) {
     // make sure the tenant ID is always correct/set
     user.tenantId = tenantId
   }
+  user = fromStoredUser(user)
   // if has groups, could have builder permissions granted by a group
-  if (user.userGroups && !sdk.users.isGlobalBuilder(user)) {
+  if (user.userGroups && !sdk.users.isAdmin(user)) {
     await context.doInTenant(tenantId, async () => {
       const appIds = await UserDB.getGroupBuilderAppIds(user)
       if (appIds.length) {
         const existing = user.builder?.apps || []
         user.builder = {
+          ...user.builder,
           apps: [...new Set(existing.concat(appIds))],
         }
       }
@@ -161,11 +165,15 @@ export async function getUsers(
       if (accountLookupFailedIds.has(userToCache._id!)) {
         continue
       }
-      await client.store(userToCache._id!, userToCache, EXPIRY_SECONDS)
+      await client.store(
+        userToCache._id!,
+        toStoredUser(userToCache),
+        EXPIRY_SECONDS
+      )
     }
     users.push(...usersFromDb.users)
   }
-  return { users, notFoundIds: notFoundIds }
+  return { users: users.map(fromStoredUser), notFoundIds }
 }
 
 /**

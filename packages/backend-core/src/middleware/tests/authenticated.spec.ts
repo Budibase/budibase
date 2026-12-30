@@ -77,7 +77,10 @@ describe("authenticated middleware — JWT expiration guard", () => {
   })
 
   it("removes builder and admin privileges from an embed SSO session", async () => {
-    const user = structures.users.adminUser({ _id: "us_victim" })
+    const user = structures.users.adminUser({
+      _id: "us_victim",
+      builder: { creator: true, allWorkspaces: true },
+    })
     getCookieMock.mockReturnValue({
       userId: "us_victim",
       sessionId: "session-1",

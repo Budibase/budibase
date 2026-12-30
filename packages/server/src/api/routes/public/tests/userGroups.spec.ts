@@ -21,7 +21,6 @@ describe("public user group memberships", () => {
     })
     admin = await config.globalUser({
       admin: { global: true },
-      builder: { global: true },
     })
     config.user = admin
     nock.cleanAll()
@@ -101,7 +100,7 @@ describe("public user group memberships", () => {
   it("rejects non-admin API keys", async () => {
     const builder = await config.globalUser({
       admin: { global: false },
-      builder: { global: true },
+      builder: { apps: [config.getProdWorkspaceId()] },
     })
     nock.cleanAll()
     mockWorkerUserAPI(builder)

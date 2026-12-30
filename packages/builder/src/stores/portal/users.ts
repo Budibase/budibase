@@ -56,7 +56,6 @@ class UserStore extends BudiStore<UserState> {
   async invite(
     payload: {
       admin?: boolean
-      builder?: boolean
       creator?: boolean
       email: string
       apps?: Record<string, string>
@@ -64,12 +63,7 @@ class UserStore extends BudiStore<UserState> {
     }[]
   ) {
     const users: InviteUsersRequest = payload.map(user => {
-      let builder = undefined
-      if (user.admin || user.builder) {
-        builder = { global: true }
-      } else if (user.creator) {
-        builder = { creator: true }
-      }
+      const builder = user.creator ? { creator: true } : undefined
       return {
         email: user.email,
         userInfo: {
@@ -144,18 +138,13 @@ class UserStore extends BudiStore<UserState> {
 
       switch (user.role) {
         case Constants.BudibaseRoles.AppUser:
-          body.builder = { global: false }
           body.admin = { global: false }
           break
-        case Constants.BudibaseRoles.Developer:
-          body.builder = { global: true }
-          break
         case Constants.BudibaseRoles.Creator:
-          body.builder = { creator: true, global: false }
+          body.builder = { creator: true }
           break
         case Constants.BudibaseRoles.Admin:
           body.admin = { global: true }
-          body.builder = { global: true }
           break
       }
 
@@ -198,8 +187,6 @@ class UserStore extends BudiStore<UserState> {
       return Constants.BudibaseRoles.Owner
     } else if (sdk.users.isAdmin(user)) {
       return Constants.BudibaseRoles.Admin
-    } else if (sdk.users.isBuilder(user)) {
-      return Constants.BudibaseRoles.Developer
     } else if (sdk.users.hasCreatorPermissions(user)) {
       return Constants.BudibaseRoles.Creator
     } else {

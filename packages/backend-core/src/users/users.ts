@@ -22,6 +22,7 @@ import {
   ViewName,
 } from "../db"
 import { UserDB } from "./db"
+import { fromStoredUser, toStoredUser } from "./storage"
 import { creatorsInList } from "./utils"
 
 type GetOpts = { cleanup?: boolean }
@@ -47,13 +48,13 @@ export async function bulkGetGlobalUsersById(
 ) {
   const db = getGlobalDB()
   let users = (
-    await db.allDocs({
+    await db.allDocs<User>({
       keys: userIds,
       include_docs: true,
     })
   ).rows
     .filter(row => row.doc)
-    .map(row => row.doc) as User[]
+    .map(row => fromStoredUser(row.doc!))
   if (opts?.cleanup) {
     users = removeUserPassword(users) as User[]
   }
@@ -73,22 +74,22 @@ export async function getAllUserIds() {
 export async function getAllUsers(): Promise<User[]> {
   const db = getGlobalDB()
   const startKey = `${DocumentType.USER}${SEPARATOR}`
-  const response = await db.allDocs({
+  const response = await db.allDocs<User>({
     startkey: startKey,
     endkey: `${startKey}${UNICODE_MAX}`,
     include_docs: true,
   })
-  return response.rows.map(row => row.doc) as User[]
+  return response.rows.map(row => fromStoredUser(row.doc!))
 }
 
 export async function bulkUpdateGlobalUsers(users: User[]) {
   const db = getGlobalDB()
-  return (await db.bulkDocs(users)) as BulkDocsResponse
+  return (await db.bulkDocs(users.map(toStoredUser))) as BulkDocsResponse
 }
 
 export async function getById(id: string, opts?: GetOpts): Promise<User> {
   const db = context.getGlobalDB()
-  let user = await db.get<User>(id)
+  let user = fromStoredUser(await db.get<User>(id))
   if (opts?.cleanup) {
     user = removeUserPassword(user) as User
   }
@@ -117,7 +118,10 @@ export async function getGlobalUserByEmail(
     throw new Error(`Multiple users found with email address: ${email}`)
   }
 
-  let user = response as User
+  if (!response) {
+    return undefined
+  }
+  let user = fromStoredUser(response)
   if (opts?.cleanup) {
     user = removeUserPassword(user) as User
   }
@@ -154,7 +158,9 @@ export async function searchGlobalUsersByApp(
   if (!response) {
     response = []
   }
-  let users: User[] = Array.isArray(response) ? response : [response]
+  let users = (Array.isArray(response) ? response : [response]).map(
+    fromStoredUser
+  )
   if (getOpts?.cleanup) {
     users = removeUserPassword(users) as User[]
   }
@@ -163,7 +169,7 @@ export async function searchGlobalUsersByApp(
 
 /*
   Return any user who potentially has access to the application
-  Admins, developers and app users with the explicitly role.
+  Users with tenant-wide or explicit workspace access.
 */
 export async function searchGlobalUsersByAppAccess(
   appId: any,
@@ -173,10 +179,10 @@ export async function searchGlobalUsersByAppAccess(
 
   let orQuery: any[] = [
     {
-      "builder.global": true,
+      "admin.global": true,
     },
     {
-      "admin.global": true,
+      "builder.global": true,
     },
   ]
 
@@ -199,7 +205,7 @@ export async function searchGlobalUsersByAppAccess(
     },
     limit: opts?.limit || 50,
   })
-  return resp.docs
+  return resp.docs.map(fromStoredUser)
 }
 
 export function getGlobalUserByAppPage(appId: string, user: User) {
@@ -231,7 +237,9 @@ export async function searchGlobalUsersByEmail(
   if (!response) {
     response = []
   }
-  let users: User[] = Array.isArray(response) ? response : [response]
+  let users = (Array.isArray(response) ? response : [response]).map(
+    fromStoredUser
+  )
   if (getOpts?.cleanup) {
     users = removeUserPassword(users) as User[]
   }
@@ -280,12 +288,12 @@ export async function paginatedUsers({
     const response = await db.allDocs<User>(
       getGlobalUserParams(null, { ...opts, limit: undefined })
     )
-    userList = response.rows.map(row => row.doc!)
+    userList = response.rows.map(row => fromStoredUser(row.doc!))
     userList = dataFilters.search(userList, { query, limit: opts.limit }).rows
   } else {
     // no search, query allDocs
     const response = await db.allDocs<User>(getGlobalUserParams(null, opts))
-    userList = response.rows.map(row => row.doc!)
+    userList = response.rows.map(row => fromStoredUser(row.doc!))
   }
   return pagination(userList, pageSize, {
     paginate: true,

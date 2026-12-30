@@ -25,7 +25,6 @@ export enum PermissionType {
   WEBHOOK = "webhook",
   BUILDER = "builder",
   CREATOR = "creator",
-  GLOBAL_BUILDER = "globalBuilder",
   QUERY = "query",
   VIEW = "view",
   LEGACY_VIEW = "legacy_view",

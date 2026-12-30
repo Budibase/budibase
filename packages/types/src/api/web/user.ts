@@ -11,7 +11,6 @@ interface InviteInfo {
   apps?: Record<string, string>
   userGroups?: string[]
   builder?: {
-    global?: boolean
     creator?: boolean
     apps?: string[]
   }

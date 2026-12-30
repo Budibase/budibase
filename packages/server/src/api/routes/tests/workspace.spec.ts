@@ -142,9 +142,24 @@ describe("/applications", () => {
 
   // These need to go first for the app totals to make sense
   describe("permissions", () => {
+    it("lists new workspaces for a grandfathered Creator without workspace assignments", async () => {
+      const creator = await config.globalUser({
+        builder: { creator: true, allWorkspaces: true },
+      })
+      const newWorkspace = await config.createWorkspace()
+
+      const apps = await config.withUser(creator, () =>
+        config.api.workspace.fetch({ status: WorkspaceStatus.DEV })
+      )
+
+      expect(apps.map(app => app.appId)).toEqual(
+        expect.arrayContaining([workspace.appId, newWorkspace.appId])
+      )
+    })
+
     it("should only return apps a user has access to", async () => {
       let user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 
@@ -168,7 +183,7 @@ describe("/applications", () => {
 
     it("should only return apps a user has access to through a custom role", async () => {
       let user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 
@@ -201,7 +216,7 @@ describe("/applications", () => {
       mocks.licenses.useUnlimited()
 
       let user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
 
@@ -769,7 +784,7 @@ describe("/applications", () => {
       })
 
       const user = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
       })
       const appMember = await config.globalUser({
@@ -1208,7 +1223,7 @@ describe("/applications", () => {
         })
         mocks.licenses.useCloudFree()
         const user = await config.createUser({
-          builder: { global: false },
+          builder: {},
           admin: { global: false },
           roles: { [config.getProdWorkspaceId()]: roleId },
         })
@@ -1282,7 +1297,7 @@ describe("/applications", () => {
       const hrGroup = await config.createGroup(hrRole._id!)
 
       const groupUser = await config.createUser({
-        builder: { global: false },
+        builder: {},
         admin: { global: false },
         roles: {},
       })
@@ -2334,7 +2349,7 @@ describe("/applications", () => {
     const createBuilder = (apps: string[]) =>
       config.createUser({
         admin: { global: false },
-        builder: { global: false, apps },
+        builder: { apps },
       })
 
     it("duplicates the selected workspace for a builder of both workspaces", async () => {

@@ -135,15 +135,7 @@ describe("security middlewares", () => {
       passed(ctx.throw, next)
     })
 
-    it("should allow global builder access to any app", async () => {
-      const ctx = buildUserCtx(builderUser)
-      const next = jest.fn()
-
-      await doInWorkspaceContext(ctx, "app_b", () => builderOnly(ctx, next))
-      passed(ctx.throw, next)
-    })
-
-    it("should deny access when no app context and user is not global builder", async () => {
+    it("should deny access when no app context and user is assigned to a workspace", async () => {
       const ctx = buildUserCtx(appBuilderUser) // no app ID in context
       const next = jest.fn()
 
@@ -151,7 +143,7 @@ describe("security middlewares", () => {
       threw(ctx.throw, 403, "This request required a workspace id.")
     })
 
-    it("should allow global builder in worker service without app context", async () => {
+    it("should allow creator in worker service without app context", async () => {
       env._set("SERVICE_TYPE", ServiceType.WORKER)
       const ctx = buildUserCtx(builderUser) // no app ID in context
       const next = jest.fn()
@@ -255,7 +247,7 @@ describe("security middlewares", () => {
   })
 
   describe("builderOrAdmin middleware", () => {
-    it("should require workspace ID for non-admin global builder in apps service", async () => {
+    it("should require workspace ID for creator in apps service", async () => {
       env._set("SERVICE_TYPE", ServiceType.APPS)
       const ctx = buildUserCtx(builderUser),
         next = jest.fn()
@@ -308,14 +300,6 @@ describe("security middlewares", () => {
       threw(ctx.throw, 403, "Workspace Admin/Builder user only endpoint.")
     })
 
-    it("should allow global builder access to any app", async () => {
-      const ctx = buildUserCtx(builderUser)
-      const next = jest.fn()
-
-      await doInWorkspaceContext(ctx, "app_b", () => builderOrAdmin(ctx, next))
-      passed(ctx.throw, next)
-    })
-
     it("should allow admin access even without app context", async () => {
       const ctx = buildUserCtx(adminUser) // no app ID in context
       const next = jest.fn()
@@ -324,7 +308,7 @@ describe("security middlewares", () => {
       passed(ctx.throw, next)
     })
 
-    it("should allow global builder in worker service without app context", async () => {
+    it("should allow creator in worker service without app context", async () => {
       env._set("SERVICE_TYPE", ServiceType.WORKER)
       const ctx = buildUserCtx(builderUser) // no app ID in context
       const next = jest.fn()

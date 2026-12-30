@@ -65,9 +65,9 @@ export interface UserIdentifier {
 
 export interface UserBuilderInfo {
   builder?: {
-    global?: boolean
     apps?: string[]
     creator?: boolean
+    allWorkspaces?: boolean
   }
 }
 
@@ -137,17 +137,11 @@ export type UserRoles = Record<string, string>
 // UTILITY TYPES
 
 export interface BuilderUser extends User {
-  builder: {
-    global?: boolean
-    apps?: string[]
-  }
+  builder: NonNullable<User["builder"]>
 }
 
 export interface AdminUser extends User {
   admin: {
-    global: boolean
-  }
-  builder: {
     global: boolean
   }
 }

@@ -66,7 +66,7 @@ describe("AI", () => {
 
   describe("POST /api/ai/js", () => {
     it("denies a signed-in user without builder access", async () => {
-      const user = await config.createUser({ builder: { global: false } })
+      const user = await config.createUser({ builder: {} })
       await config.withUser(user, () =>
         config.api.ai.generateJs({ prompt: "test" }, { status: 403 })
       )

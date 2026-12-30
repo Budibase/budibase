@@ -75,8 +75,10 @@
       : "Group user"
   )
   const tooltip = $derived(
-    Constants.BudibaseRoleOptions.find(option => option.value === roleValue)
-      ?.subtitle || ""
+    row?.builder?.allWorkspaces && roleValue === Constants.BudibaseRoles.Creator
+      ? "Builder access to all workspaces."
+      : Constants.BudibaseRoleOptions.find(option => option.value === roleValue)
+          ?.subtitle || ""
   )
 </script>
 

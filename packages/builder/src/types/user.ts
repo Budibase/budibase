@@ -23,9 +23,7 @@ export interface EnrichedUser extends Omit<User, "userGroups"> {
 export interface ParsedInvite {
   _id: string
   email: string
-  builder?: {
-    global: boolean
-  }
+  builder?: UserDoc["builder"]
   admin?: {
     global: boolean
   }

@@ -119,7 +119,7 @@ if (descriptions.length) {
         })
         user = await config.createUser({
           admin: { global: false },
-          builder: { global: false },
+          builder: {},
           roles: {
             [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
           },

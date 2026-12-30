@@ -93,9 +93,9 @@ const projectSearchUser = (user: User): User => ({
   admin: user.admin ? { global: user.admin.global } : undefined,
   builder: user.builder
     ? {
-        global: user.builder.global,
         apps: user.builder.apps,
         creator: user.builder.creator,
+        allWorkspaces: user.builder.allWorkspaces,
       }
     : undefined,
   status: user.status,
@@ -129,10 +129,7 @@ export const save = async (ctx: UserCtx<UnsavedUser, SaveUserResponse>) => {
     const requestUser: User = { ...ctx.request.body, tenantId }
 
     // Do not allow the account holder role to be changed
-    if (
-      requestUser.admin?.global !== true ||
-      requestUser.builder?.global !== true
-    ) {
+    if (!users.isAdmin(requestUser)) {
       const accountMetadata = await users.getExistingAccounts([
         requestUser.email,
       ])
@@ -607,7 +604,7 @@ const searchWorkspaceUsers = async (
   }
 
   const hasWorkspaceAccess = (user: User) => {
-    if (users.isAdminOrBuilder(user, prodWorkspaceId)) {
+    if (users.isBuilder(user, prodWorkspaceId)) {
       return true
     }
     if (user.roles?.[prodWorkspaceId]) {
@@ -625,7 +622,7 @@ const searchWorkspaceUsers = async (
     ...groupUsers,
   ]) {
     if (user?._id) {
-      dedupedUsers.set(user._id, user)
+      dedupedUsers.set(user._id, users.fromStoredUser(user))
     }
   }
 
@@ -654,7 +651,7 @@ const searchWorkspaceUsers = async (
     )
 
     filtered = filtered.filter(user => {
-      if (users.isAdminOrBuilder(user, workspaceId)) {
+      if (users.isBuilder(user, workspaceId)) {
         return body.workspaceRoleId === roles.BUILTIN_ROLE_IDS.ADMIN
       }
       const directRole = user.roles?.[prodWorkspaceId]
@@ -900,7 +897,7 @@ export const inviteAccept = async (
             password,
             email,
             tenantId: info.tenantId,
-            ...users.deriveUserFieldsFromInvite(info),
+            ...(await users.deriveUserFieldsFromInvite(info)),
           }
 
           const saved = await userSdk.save({ user: request })

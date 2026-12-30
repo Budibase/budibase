@@ -101,7 +101,7 @@ describe("roles public API assignments", () => {
         },
         builder: {
           apps: ["prod-app-keep", "prod-builder-app"],
-          global: true,
+          creator: true,
         },
         admin: {
           global: true,
@@ -135,7 +135,7 @@ describe("roles public API assignments", () => {
         roles: {},
         builder: {
           apps: ["prod-app-keep"],
-          global: true,
+          creator: true,
         },
       }),
       createUser("user-b", {

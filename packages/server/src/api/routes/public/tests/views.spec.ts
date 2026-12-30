@@ -131,7 +131,7 @@ describe("check public API security", () => {
       level: PermissionLevel.READ,
     })
     const user = await config.globalUser({
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.BASIC,
       },
@@ -139,7 +139,7 @@ describe("check public API security", () => {
     const restrictedRequest = await PublicAPIRequest.init(config, user)
 
     const adminUser = await config.globalUser({
-      builder: { global: false },
+      builder: {},
       roles: {
         [config.getProdWorkspaceId()]: roles.BUILTIN_ROLE_IDS.ADMIN,
       },

@@ -9,7 +9,7 @@
   }
 
   let { row }: Props = $props()
-  const privileged = $derived(sdk.users.isAdminOrBuilder(row))
+  const privileged = $derived(sdk.users.isBuilder(row))
 
   const getCount = (row: EnrichedUser | ParsedInvite) => {
     const appList = privileged ? $workspacesStore.apps : row.apps

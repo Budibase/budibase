@@ -57,8 +57,8 @@
     error => error.errorType === "missing-plugin"
   )
   $: pluginName = componentInstance?._component?.replace("plugin/", "")
-  // Plugin settings and the plugin API are only open to global builders
-  $: canInstallPlugins = !!$auth.user && sdk.users.isGlobalBuilder($auth.user)
+  // Only Organisation admins can manage plugins in settings or through the API
+  $: canInstallPlugins = !!$auth.user && sdk.users.isAdmin($auth.user)
 
   $: highlightedSetting = $builderStore.highlightedSetting
   $: conditionCount = componentInstance?._conditions?.length || 0
@@ -147,7 +147,7 @@
             message={`The "${pluginName}" plugin isn't installed, so this component can't be shown or configured. ${
               canInstallPlugins
                 ? "Install the plugin again"
-                : "Ask a global builder to install it again"
+                : "Ask an Organisation admin to install it again"
             }, or delete this component.`}
             buttonText="Open plugins"
             onConfirm={canInstallPlugins

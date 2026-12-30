@@ -2,6 +2,7 @@ import { context, db, roles } from "@budibase/backend-core"
 import {
   BuiltinPermissionID,
   Database,
+  User,
   WithoutDocMetadata,
   Workspace,
 } from "@budibase/types"
@@ -201,6 +202,20 @@ describe("/api/global/roles", () => {
     })
   })
 
+  it("allows a Creator to read the roles of an assigned workspace", async () => {
+    const user = await config.createUser({
+      ...structures.users.user(),
+      builder: { creator: true, apps: [workspaceId] },
+      roles: { [workspaceId]: "CREATOR" },
+    })
+    await config.createSession(user)
+
+    const result = await config.withUser(user, () =>
+      config.api.roles.find(workspaceId)
+    )
+    expect(result.body.name).toBe("New App")
+  })
+
   describe("DELETE /api/global/roles/:appId", () => {
     async function createBuilderUser(forWorkspaces: string[] = []) {
       const builderUser = structures.users.builderUser()
@@ -216,6 +231,26 @@ describe("/api/global/roles", () => {
       await config.login(user)
       return user
     }
+
+    it("preserves the stored Developer grant when removing a workspace", async () => {
+      const user = await config.createUser({
+        roles: { [workspaceId]: "BASIC" },
+      })
+      await config.doInTenant(() =>
+        context.getGlobalDB().put({
+          ...user,
+          builder: { global: true, apps: [workspaceId] },
+        })
+      )
+
+      await config.api.roles.remove(workspaceId)
+
+      const stored = await config.doInTenant(() =>
+        context.getGlobalDB().get<User>(user._id!)
+      )
+      expect(stored.roles).not.toHaveProperty(workspaceId)
+      expect(stored.builder).toEqual({ global: true, creator: true, apps: [] })
+    })
 
     it("removes an app role", async () => {
       let user = structures.users.user()

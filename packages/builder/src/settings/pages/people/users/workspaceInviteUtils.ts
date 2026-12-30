@@ -37,7 +37,6 @@ export interface ExistingGroupAssignmentResult {
 
 export interface InvitePayloadUser {
   email: string
-  builder: boolean
   creator: boolean
   admin: boolean
   groups: string[]
@@ -74,7 +73,6 @@ export const buildWorkspaceInvitePayload = (
       : getWorkspaceRole(workspaceId, user.role, user.appRole)
     return {
       email: user.email,
-      builder: user.role === Constants.BudibaseRoles.Developer,
       creator: user.role === Constants.BudibaseRoles.Creator,
       admin: user.role === Constants.BudibaseRoles.Admin,
       groups,

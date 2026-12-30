@@ -41,6 +41,7 @@ export async function getFullUser(
   const mergedUser = {
     ...metadata,
     ...global,
+    builder: global.builder,
     roleId: global.roleId || roles.BUILTIN_ROLE_IDS.PUBLIC,
     tableId: InternalTables.USER_METADATA,
     // make sure the ID is always a local ID, not a global one

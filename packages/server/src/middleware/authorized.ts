@@ -31,21 +31,15 @@ const checkAuthorized = async (
   permLevel: PermissionLevel
 ) => {
   const appId = context.getWorkspaceId()
-  const isGlobalBuilderApi = permType === PermissionType.GLOBAL_BUILDER
   const isCreatorApi = permType === PermissionType.CREATOR
   const isBuilderApi = permType === PermissionType.BUILDER
-  const isGlobalBuilder = users.isGlobalBuilder(ctx.user)
   const isCreator = await users.isCreatorAsync(ctx.user)
   const isBuilder = appId
     ? users.isBuilder(ctx.user, appId)
     : users.hasBuilderPermissions(ctx.user)
 
   // check api permission type against user
-  if (
-    (isGlobalBuilderApi && !isGlobalBuilder) ||
-    (isCreatorApi && !isCreator) ||
-    (isBuilderApi && !isBuilder)
-  ) {
+  if ((isCreatorApi && !isCreator) || (isBuilderApi && !isBuilder)) {
     return ctx.throw(403, "Not Authorized")
   }
 
@@ -93,8 +87,7 @@ const authorized =
     if (
       ctx.state.embedSSOWorkspaceId &&
       (permType === PermissionType.BUILDER ||
-        permType === PermissionType.CREATOR ||
-        permType === PermissionType.GLOBAL_BUILDER)
+        permType === PermissionType.CREATOR)
     ) {
       return ctx.throw(403, "Embed SSO sessions cannot access builder APIs")
     }
@@ -168,8 +161,7 @@ const authorized =
     // to find API endpoints which are builder focused
     if (
       permType === PermissionType.BUILDER ||
-      permType === PermissionType.CREATOR ||
-      permType === PermissionType.GLOBAL_BUILDER
+      permType === PermissionType.CREATOR
     ) {
       await builderMiddleware(ctx)
     }

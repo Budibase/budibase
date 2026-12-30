@@ -22,7 +22,8 @@ vi.mock("@budibase/shared-core", async importOriginal => {
       users: {
         ...original.sdk.users,
         hasBuilderPermissions: vi.fn(
-          (user?: { builder?: { global?: boolean } }) => !!user?.builder?.global
+          (user?: { builder?: { creator?: boolean } }) =>
+            !!user?.builder?.creator
         ),
         hasAdminPermissions: vi.fn(
           (user?: { admin?: { global?: boolean } }) => !!user?.admin?.global
@@ -67,7 +68,7 @@ describe("portal groups store", () => {
 
   it("does not fetch groups for non-builder users when groups are licensed", async () => {
     setUser({
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
       roles: {},
     } as GetGlobalSelfResponse)

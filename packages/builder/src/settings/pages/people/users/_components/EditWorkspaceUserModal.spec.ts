@@ -88,7 +88,7 @@ vi.mock("@/stores/portal", () => ({
 vi.mock("../roleUtils", () => ({
   getRoleFlags: vi.fn(() => ({
     admin: { global: false },
-    builder: { global: false, creator: false, apps: [] },
+    builder: { creator: false, apps: [] },
   })),
 }))
 
@@ -104,7 +104,7 @@ const buildUser = (overrides: Partial<User> = {}): User =>
     lastName: "Rowan",
     roles: { app_1: Constants.Roles.BASIC },
     admin: { global: false },
-    builder: { global: false, creator: false, apps: [] },
+    builder: { creator: false, apps: [] },
     ...overrides,
   }) as User
 

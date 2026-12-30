@@ -38,17 +38,17 @@ describe("/workspace/home/metrics", () => {
 
     await config.createUser({
       roles: {},
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
     await config.createUser({
       roles: {},
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
     await config.createUser({
       roles: {},
-      builder: { global: false },
+      builder: {},
       admin: { global: false },
     })
 
