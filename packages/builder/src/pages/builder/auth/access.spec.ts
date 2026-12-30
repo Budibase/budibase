@@ -126,7 +126,11 @@ describe("Builder account access", () => {
   })
 
   it("accepts a password invitation after correcting a mismatch", async () => {
-    const { container } = render(Invite)
+    const { container, unmount } = render(Invite)
+    mocks.login.mockImplementationOnce(async () => {
+      unmount()
+      return {}
+    })
     const submit = await screen.findByRole("button", { name: "Create account" })
     const [, name, , password, repeat] = container.querySelectorAll("input")
     const value = "ExamplePassword123!"

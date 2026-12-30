@@ -9,7 +9,8 @@
     FancyInput,
   } from "@budibase/bbui"
   import { BUILDER_URLS, validatePasswordPolicy } from "@budibase/shared-core"
-  import { goto, params } from "@roxi/routify"
+  import { get } from "svelte/store"
+  import { goto as gotoStore, params } from "@roxi/routify"
   import { users, organisation, auth, admin } from "@/stores/portal"
   import { getErrorMessage } from "@/helpers/errors"
   import Logo from "assets/bb-emblem.svg"
@@ -18,7 +19,7 @@
 
   $params
 
-  $goto
+  const goto = get(gotoStore)
 
   const getQueryParam = (key: string) => {
     return new URLSearchParams(window.location.search).get(key) || undefined
@@ -96,7 +97,7 @@
       if ($organisation.isSSOEnforced) {
         // auto accept invite and redirect to login
         await users.acceptInvite({ inviteCode, tenantId: inviteTenantId })
-        $goto("../auth")
+        goto("../auth")
       }
     } catch (error) {
       notifications.error(getErrorMessage(error) || "Unable to load invitation")
@@ -107,7 +108,7 @@
     try {
       await auth.login(email.trim(), password.trim())
       notifications.success("Logged in successfully")
-      $goto(BUILDER_URLS.WORKSPACES)
+      goto(BUILDER_URLS.WORKSPACES)
     } catch (err) {
       notifications.error(getErrorMessage(err) || "Something went wrong")
     }
