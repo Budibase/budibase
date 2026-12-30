@@ -129,31 +129,35 @@ export async function create(
   if (!restoringDeletedAutomation) {
     validateBashSteps({ automation })
   }
-  const { createdAutomation, projectAssignment } =
-    await sdk.projects.createAutomation({
-      automation,
-      sourceAutomationId,
-      restoring: restoringDeletedAutomation,
-      save: async resource => {
-        resource.appId = ctx.appId
-        if (!coreSdk.automations.isRowAction(resource)) {
-          return await sdk.automations.create(resource)
-        }
-
-        const rowAction = await sdk.rowActions.create(
-          resource.definition.trigger.inputs.tableId,
-          { name: ctx.request.body.name }
-        )
-        resource.definition.trigger.inputs.rowActionId = rowAction.id
-        const existing = await sdk.automations.get(rowAction.automationId)
-        return await sdk.automations.create({
-          ...resource,
-          _id: existing._id,
-          _rev: existing._rev,
-          createdAt: existing.createdAt,
-        })
-      },
+  const { source, projectIds } = await sdk.projects.resolveAutomationProjects({
+    automation,
+    sourceAutomationId,
+    restoring: restoringDeletedAutomation,
+  })
+  automation.projectIds = projectIds
+  automation.appId = ctx.appId
+  let createdAutomation: Automation
+  if (coreSdk.automations.isRowAction(automation)) {
+    const rowAction = await sdk.rowActions.create(
+      automation.definition.trigger.inputs.tableId,
+      { name: ctx.request.body.name }
+    )
+    automation.definition.trigger.inputs.rowActionId = rowAction.id
+    const existing = await sdk.automations.get(rowAction.automationId)
+    createdAutomation = await sdk.automations.create({
+      ...automation,
+      _id: existing._id,
+      _rev: existing._rev,
+      createdAt: existing.createdAt,
     })
+  } else {
+    createdAutomation = await sdk.automations.create(automation)
+  }
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
+    previousResource: source,
+    savedResource: createdAutomation,
+    restoring: restoringDeletedAutomation,
+  })
 
   ctx.body = {
     message: "Automation created successfully",
@@ -176,18 +180,20 @@ export async function update(
     return
   }
 
-  const automationId = automation._id
-  const { savedResource: updatedAutomation, projectAssignment } =
-    await sdk.projects.updateResource({
-      projectIds: automation.projectIds,
-      load: async () => {
-        const existingAutomation = await sdk.automations.get(automationId)
-        validateBashSteps({ automation, existingAutomation })
-        return existingAutomation
-      },
-      save: ({ projectIds }) =>
-        sdk.automations.update({ ...automation, projectIds }),
-    })
+  const existingAutomation = await sdk.automations.get(automation._id)
+  validateBashSteps({ automation, existingAutomation })
+  const projectIds = await sdk.projects.resolveUpdatedProjectIds({
+    projectIds: automation.projectIds,
+    currentProjectIds: existingAutomation.projectIds,
+  })
+  const updatedAutomation = await sdk.automations.update({
+    ...automation,
+    projectIds,
+  })
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
+    previousResource: existingAutomation,
+    savedResource: updatedAutomation,
+  })
 
   ctx.body = {
     message: `Automation ${automation._id} updated successfully.`,

@@ -326,7 +326,7 @@ export async function createAgent(
     name: body.name,
     description: body.description,
     aiconfig: body.aiconfig,
-    projectIds: body.projectIds,
+    projectIds: await sdk.projects.resolveProjectIds(body.projectIds),
     goal: body.goal,
     icon: body.icon,
     iconColor: body.iconColor,
@@ -338,11 +338,10 @@ export async function createAgent(
     slackIntegration: body.slackIntegration,
   }
 
-  const { savedResource: agent, projectAssignment } =
-    await sdk.projects.createResource({
-      resource: createRequest,
-      save: sdk.ai.agents.create,
-    })
+  const agent = await sdk.ai.agents.create(createRequest)
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
+    savedResource: agent,
+  })
 
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 201
@@ -352,33 +351,35 @@ export async function updateAgent(
   ctx: UserCtx<UpdateAgentRequest, UpdateAgentResponse>
 ) {
   const body = ctx.request.body
-  const { savedResource: agent, projectAssignment } =
-    await sdk.projects.updateResource({
-      projectIds: body.projectIds,
-      load: () => sdk.ai.agents.getOrThrow(body._id),
-      save: async ({ previous: existing, projectIds }) => {
-        const updateRequest: RequiredKeys<UpdateAgentRequest> = {
-          _id: body._id,
-          _rev: body._rev,
-          name: body.name,
-          description: body.description,
-          aiconfig: body.aiconfig,
-          projectIds,
-          goal: body.goal,
-          icon: body.icon,
-          iconColor: body.iconColor,
-          live: body.live,
-          publishedAt: undefined,
-          allowConversationAttachments:
-            body.allowConversationAttachments ??
-            existing.allowConversationAttachments,
-          MSTeamsIntegration: body.MSTeamsIntegration,
-          slackIntegration: body.slackIntegration,
-        }
+  const existing = await sdk.ai.agents.getOrThrow(body._id)
+  const projectIds = await sdk.projects.resolveUpdatedProjectIds({
+    projectIds: body.projectIds,
+    currentProjectIds: existing.projectIds,
+  })
+  const updateRequest: RequiredKeys<UpdateAgentRequest> = {
+    _id: body._id,
+    _rev: body._rev,
+    name: body.name,
+    description: body.description,
+    aiconfig: body.aiconfig,
+    projectIds,
+    goal: body.goal,
+    icon: body.icon,
+    iconColor: body.iconColor,
+    live: body.live,
+    publishedAt: undefined,
+    allowConversationAttachments:
+      body.allowConversationAttachments ??
+      existing.allowConversationAttachments,
+    MSTeamsIntegration: body.MSTeamsIntegration,
+    slackIntegration: body.slackIntegration,
+  }
 
-        return await sdk.ai.agents.update({ ...existing, ...updateRequest })
-      },
-    })
+  const agent = await sdk.ai.agents.update({ ...existing, ...updateRequest })
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
+    previousResource: existing,
+    savedResource: agent,
+  })
 
   ctx.body = { ...toAgentResponse(agent), projectAssignment }
   ctx.status = 200

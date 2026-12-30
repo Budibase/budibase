@@ -78,7 +78,7 @@ export async function create(
     name: body.name,
     url: body.url,
     disabled: body.disabled,
-    projectIds: body.projectIds,
+    projectIds: await sdk.projects.resolveProjectIds(body.projectIds),
     navigation: defaultAppNavigator(body.name),
     customTheme: {
       fontFamily: DefaultNewAppFontFamily,
@@ -86,11 +86,10 @@ export async function create(
     isDefault: false,
   }
 
-  const { savedResource: workspaceApp, projectAssignment } =
-    await sdk.projects.createResource({
-      resource: newWorkspaceApp,
-      save: sdk.workspaceApps.create,
-    })
+  const workspaceApp = await sdk.workspaceApps.create(newWorkspaceApp)
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
+    savedResource: workspaceApp,
+  })
 
   ctx.status = 201
   ctx.body = {
@@ -110,33 +109,30 @@ export async function edit(
     ctx.throw(400, "Path and body ids do not match")
   }
 
-  const { savedResource: workspaceApp, projectAssignment } =
-    await sdk.projects.updateResource({
-      projectIds: body.projectIds,
-      load: async () => {
-        const existingWorkspaceApp = await sdk.workspaceApps.get(body._id)
-        if (!existingWorkspaceApp) {
-          ctx.throw(404)
-        }
-
-        return existingWorkspaceApp
-      },
-      save: ({ projectIds }) =>
-        sdk.workspaceApps.update({
-          _id: body._id,
-          _rev: body._rev,
-          name: body.name,
-          url: body.url,
-          navigation: body.navigation,
-          disabled: body.disabled,
-          projectIds,
-          // Only overwrite optional theme fields when the client explicitly sent them.
-          ...(Object.hasOwn(body, "theme") ? { theme: body.theme } : {}),
-          ...(Object.hasOwn(body, "customTheme")
-            ? { customTheme: body.customTheme }
-            : {}),
-        }),
-    })
+  const existing = await sdk.workspaceApps.get(body._id)
+  if (!existing) ctx.throw(404)
+  const projectIds = await sdk.projects.resolveUpdatedProjectIds({
+    projectIds: body.projectIds,
+    currentProjectIds: existing.projectIds,
+  })
+  const workspaceApp = await sdk.workspaceApps.update({
+    _id: body._id,
+    _rev: body._rev,
+    name: body.name,
+    url: body.url,
+    navigation: body.navigation,
+    disabled: body.disabled,
+    projectIds,
+    // Only overwrite optional theme fields when the client explicitly sent them.
+    ...(Object.hasOwn(body, "theme") ? { theme: body.theme } : {}),
+    ...(Object.hasOwn(body, "customTheme")
+      ? { customTheme: body.customTheme }
+      : {}),
+  })
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
+    previousResource: existing,
+    savedResource: workspaceApp,
+  })
   ctx.body = {
     projectAssignment,
     workspaceApp: toWorkspaceAppResponse(workspaceApp),

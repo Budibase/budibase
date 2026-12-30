@@ -256,15 +256,19 @@ export async function update(
       ctx.throw(400, "Path and body ids do not match")
     }
   }
-  const {
+  const baseDatasource = await sdk.datasources.get(datasourceId)
+  const projectIds = await sdk.projects.resolveUpdatedProjectIds({
+    projectIds: ctx.request.body.projectIds,
+    currentProjectIds: baseDatasource.projectIds,
+  })
+  const datasource = await persistDatasourceUpdate({
+    ctx,
+    baseDatasource,
+    projectIds,
+  })
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
     previousResource: baseDatasource,
     savedResource: datasource,
-    projectAssignment,
-  } = await sdk.projects.updateResource({
-    projectIds: ctx.request.body.projectIds,
-    load: () => sdk.datasources.get(datasourceId),
-    save: ({ previous, projectIds }) =>
-      persistDatasourceUpdate({ ctx, baseDatasource: previous, projectIds }),
   })
   await invalidateVariables(baseDatasource, ctx.request.body)
   await clearOAuth2TokenCaches(baseDatasource)
@@ -388,26 +392,26 @@ export async function save(
     ctx.request.body
   )
 
-  const { savedResource: datasource, projectAssignment } =
-    await sdk.projects.createResource({
-      resource: prepared,
-      save: async datasource => {
-        validateDatasourceEntities(datasource)
-        const persistDatasource = async () => {
-          await validateCustomRestTemplate(datasource.restTemplateId)
-          return await sdk.datasources.save({ datasource })
-        }
+  const toSave = {
+    ...prepared,
+    projectIds: await sdk.projects.resolveProjectIds(prepared.projectIds),
+  }
+  validateDatasourceEntities(toSave)
+  const persistDatasource = async () => {
+    await validateCustomRestTemplate(toSave.restTemplateId)
+    return await sdk.datasources.save({ datasource: toSave })
+  }
 
-        const restTemplateId = datasource.restTemplateId
-        if (isCustomRestTemplateId(restTemplateId)) {
-          return await sdk.restTemplates.withCustomRestTemplateLock({
-            resource: restTemplateId,
-            task: persistDatasource,
-          })
-        }
-        return await persistDatasource()
-      },
-    })
+  const restTemplateId = toSave.restTemplateId
+  const datasource = isCustomRestTemplateId(restTemplateId)
+    ? await sdk.restTemplates.withCustomRestTemplateLock({
+        resource: restTemplateId,
+        task: persistDatasource,
+      })
+    : await persistDatasource()
+  const projectAssignment = await sdk.projects.propagateResourceChanges({
+    savedResource: datasource,
+  })
   ctx.body = {
     projectAssignment,
     datasource: await sdk.datasources.removeSecretSingle(

@@ -53,11 +53,15 @@ export async function find(ctx: Ctx<void, RowActionsResponse>) {
 export async function create(
   ctx: Ctx<CreateRowActionRequest, RowActionResponse>
 ) {
-  const { tableId, createdAction, projectAssignment } =
-    await sdk.projects.createRowAction({
-      tableId: ctx.params.tableId,
-      name: ctx.request.body.name,
-    })
+  const table = await getTable(ctx)
+  const tableId = table._id!
+  const createdAction = await sdk.rowActions.create(tableId, {
+    name: ctx.request.body.name,
+  })
+  const projectAssignment = await sdk.projects.assignRowActionAutomation({
+    tableId: ctx.params.tableId,
+    automationId: createdAction.automationId,
+  })
 
   await events.rowAction.created(createdAction)
 

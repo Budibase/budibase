@@ -295,16 +295,20 @@ describe("project dependency propagation", () => {
         url: "/ops-app",
         projectIds: [project._id],
       })
-      const result = await config.doInContext(config.getDevWorkspaceId(), () =>
-        sdk.projects.saveScreen({
-          screen: createAutomationButtonScreen({
-            workspaceAppId: workspaceApp._id!,
-            automationId: automation._id!,
-          }),
-        })
+      const projectAssignment = await config.doInContext(
+        config.getDevWorkspaceId(),
+        async () => {
+          const savedScreen = await sdk.screens.create(
+            createAutomationButtonScreen({
+              workspaceAppId: workspaceApp._id!,
+              automationId: automation._id!,
+            })
+          )
+          return sdk.projects.propagateScreenChanges({ savedScreen })
+        }
       )
 
-      expect(result.projectAssignment).toEqual({
+      expect(projectAssignment).toEqual({
         assignedDependencyIds: [automation._id],
         failedDependencyIds: [],
       })
@@ -360,24 +364,22 @@ describe("project dependency propagation", () => {
         name: "Operations",
       })
       const table = await config.api.table.save(basicTable())
-      await config.doInContext(config.getDevWorkspaceId(), () =>
-        sdk.projects.saveTable({
-          table,
-          save: async () => {
-            await assignResourceWithoutDependencies({
-              resourceId: table._id!,
-              projectIds: [project._id],
-            })
-            const result = await sdk.tables.internal.save(table, {
-              tableId: table._id,
-            })
-            return {
-              savedTable: result.table,
-              eventPreviousTable: result.oldTable,
-            }
-          },
+      const getTable = sdk.tables.getTable
+      const read = jest
+        .spyOn(sdk.tables, "getTable")
+        .mockImplementationOnce(async id => {
+          const previous = await getTable(id)
+          await assignResourceWithoutDependencies({
+            resourceId: table._id!,
+            projectIds: [project._id],
+          })
+          return previous
         })
-      )
+      try {
+        await config.api.table.save(table)
+      } finally {
+        read.mockRestore()
+      }
       expect((await config.api.table.get(table._id!)).projectIds).toEqual([
         project._id,
       ])

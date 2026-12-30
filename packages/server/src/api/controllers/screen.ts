@@ -40,9 +40,25 @@ export async function save(
     assertDocumentIdType(screen._id, DocumentType.SCREEN)
   }
 
+  if (!(await sdk.workspaceApps.get(screen.workspaceAppId))) {
+    ctx.throw(400, "Workspace app id not valid")
+  }
   const isCreation = !screen._id
-  const { savedScreen, projectAssignment } = await sdk.projects.saveScreen({
-    screen,
+  const storedScreen =
+    screen._id && screen._rev
+      ? await context.getWorkspaceDB().get<Screen>(screen._id)
+      : undefined
+  // Fetch repairs missing workspace app IDs on older screens.
+  const previousScreen =
+    storedScreen && !storedScreen.workspaceAppId
+      ? (await sdk.screens.fetch()).find(({ _id }) => _id === storedScreen._id)
+      : storedScreen
+  const savedScreen = isCreation
+    ? await sdk.screens.create(screen)
+    : await sdk.screens.update(screen)
+  const projectAssignment = await sdk.projects.propagateScreenChanges({
+    previousScreen,
+    savedScreen,
   })
 
   if (screen.routing.homeScreen) {

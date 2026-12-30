@@ -152,71 +152,64 @@ const _import = async (
   }
 
   let updatedDatasource: Datasource | undefined
-  const importResult = await sdk.projects.importQueries({
-    datasourceId,
-    createdDatasource,
-    persist: async () => {
-      const importQueries = async (
-        staticVariables?: Record<string, string>
-      ) => {
+  const importQueries = async (staticVariables?: Record<string, string>) => {
+    try {
+      return await importer.importQueries({
+        datasourceId,
+        selectedEndpointId: body.selectedEndpointId,
+        staticVariables,
+      })
+    } catch (error) {
+      if (body.selectedEndpointId && error instanceof Error) {
+        ctx.throw(400, error.message)
+      }
+      throw error
+    }
+  }
+
+  let importResult
+  if (body.datasourceId && body.restTemplateId) {
+    importResult = await sdk.restTemplates.withCustomRestTemplateLock({
+      resource: body.restTemplateId,
+      task: async () => {
+        const templateExists = await sdk.restTemplates.exists(
+          body.restTemplateId!
+        )
+        if (!templateExists) {
+          throw new HTTPError("Custom REST template not found", 404)
+        }
+
+        const datasource = await sdk.datasources.get(body.datasourceId!)
+        if (datasource.source !== SourceName.REST) {
+          throw new HTTPError(
+            "Custom REST templates can only be associated with REST datasources",
+            400
+          )
+        }
+        importer.prepareDatasourceConfig(datasource)
+        datasource.restTemplateId = body.restTemplateId
+        const result = await importQueries(datasource.config?.staticVariables)
+        let response
         try {
-          return await importer.importQueries({
-            datasourceId,
-            selectedEndpointId: body.selectedEndpointId,
-            staticVariables,
-          })
+          response = await context
+            .getWorkspaceDB()
+            .put(sdk.tables.populateExternalTableSchemas(datasource))
         } catch (error) {
-          if (body.selectedEndpointId && error instanceof Error) {
-            ctx.throw(400, error.message)
-          }
+          await importer.rollbackQueries(result.queries)
           throw error
         }
-      }
-
-      let result
-      if (body.datasourceId && body.restTemplateId) {
-        result = await sdk.restTemplates.withCustomRestTemplateLock({
-          resource: body.restTemplateId,
-          task: async () => {
-            const templateExists = await sdk.restTemplates.exists(
-              body.restTemplateId!
-            )
-            if (!templateExists) {
-              throw new HTTPError("Custom REST template not found", 404)
-            }
-
-            const datasource = await sdk.datasources.get(body.datasourceId!)
-            if (datasource.source !== SourceName.REST) {
-              throw new HTTPError(
-                "Custom REST templates can only be associated with REST datasources",
-                400
-              )
-            }
-            importer.prepareDatasourceConfig(datasource)
-            datasource.restTemplateId = body.restTemplateId
-            const result = await importQueries(
-              datasource.config?.staticVariables
-            )
-            let response
-            try {
-              response = await context
-                .getWorkspaceDB()
-                .put(sdk.tables.populateExternalTableSchemas(datasource))
-            } catch (error) {
-              await importer.rollbackQueries(result.queries)
-              throw error
-            }
-            datasource._rev = response.rev
-            updatedDatasource = datasource
-            return result
-          },
-        })
-      } else {
-        result = await importQueries()
-      }
-
-      return result
-    },
+        datasource._rev = response.rev
+        updatedDatasource = datasource
+        return result
+      },
+    })
+  } else {
+    importResult = await importQueries()
+  }
+  const projectAssignment = await sdk.projects.propagateImportedQueries({
+    datasourceId,
+    createdDatasource,
+    queries: importResult.queries,
   })
 
   if (updatedDatasource) {
@@ -225,6 +218,7 @@ const _import = async (
   }
   ctx.body = {
     ...importResult,
+    projectAssignment,
     datasourceId,
   }
 }
@@ -272,10 +266,9 @@ export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     ctx.throw(400, "Invalid query name")
   }
 
-  const { eventFn, projectAssignment } = await sdk.projects.saveQuery(() =>
-    saveQuery(query)
-  )
-  await eventFn()
+  const result = await saveQuery(query)
+  const projectAssignment = await sdk.projects.propagateQueryChanges(result)
+  await result.eventFn()
   ctx.body = { ...query, projectAssignment }
 }
 
