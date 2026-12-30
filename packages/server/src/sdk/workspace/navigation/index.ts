@@ -1,4 +1,4 @@
-import { HTTPError } from "@budibase/backend-core"
+import { db as dbCore, HTTPError } from "@budibase/backend-core"
 import sdk from "../.."
 import { AppNavigation } from "@budibase/types"
 
@@ -13,19 +13,26 @@ export async function addLink({
   roleId: string
   workspaceAppId: string
 }) {
-  const workspaceApp = await sdk.workspaceApps.get(workspaceAppId)
-  if (!workspaceApp) {
-    throw new HTTPError("Workspace app should be defined", 500)
-  }
-  workspaceApp.navigation.links ??= []
-  workspaceApp.navigation.links.push({
-    text: label,
-    url,
-    roleId,
-    type: "link",
-  })
+  for (let attempt = 0; ; attempt++) {
+    const workspaceApp = await sdk.workspaceApps.get(workspaceAppId)
+    if (!workspaceApp) {
+      throw new HTTPError("Workspace app should be defined", 500)
+    }
+    workspaceApp.navigation.links ??= []
+    workspaceApp.navigation.links.push({
+      text: label,
+      url,
+      roleId,
+      type: "link",
+    })
 
-  await sdk.workspaceApps.update(workspaceApp)
+    try {
+      await sdk.workspaceApps.update(workspaceApp)
+      return
+    } catch (error) {
+      if (attempt >= 2 || !dbCore.isDocumentConflictError(error)) throw error
+    }
+  }
 }
 
 export async function deleteLink(route: string, workspaceAppId: string) {
