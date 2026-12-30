@@ -58,16 +58,11 @@ export async function create(
   const createdAction = await sdk.rowActions.create(tableId, {
     name: ctx.request.body.name,
   })
-  const projectAssignment = await sdk.projects.assignRowActionAutomation({
-    tableId: ctx.params.tableId,
-    automationId: createdAction.automationId,
-  })
 
   await events.rowAction.created(createdAction)
 
   ctx.body = {
     tableId,
-    projectAssignment,
     id: createdAction.id,
     name: createdAction.name,
     automationId: createdAction.automationId,

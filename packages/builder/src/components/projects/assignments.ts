@@ -9,15 +9,9 @@ export const saveProjectAssignment = async ({
   resourceId: string
   selection: UpdateProjectAssignmentRequest
 }) => {
-  const result = await projectsStore.updateAssignment({
+  await projectsStore.updateAssignment({
     resourceId,
     request: selection,
   })
-  if (result.failedDependencyIds.length) {
-    notifications.warning(
-      "Projects updated, but some dependent resources could not be added. Retry the project assignment."
-    )
-  } else {
-    notifications.success("Projects updated successfully")
-  }
+  notifications.success("Projects updated successfully")
 }

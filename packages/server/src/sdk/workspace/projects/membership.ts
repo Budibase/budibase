@@ -1,6 +1,8 @@
 import { HTTPError } from "@budibase/backend-core"
-import { DocumentType, prefixed } from "@budibase/types"
+import { DocumentType, prefixed, type Automation } from "@budibase/types"
+import sdk from "../.."
 import { get as getProject } from "./crud"
+import { getValidProjectIdsForDuplication } from "./utils"
 
 const validateProjectIds = (projectIds?: string[] | null) => {
   if (projectIds === undefined) {
@@ -55,4 +57,22 @@ export const resolveUpdatedProjectIds = async ({
     return currentProjectIds
   }
   return await resolveProjectIds(projectIds)
+}
+
+export const resolveAutomationProjects = async ({
+  automation,
+  sourceAutomationId,
+  restoring,
+}: {
+  automation: Automation
+  sourceAutomationId?: string
+  restoring: boolean
+}) => {
+  const source =
+    sourceAutomationId && !restoring
+      ? await sdk.automations.get(sourceAutomationId)
+      : undefined
+  return source
+    ? await getValidProjectIdsForDuplication(source.projectIds)
+    : await resolveProjectIds(automation.projectIds)
 }

@@ -13,7 +13,6 @@ import {
 } from "@budibase/types"
 import sdk from "../../sdk"
 import { assertDocumentIdType } from "../../utilities/documentId"
-import { withoutProjectAssignmentResult } from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
 
 export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
@@ -32,9 +31,7 @@ export async function fetch(ctx: UserCtx<void, FetchScreenResponse>) {
 export async function save(
   ctx: UserCtx<SaveScreenRequest, SaveScreenResponse>
 ) {
-  const { navigationLinkLabel, ...screen } = withoutProjectAssignmentResult(
-    ctx.request.body
-  )
+  const { navigationLinkLabel, ...screen } = ctx.request.body
 
   if (screen._id) {
     assertDocumentIdType(screen._id, DocumentType.SCREEN)
@@ -44,22 +41,9 @@ export async function save(
     ctx.throw(400, "Workspace app id not valid")
   }
   const isCreation = !screen._id
-  const storedScreen =
-    screen._id && screen._rev
-      ? await context.getWorkspaceDB().get<Screen>(screen._id)
-      : undefined
-  // Fetch repairs missing workspace app IDs on older screens.
-  const previousScreen =
-    storedScreen && !storedScreen.workspaceAppId
-      ? (await sdk.screens.fetch()).find(({ _id }) => _id === storedScreen._id)
-      : storedScreen
   const savedScreen = isCreation
     ? await sdk.screens.create(screen)
     : await sdk.screens.update(screen)
-  const projectAssignment = await sdk.projects.propagateScreenChanges({
-    previousScreen,
-    savedScreen,
-  })
 
   if (screen.routing.homeScreen) {
     await sdk.screens.ensureHomepageUniqueness(screen)
@@ -92,7 +76,6 @@ export async function save(
   ctx.message = `Screen ${screen.name} saved.`
   ctx.body = {
     ...savedScreen,
-    projectAssignment,
     pluginAdded,
   }
   builderSocket?.emitScreenUpdate(ctx, savedScreen)

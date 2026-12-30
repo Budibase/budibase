@@ -1,4 +1,3 @@
-import type { ProjectAssignmentResponse } from "./project"
 import {
   Datasource,
   ImportEndpoint,
@@ -13,7 +12,7 @@ import type { CustomRestTemplateId } from "../../../ui/rest"
 export type FetchQueriesResponse = Query[]
 
 export interface SaveQueryRequest extends Query {}
-export interface SaveQueryResponse extends Query, ProjectAssignmentResponse {}
+export interface SaveQueryResponse extends Query {}
 
 export interface ImportRestQueryRequest {
   datasourceId?: string
@@ -40,7 +39,7 @@ export interface ImportRestQueryInfoResponse {
   staticVariables?: Record<string, string>
   servers?: OpenAPIServer[]
 }
-export interface ImportRestQueryResponse extends ProjectAssignmentResponse {
+export interface ImportRestQueryResponse {
   errorQueries: Query[]
   queries: Query[]
   datasourceId: string

@@ -42,47 +42,23 @@ export interface UpdateProjectResponse {
   project: ProjectResponse
 }
 
-export interface PreviewProjectAssignmentRequest {
-  resourceId: string
-  projectIds: string[]
-}
-
-export interface ProjectAssignmentDependency extends UsedResource {
-  projectIdsToAdd: string[]
-}
-
-export interface PreviewProjectAssignmentResponse {
-  resourceRev: string
-  resourceProjectIds: string[]
-  dependencies: ProjectAssignmentDependency[]
-  dependencyFingerprint: string
+export interface ProjectDependenciesResponse {
+  dependencies: UsedResource[]
 }
 
 export interface UpdateProjectAssignmentRequest {
   resourceRev: string
   projectIds: string[]
-  dependencyIds: string[]
-  dependencyFingerprint: string
-}
-
-export interface ProjectAssignmentResult {
-  assignedDependencyIds: string[]
-  failedDependencyIds: string[]
-}
-
-export interface ProjectAssignmentResponse {
-  projectAssignment?: ProjectAssignmentResult
 }
 
 export interface UpdateProjectAssignmentResponse {
   resourceId: string
   resourceRev: string
   projectIds: string[]
-  assignedDependencyIds: string[]
-  failedDependencyIds: string[]
 }
 
 export interface ExportProjectRequest {
+  dependencyIds?: string[]
   encryptPassword?: string
   includeRows?: boolean
 }

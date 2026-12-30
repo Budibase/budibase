@@ -170,7 +170,6 @@
   {#key assignProjectModalKey}
     <AssignProjectModal
       resource={projectAssignmentResource}
-      onPreview={projectsStore.previewAssignment}
       onConfirm={assignProject}
     />
   {/key}

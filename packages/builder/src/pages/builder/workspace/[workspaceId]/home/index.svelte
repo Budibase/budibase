@@ -482,8 +482,6 @@
         request: {
           resourceRev,
           projectIds,
-          dependencyIds: [],
-          dependencyFingerprint: "",
         },
       })
       notifications.success(`Removed '${row.name}' from '${project.name}'`)
@@ -563,13 +561,11 @@
     }
   }
 
-  const handleExportProject = async ({
-    id,
-    encryptPassword,
-    includeRows,
-  }: ExportProjectRequest & { id: string }) => {
+  const handleExportProject = async (
+    request: ExportProjectRequest & { id: string }
+  ) => {
     try {
-      await projectsStore.exportProject({ id, encryptPassword, includeRows })
+      await projectsStore.exportProject(request)
       exportProjectModal?.hide()
     } catch (error) {
       console.error(error)
@@ -1274,7 +1270,6 @@
     {#if selectedProjectResource}
       <AssignProjectModal
         resource={selectedProjectResource}
-        onPreview={projectsStore.previewAssignment}
         onConfirm={assignProject}
       />
     {/if}
@@ -1308,6 +1303,7 @@
       projects={$projectsStore}
       {selectedProjectId}
       {projectIdsWithResources}
+      loadDependencies={projectsStore.dependencies}
       onConfirm={handleExportProject}
     />
   {/key}

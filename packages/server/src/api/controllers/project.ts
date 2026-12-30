@@ -8,8 +8,7 @@ import {
   ImportProjectRequest,
   ImportProjectResponse,
   KoaFile,
-  PreviewProjectAssignmentRequest,
-  PreviewProjectAssignmentResponse,
+  ProjectDependenciesResponse,
   Project,
   ProjectResponse,
   UpdateProjectAssignmentRequest,
@@ -87,10 +86,12 @@ export async function update(
   }
 }
 
-export async function previewAssignment(
-  ctx: Ctx<PreviewProjectAssignmentRequest, PreviewProjectAssignmentResponse>
+export async function dependencies(
+  ctx: Ctx<void, ProjectDependenciesResponse>
 ) {
-  ctx.body = await sdk.projects.previewAssignment(ctx.request.body)
+  ctx.body = {
+    dependencies: await sdk.projects.getProjectDependencies(ctx.params.id),
+  }
 }
 
 export async function updateAssignment(
@@ -128,6 +129,7 @@ export async function exportBundle(
     projectId: id,
     encryptPassword,
     includeRows: ctx.request.body?.includeRows,
+    dependencyIds: ctx.request.body?.dependencyIds,
   })
   ctx.attachment(identifier)
   ctx.body = exportStream

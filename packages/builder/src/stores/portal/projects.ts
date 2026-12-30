@@ -5,7 +5,6 @@ import type {
   ExportProjectRequest,
   ImportProjectRequest,
   ImportProjectResponse,
-  PreviewProjectAssignmentRequest,
   ProjectResponse,
   UpdateProjectAssignmentRequest,
   UpdateProjectRequest,
@@ -130,8 +129,8 @@ export class ProjectsStore extends BudiStore<ProjectResponse[]> {
     return response.project
   }
 
-  previewAssignment = async (request: PreviewProjectAssignmentRequest) =>
-    await API.projects.previewAssignment(request)
+  dependencies = async (id: string) =>
+    (await API.projects.dependencies(id)).dependencies
 
   updateAssignment = async ({
     resourceId,

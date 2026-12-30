@@ -129,7 +129,7 @@ export async function create(
   if (!restoringDeletedAutomation) {
     validateBashSteps({ automation })
   }
-  const { source, projectIds } = await sdk.projects.resolveAutomationProjects({
+  const projectIds = await sdk.projects.resolveAutomationProjects({
     automation,
     sourceAutomationId,
     restoring: restoringDeletedAutomation,
@@ -153,16 +153,10 @@ export async function create(
   } else {
     createdAutomation = await sdk.automations.create(automation)
   }
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    previousResource: source,
-    savedResource: createdAutomation,
-    restoring: restoringDeletedAutomation,
-  })
 
   ctx.body = {
     message: "Automation created successfully",
     automation: createdAutomation,
-    projectAssignment,
   }
   builderSocket?.emitAutomationUpdate(ctx, createdAutomation)
 }
@@ -190,15 +184,10 @@ export async function update(
     ...automation,
     projectIds,
   })
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    previousResource: existingAutomation,
-    savedResource: updatedAutomation,
-  })
 
   ctx.body = {
     message: `Automation ${automation._id} updated successfully.`,
     automation: updatedAutomation,
-    projectAssignment,
   }
   builderSocket?.emitAutomationUpdate(ctx, updatedAutomation)
 }

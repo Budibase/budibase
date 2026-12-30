@@ -23,7 +23,10 @@ import { tarFilesToTmp } from "../../backups/tar"
 import sdk from "../../.."
 import { budibaseTempDir } from "../../../../utilities/budibaseDir"
 import { streamFile } from "../../../../utilities/fileSystem"
-import { collectTransitiveResourceDependencies } from "../../resources"
+import {
+  collectTransitiveResourceDependencies,
+  type ResourceDependencyGraph,
+} from "../../resources"
 import {
   compareResourceIds,
   getResourceType,
@@ -108,42 +111,42 @@ async function getDirectMembers(projectId: string): Promise<UsedResource[]> {
   )
 }
 
-async function getExcludedDependencies({
-  projectId,
+function getDependencies({
   directMembers,
   graph,
 }: {
-  projectId: string
   directMembers: UsedResource[]
-  graph: Awaited<ReturnType<typeof sdk.resources.getResourcesInfo>>
-}): Promise<UsedResource[]> {
-  const dependenciesById = new Map(
+  graph: ResourceDependencyGraph
+}) {
+  const memberIds = new Set(directMembers.map(member => member.id))
+  const seen = new Set<string>()
+  return sortResources(
     directMembers
       .flatMap(member =>
-        collectTransitiveResourceDependencies(graph, member.id)
+        collectTransitiveResourceDependencies({
+          graph,
+          resourceId: member.id,
+          seen,
+        })
       )
       .filter(
         dependency =>
+          !memberIds.has(dependency.id) &&
           isProjectAssignableResourceType(dependency.type) &&
           isAllowedProjectAssignmentResourceId(dependency.id)
       )
-      .map(dependency => [dependency.id, dependency])
   )
-  if (!dependenciesById.size) {
-    return []
-  }
+}
 
-  const docs = await context
-    .getWorkspaceDB()
-    .getMultiple<AnyDocument>(Array.from(dependenciesById.keys()), {
-      allowMissing: true,
-    })
-  return sortResources(
-    docs.flatMap(doc => {
-      const dependency = doc._id ? dependenciesById.get(doc._id) : undefined
-      return dependency && !hasProject(doc, projectId) ? [dependency] : []
-    })
-  )
+export async function getProjectDependencies(projectId: string) {
+  const [graph, directMembers] = await Promise.all([
+    sdk.resources.analyseResourceDependencies({
+      includeProjects: false,
+      includeDatasourceQueries: true,
+    }),
+    getDirectMembers(projectId),
+  ])
+  return getDependencies({ directMembers, graph })
 }
 
 async function getUnsupportedContent(
@@ -357,6 +360,7 @@ export async function exportProject(
   }
 
   const graph = await sdk.resources.getResourcesInfo({
+    exportSelection: { projectId, dependencyIds: opts?.dependencyIds ?? [] },
     includeDatasourceQueries: true,
   })
   const projectDependencies = graph[projectId]?.dependencies || []
@@ -365,11 +369,10 @@ export async function exportProject(
     sdk.workspaceApps.fetch(),
     getDirectMembers(projectId),
   ])
-  const excludedDependencies = await getExcludedDependencies({
-    projectId,
-    directMembers,
-    graph,
-  })
+  const included = new Set(projectDependencies.map(resource => resource.id))
+  const excludedDependencies = getDependencies({ directMembers, graph }).filter(
+    resource => !included.has(resource.id)
+  )
   const typeByResourceId = new Map(
     projectDependencies.map(resource => [resource.id, resource.type])
   )
@@ -539,15 +542,11 @@ export async function exportProject(
 
 export async function streamExportProject({
   projectId,
-  encryptPassword,
-  includeRows,
+  ...options
 }: ExportProjectRequest & {
   projectId: string
 }) {
-  const tarPath = await exportProject(projectId, {
-    encryptPassword,
-    includeRows,
-  })
+  const tarPath = await exportProject(projectId, options)
   const stream = streamFile(tarPath)
   const cleanup = () => {
     fsp.rm(tarPath, { force: true }).catch(() => {})

@@ -1378,15 +1378,9 @@ describe("/projects", () => {
           const assignedDatasource = await config.api.datasource.get(
             datasource._id!
           )
-          const preview = await config.api.project.previewAssignment({
-            resourceId: assignedDatasource._id!,
-            projectIds: [],
-          })
           await config.api.project.updateAssignment(assignedDatasource._id!, {
-            dependencyFingerprint: preview.dependencyFingerprint,
             resourceRev: assignedDatasource._rev!,
             projectIds: [],
-            dependencyIds: [],
           })
         },
       })
@@ -1732,15 +1726,9 @@ describe("/projects", () => {
         ...basicQuery(datasource._id!),
         name: `Docs for ${unrelatedAgent._id}.json`,
       })
-      const preview = await config.api.project.previewAssignment({
-        resourceId: datasource._id!,
-        projectIds: [project._id],
-      })
       await config.api.project.updateAssignment(datasource._id!, {
-        dependencyFingerprint: preview.dependencyFingerprint,
-        resourceRev: preview.resourceRev,
+        resourceRev: datasource._rev!,
         projectIds: [project._id],
-        dependencyIds: [],
       })
 
       const files = await readTarEntries(
@@ -1962,7 +1950,7 @@ describe("/projects", () => {
     )
   })
 
-  it("adds the datasource to the project when an assigned agent gains an external table tool", async () => {
+  it("discovers the datasource of an external table tool without assigning it", async () => {
     const { project } = await config.api.project.create({
       name: "External data agent",
     })
@@ -2001,17 +1989,20 @@ describe("/projects", () => {
     const agentDependencyIds = resourceGraph.body.resources[
       agent._id!
     ].dependencies.map(dependency => dependency.id)
-    const projectMemberIds = resourceGraph.body.resources[
+    const projectDependencyIds = resourceGraph.body.resources[
       project._id
     ].dependencies.map(dependency => dependency.id)
 
     expect(agentDependencyIds).toContain(datasource._id)
-    expect(new Set(projectMemberIds)).toEqual(
+    expect(new Set(projectDependencyIds)).toEqual(
       new Set([agent._id, datasource._id])
     )
     expect(
+      (await config.api.project.dependencies(project._id)).dependencies
+    ).toContainEqual(expect.objectContaining({ id: datasource._id }))
+    expect(
       (await config.api.datasource.get(datasource._id!)).projectIds
-    ).toEqual([project._id])
+    ).toBeUndefined()
   })
 
   it("exports and imports app screens that need workspace app repair", async () => {
@@ -2096,7 +2087,9 @@ describe("/projects", () => {
       })
 
       return {
-        packageBuffer: await config.api.project.export(project._id),
+        packageBuffer: await config.api.project.export(project._id, {
+          dependencyIds: [rowAction.automationId],
+        }),
         tableId: table._id!,
         viewId: view.id,
         rowActionId: rowAction.id,

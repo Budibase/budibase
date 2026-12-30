@@ -87,13 +87,9 @@ export async function create(
   }
 
   const workspaceApp = await sdk.workspaceApps.create(newWorkspaceApp)
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    savedResource: workspaceApp,
-  })
 
   ctx.status = 201
   ctx.body = {
-    projectAssignment,
     workspaceApp: toWorkspaceAppResponse(workspaceApp),
   }
 }
@@ -129,12 +125,7 @@ export async function edit(
       ? { customTheme: body.customTheme }
       : {}),
   })
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    previousResource: existing,
-    savedResource: workspaceApp,
-  })
   ctx.body = {
-    projectAssignment,
     workspaceApp: toWorkspaceAppResponse(workspaceApp),
   }
 }

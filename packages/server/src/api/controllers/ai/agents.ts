@@ -322,7 +322,7 @@ export async function createAgent(
   const body = ctx.request.body
   const createdBy = ctx.user?._id!
   const globalId = db.getGlobalIDFromUserMetadataID(createdBy)
-  const createRequest: Parameters<typeof sdk.ai.agents.create>[number] = {
+  const agent = await sdk.ai.agents.create({
     name: body.name,
     description: body.description,
     aiconfig: body.aiconfig,
@@ -336,14 +336,9 @@ export async function createAgent(
     allowConversationAttachments: body.allowConversationAttachments,
     MSTeamsIntegration: body.MSTeamsIntegration,
     slackIntegration: body.slackIntegration,
-  }
-
-  const agent = await sdk.ai.agents.create(createRequest)
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    savedResource: agent,
   })
 
-  ctx.body = { ...toAgentResponse(agent), projectAssignment }
+  ctx.body = toAgentResponse(agent)
   ctx.status = 201
 }
 
@@ -376,12 +371,8 @@ export async function updateAgent(
   }
 
   const agent = await sdk.ai.agents.update({ ...existing, ...updateRequest })
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    previousResource: existing,
-    savedResource: agent,
-  })
 
-  ctx.body = { ...toAgentResponse(agent), projectAssignment }
+  ctx.body = toAgentResponse(agent)
   ctx.status = 200
 }
 

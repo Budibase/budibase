@@ -42,7 +42,6 @@ import { getQueryToolBindingsForResource } from "../ai/agents/queryToolReference
 import {
   getProjectIds,
   hasProject,
-  isProjectAssignableResourceType,
   type ProjectAssignable,
   withProjectIds,
 } from "../projects/utils"
@@ -63,80 +62,46 @@ export type ResourceDependencyGraph = Record<
 >
 
 export interface GetResourcesInfoOptions {
+  exportSelection?: { projectId: string; dependencyIds: string[] }
   includeProjects?: boolean
   includeDatasourceQueries?: boolean
-}
-
-export interface ResourceDependencyAnalysis {
-  graph: ResourceDependencyGraph
-  findReferencedResources: (resource: AnyDocument) => UsedResource[]
 }
 
 // dependencies[resourceId] lists resources referenced in that resource's JSON
 // (e.g. a query referencing a table). Those references can themselves reference
 // other resources, so we walk the graph recursively. seen breaks cycles.
-export function collectTransitiveResourceDependencies(
-  graph: ResourceDependencyGraph,
-  resourceId: string,
-  seen = new Set<string>()
-): UsedResource[] {
-  if (seen.has(resourceId)) {
-    return []
-  }
+export function collectTransitiveResourceDependencies({
+  graph,
+  resourceId,
+  seen = new Set<string>(),
+  include,
+}: {
+  graph: ResourceDependencyGraph
+  resourceId: string
+  seen?: Set<string>
+  include?: (resource: UsedResource) => boolean
+}): UsedResource[] {
+  if (seen.has(resourceId)) return []
   seen.add(resourceId)
-
   return (graph[resourceId]?.dependencies || []).flatMap(dependency => {
-    if (seen.has(dependency.id)) {
-      return []
-    }
+    if (seen.has(dependency.id) || (include && !include(dependency))) return []
     return [
       dependency,
-      ...collectTransitiveResourceDependencies(graph, dependency.id, seen),
-    ]
-  })
-}
-
-export function collectProjectResourceDependencies(
-  graph: ResourceDependencyGraph,
-  resourceId: string,
-  projectId: string,
-  projectIdsByResourceId: ReadonlyMap<string, readonly string[]>,
-  seen = new Set<string>()
-): UsedResource[] {
-  if (seen.has(resourceId)) {
-    return []
-  }
-  seen.add(resourceId)
-
-  return (graph[resourceId]?.dependencies || []).flatMap(dependency => {
-    if (seen.has(dependency.id)) {
-      return []
-    }
-    if (
-      (isProjectAssignableResourceType(dependency.type) ||
-        dependency.type === ResourceType.QUERY ||
-        dependency.type === ResourceType.ROW_ACTION) &&
-      !projectIdsByResourceId.get(dependency.id)?.includes(projectId)
-    ) {
-      return []
-    }
-    return [
-      dependency,
-      ...collectProjectResourceDependencies(
+      ...collectTransitiveResourceDependencies({
         graph,
-        dependency.id,
-        projectId,
-        projectIdsByResourceId,
-        seen
-      ),
+        resourceId: dependency.id,
+        seen,
+        include,
+      }),
     ]
   })
 }
 
 export async function analyseResourceDependencies({
+  exportSelection,
   includeProjects = true,
   includeDatasourceQueries = false,
-}: GetResourcesInfoOptions = {}): Promise<ResourceDependencyAnalysis> {
+}: GetResourcesInfoOptions = {}): Promise<ResourceDependencyGraph> {
   const automations = await sdk.automations.fetch()
   const agents = await sdk.ai.agents.fetch()
   const projects = includeProjects ? await sdk.projects.fetch() : []
@@ -323,13 +288,6 @@ export async function analyseResourceDependencies({
   const findSearchTargets = (resource: AnyDocument) =>
     findResourceSearchTargets({ resource, targets: baseSearchTargets })
 
-  const findReferencedResources = (resource: AnyDocument) =>
-    findSearchTargets(resource).map(({ id, name, type }) => ({
-      id,
-      name,
-      type,
-    }))
-
   const addReferencedDependencies = ({
     forResource,
     resource,
@@ -477,46 +435,6 @@ export async function analyseResourceDependencies({
       type,
     })
 
-    const projectIdsByResourceId = new Map<string, readonly string[]>(
-      [
-        ...datasources.filter(
-          datasource => datasource._id !== INTERNAL_TABLE_SOURCE_ID
-        ),
-        ...internalTables,
-        ...automations,
-        ...agents,
-        ...workspaceApps,
-      ].flatMap(resource =>
-        resource._id ? [[resource._id, getProjectIds(resource)]] : []
-      )
-    )
-
-    // Queries and row actions travel with their owning datasource or table.
-    for (const datasource of datasources) {
-      if (datasource._id === INTERNAL_TABLE_SOURCE_ID) {
-        continue
-      }
-      for (const table of Object.values(datasource.entities || {})) {
-        if (table._id) {
-          projectIdsByResourceId.set(table._id, getProjectIds(datasource))
-        }
-      }
-    }
-    for (const query of queries) {
-      projectIdsByResourceId.set(
-        query._id!,
-        projectIdsByResourceId.get(query.datasourceId) || []
-      )
-    }
-    for (const rowAction of rowActions) {
-      projectIdsByResourceId.set(
-        rowAction._id,
-        projectIdsByResourceId.get(
-          extractTableIdFromRowActionsID(rowAction._id)
-        ) || []
-      )
-    }
-
     // Projects include direct members plus each member's transitive dependencies.
     for (const project of projects.filter(
       (doc): doc is Required<Pick<Project, "_id" | "name">> & Project =>
@@ -566,16 +484,46 @@ export async function analyseResourceDependencies({
         .map(query => buildUsedResource(query, ResourceType.QUERY))
       addDependencies(project._id, datasourceQueries)
 
-      // e.g. an included query may depend on a table, which depends on a datasource.
-      for (const member of [...directMembers, ...datasourceQueries]) {
+      const roots = [...directMembers, ...datasourceQueries]
+      const selected =
+        exportSelection?.projectId === project._id
+          ? new Set([
+              ...directMembers.map(member => member.id),
+              ...exportSelection.dependencyIds,
+            ])
+          : undefined
+      // Queries and row actions travel with their owner, even when it is a dependency.
+      const ownerIds = new Map<string, string>()
+      if (selected) {
+        for (const datasource of datasources) {
+          if (datasource._id === INTERNAL_TABLE_SOURCE_ID) continue
+          for (const table of Object.values(datasource.entities || {})) {
+            if (table._id) ownerIds.set(table._id, datasource._id!)
+          }
+        }
+        for (const query of queries) {
+          ownerIds.set(query._id!, query.datasourceId)
+        }
+        for (const action of rowActions) {
+          const tableId = extractTableIdFromRowActionsID(action._id)
+          ownerIds.set(action._id, ownerIds.get(tableId) ?? tableId)
+        }
+      }
+
+      const seen = new Set<string>()
+      for (const member of roots) {
         addDependencies(
           project._id,
-          collectProjectResourceDependencies(
-            dependencies,
-            member.id,
-            project._id,
-            projectIdsByResourceId
-          )
+          collectTransitiveResourceDependencies({
+            graph: dependencies,
+            resourceId: member.id,
+            seen,
+            include: resource =>
+              resource.id !== InternalTable.USER_METADATA &&
+              (!selected ||
+                resource.type === ResourceType.SCREEN ||
+                selected.has(ownerIds.get(resource.id) ?? resource.id)),
+          })
         )
       }
 
@@ -586,13 +534,13 @@ export async function analyseResourceDependencies({
     }
   }
 
-  return { graph: dependencies, findReferencedResources }
+  return dependencies
 }
 
 export async function getResourcesInfo(
   options: GetResourcesInfoOptions = {}
 ): Promise<ResourceDependencyGraph> {
-  const { graph } = await analyseResourceDependencies(options)
+  const graph = await analyseResourceDependencies(options)
   const directDependencyPrefixes = [
     prefixed(DocumentType.PROJECT),
     prefixed(DocumentType.ROW_ACTIONS),
@@ -608,10 +556,10 @@ export async function getResourcesInfo(
       return [
         resourceId,
         {
-          dependencies: collectTransitiveResourceDependencies(
+          dependencies: collectTransitiveResourceDependencies({
             graph,
-            resourceId
-          ),
+            resourceId,
+          }),
         },
       ]
     })

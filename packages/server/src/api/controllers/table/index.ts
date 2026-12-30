@@ -54,7 +54,6 @@ import {
 } from "../../../utilities/schema"
 import { importInternalTableRows } from "./utils"
 import { seedTableRows } from "./seed"
-import { withoutProjectAssignmentResult } from "../../../utilities/projects"
 import { builderSocket } from "../../../websockets"
 import * as external from "./external"
 import * as internal from "./internal"
@@ -185,7 +184,7 @@ export async function save(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
 }
 
 async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
-  const { rows, ...table } = withoutProjectAssignmentResult(ctx.request.body)
+  const { rows, ...table } = ctx.request.body
   if (table._id) {
     assertTableId(table._id)
   }
@@ -203,11 +202,6 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   }
   const result = await persistTable(ctx)
   let { savedTable } = result
-  const projectAssignment = await sdk.projects.propagateTableChanges({
-    previousTable,
-    savedTable,
-    eventPreviousTable: result.eventPreviousTable,
-  })
   if (rows && !isExternalTable(savedTable)) {
     const importedTable = await importInternalTableRows({
       table: await context.getWorkspaceDB().get<Table>(savedTable._id!),
@@ -230,7 +224,7 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   ctx.eventEmitter?.emitTable(EventType.TABLE_SAVE, ctx.appId, {
     ...savedTable,
   })
-  ctx.body = { ...savedTable, projectAssignment }
+  ctx.body = savedTable
   builderSocket?.emitTableUpdate(ctx, cloneDeep(savedTable))
 }
 

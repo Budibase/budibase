@@ -3,9 +3,7 @@ import { structures } from "@budibase/backend-core/tests"
 import { helpers } from "@budibase/shared-core"
 import {
   FieldType,
-  SaveScreenResponse,
   RelationshipType,
-  TableSourceType,
   ToolExecutionPrincipal,
   type Row,
   type Screen,
@@ -21,10 +19,9 @@ import {
   basicDatasource,
   basicQuery,
   basicTable,
-  createQueryScreen,
 } from "../../../tests/utilities/structures"
 
-describe("project dependency propagation", () => {
+describe("explicit project membership", () => {
   const config = new TestConfiguration()
   let cleanupAIConfig: undefined | (() => Promise<void>)
   beforeEach(async () => {
@@ -81,42 +78,14 @@ describe("project dependency propagation", () => {
     resourceId: string
     projectIds: string[]
   }) => {
-    const preview = await config.api.project.previewAssignment({
-      resourceId,
-      projectIds,
-    })
-    await config.api.project.updateAssignment(resourceId, {
-      dependencyFingerprint: preview.dependencyFingerprint,
-      resourceRev: preview.resourceRev,
-      projectIds,
-      dependencyIds: [],
-    })
-  }
-
-  const createAutomationWithAnExcludedTable = async () => {
-    const { project: existingProject } = await config.api.project.create({
-      name: "Existing project",
-    })
-    const { project: addedProject } = await config.api.project.create({
-      name: "Added project",
-    })
-    const excludedTable = await config.api.table.save(
-      basicTable(undefined, { name: "Excluded existing dependency" })
+    const resourceRev = await config.doInContext(
+      config.getDevWorkspaceId(),
+      async () => (await context.getWorkspaceDB().get(resourceId))._rev!
     )
-    const { automation } = await createAutomationBuilder(config)
-      .onAppAction({})
-      .createRow({ row: { tableId: excludedTable._id!, name: "Existing row" } })
-      .save()
-    await assignResourceWithoutDependencies({
-      resourceId: automation._id!,
-      projectIds: [existingProject._id],
+    await config.api.project.updateAssignment(resourceId, {
+      resourceRev,
+      projectIds,
     })
-    return {
-      existingProject,
-      addedProject,
-      excludedTable,
-      automation: await config.api.automation.get(automation._id!),
-    }
   }
 
   const createTableWithLinkedSibling = async ({ name }: { name: string }) => {
@@ -223,7 +192,7 @@ describe("project dependency propagation", () => {
     }
   }
 
-  describe("propagates project ids to dependencies on save", () => {
+  describe("resource saves", () => {
     it("allows other saves during schema discovery and revalidates projects afterwards", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
@@ -285,39 +254,7 @@ describe("project dependency propagation", () => {
       ).not.toContain("Slow schema")
     })
 
-    it("assigns a screen dependency through the SDK without the HTTP controllers", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const automation = await config.createAutomation()
-      const { workspaceApp } = await config.api.workspaceApp.create({
-        name: "Ops app",
-        url: "/ops-app",
-        projectIds: [project._id],
-      })
-      const projectAssignment = await config.doInContext(
-        config.getDevWorkspaceId(),
-        async () => {
-          const savedScreen = await sdk.screens.create(
-            createAutomationButtonScreen({
-              workspaceAppId: workspaceApp._id!,
-              automationId: automation._id!,
-            })
-          )
-          return sdk.projects.propagateScreenChanges({ savedScreen })
-        }
-      )
-
-      expect(projectAssignment).toEqual({
-        assignedDependencyIds: [automation._id],
-        failedDependencyIds: [],
-      })
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([project._id])
-    })
-
-    it("allows another save during screen plugin processing after propagation", async () => {
+    it("allows another save during screen plugin processing after persistence", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
       })
@@ -351,7 +288,7 @@ describe("project dependency propagation", () => {
       }
       expect(
         (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([project._id])
+      ).toBeUndefined()
       expect(
         (await config.api.workspaceApp.fetch()).workspaceApps.map(
           app => app.name
@@ -407,47 +344,34 @@ describe("project dependency propagation", () => {
       expect(saved?.projectIds).toBeUndefined()
     })
 
-    it("rechecks app membership when a project is deleted before screen propagation", async () => {
+    it("resolves cyclic links on demand without assigning the other table", async () => {
+      const { project } = await config.api.project.create({
+        name: "Operations",
+      })
+      const { table, sibling } = await createTableWithLinkedSibling({
+        name: "Orders",
+      })
+      await assignResourceWithoutDependencies({
+        resourceId: table._id!,
+        projectIds: [project._id],
+      })
+      const { dependencies } = await config.api.project.dependencies(
+        project._id
+      )
+      expect(dependencies.map(resource => resource.id)).toEqual([sibling._id])
+      expect(
+        (await config.api.table.get(sibling._id!)).projectIds
+      ).toBeUndefined()
+    })
+
+    it("does not build a workspace graph for a project member save", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
       })
       const { workspaceApp } = await config.api.workspaceApp.create(
         structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
+          name: "Assigned app",
           projectIds: [project._id],
-        })
-      )
-      const automation = await config.createAutomation()
-
-      const create = sdk.screens.create
-      const screens = jest.replaceProperty(sdk, "screens", {
-        ...sdk.screens,
-        create: async screen => {
-          const saved = await create(screen)
-          await config.api.project.delete(project._id, project._rev)
-          return saved
-        },
-      })
-      try {
-        await config.api.screen.save(
-          createAutomationButtonScreen({
-            workspaceAppId: workspaceApp._id!,
-            automationId: automation._id!,
-          })
-        )
-      } finally {
-        screens.restore()
-      }
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toBeUndefined()
-    })
-
-    it("does not build a workspace graph for an unassigned resource save", async () => {
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Unassigned app",
           url: "/unassigned-app",
         })
       )
@@ -463,7 +387,7 @@ describe("project dependency propagation", () => {
         await config.api.workspaceApp.update({
           _id: workspaceApp._id,
           _rev: workspaceApp._rev,
-          name: "Still unassigned",
+          name: "Renamed",
           url: workspaceApp.url,
           navigation: workspaceApp.navigation,
           theme: workspaceApp.theme,
@@ -475,126 +399,6 @@ describe("project dependency propagation", () => {
         resources.restore()
       }
     })
-
-    it("keeps a shared transitive dependency excluded when adding another branch", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const excludedTable = await config.api.table.save(basicTable())
-      const { automation: first } = await createAutomationBuilder(config)
-        .onAppAction({})
-        .createRow({ row: { tableId: excludedTable._id!, name: "First" } })
-        .save()
-      const { automation: second } = await createAutomationBuilder(config)
-        .onAppAction({})
-        .createRow({ row: { tableId: excludedTable._id!, name: "Second" } })
-        .save()
-      const { workspaceApp } = await config.api.workspaceApp.create({
-        name: "Operations app",
-        url: "/operations",
-      })
-      const screen = await config.api.screen.save(
-        createAutomationButtonScreen({
-          workspaceAppId: workspaceApp._id!,
-          automationId: first._id!,
-        })
-      )
-      await assignResourceWithoutDependencies({
-        resourceId: workspaceApp._id!,
-        projectIds: [project._id],
-      })
-      const secondButton = createAutomationButtonScreen({
-        workspaceAppId: workspaceApp._id!,
-        automationId: second._id!,
-      }).props._children![0]
-      await config.api.screen.save({
-        ...screen,
-        props: {
-          ...screen.props,
-          _children: [
-            ...screen.props._children!,
-            { ...secondButton, _id: "second-button" },
-          ],
-        },
-      })
-      expect((await config.api.automation.get(second._id!)).projectIds).toEqual(
-        [project._id]
-      )
-      expect(
-        (await config.api.automation.get(first._id!)).projectIds
-      ).toBeUndefined()
-      expect(
-        (await config.api.table.get(excludedTable._id!)).projectIds
-      ).toBeUndefined()
-    })
-
-    it("keeps existing row actions excluded when creating another action", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const table = await config.api.table.save(basicTable())
-      const excluded = await config.api.rowAction.save(table._id!, {
-        name: "Excluded action",
-      })
-      await assignResourceWithoutDependencies({
-        resourceId: table._id!,
-        projectIds: [project._id],
-      })
-      const added = await config.api.rowAction.save(table._id!, {
-        name: "Added action",
-      })
-      expect(
-        (await config.api.automation.get(added.automationId)).projectIds
-      ).toEqual([project._id])
-      expect(
-        (await config.api.automation.get(excluded.automationId)).projectIds
-      ).toBeUndefined()
-    })
-
-    it.each([false, true])(
-      "uses the external table owner's projects for reciprocal links (stale entity: %s)",
-      async staleEntity => {
-        const { project: owner } = await config.api.project.create({
-          name: "Owner",
-        })
-        const { project: stale } = await config.api.project.create({
-          name: "Stale entity membership",
-        })
-        const datasourceId = "datasource_external_owner"
-        const externalTableId = `${datasourceId}__items`
-        await config.api.datasource.create({
-          ...basicDatasource().datasource,
-          _id: datasourceId,
-          projectIds: [owner._id],
-          entities: {
-            items: {
-              ...basicTable(),
-              _id: externalTableId,
-              sourceId: datasourceId,
-              sourceType: TableSourceType.EXTERNAL,
-              projectIds: staleEntity ? [stale._id] : undefined,
-            },
-          },
-        })
-        const definition = basicTable()
-        const saved = await config.api.table.save({
-          ...definition,
-          schema: {
-            ...definition.schema,
-            external: {
-              type: FieldType.LINK,
-              name: "External",
-              fieldName: "source",
-              relationshipType: RelationshipType.MANY_TO_MANY,
-              tableId: externalTableId,
-            },
-          },
-        })
-        expect((await config.api.table.get(saved._id!)).projectIds).toEqual([
-          owner._id,
-        ])
-      }
-    )
 
     it.each(["create", "update"])(
       "allows project assignment during a table row import (%s)",
@@ -888,193 +692,7 @@ describe("project dependency propagation", () => {
       }
     })
 
-    it("keeps a deselected dependency excluded on an unchanged save", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
-        })
-      )
-      const automation = await config.createAutomation()
-      const screen = await config.api.screen.save(
-        createAutomationButtonScreen({
-          workspaceAppId: workspaceApp._id!,
-          automationId: automation._id!,
-        })
-      )
-
-      const preview = await config.api.project.previewAssignment({
-        resourceId: workspaceApp._id!,
-        projectIds: [project._id],
-      })
-      await config.api.project.updateAssignment(workspaceApp._id!, {
-        dependencyFingerprint: preview.dependencyFingerprint,
-        resourceRev: workspaceApp._rev!,
-        projectIds: [project._id],
-        dependencyIds: [],
-      })
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toBeUndefined()
-
-      const persistedScreen = (await config.api.screen.list()).find(
-        candidate => candidate._id === screen._id
-      )!
-      const analyseDependencies = jest.fn(
-        sdk.resources.analyseResourceDependencies
-      )
-      const resources = jest.replaceProperty(sdk, "resources", {
-        ...sdk.resources,
-        analyseResourceDependencies: analyseDependencies,
-      })
-      try {
-        await config.api.screen.save(persistedScreen)
-        expect(analyseDependencies).not.toHaveBeenCalled()
-      } finally {
-        resources.restore()
-      }
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toBeUndefined()
-    })
-
-    it("propagates a dependency when its edge is removed and reintroduced", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
-        })
-      )
-      const automation = await config.createAutomation()
-      const screen = await config.api.screen.save(
-        createAutomationButtonScreen({
-          workspaceAppId: workspaceApp._id!,
-          automationId: automation._id!,
-        })
-      )
-
-      const preview = await config.api.project.previewAssignment({
-        resourceId: workspaceApp._id!,
-        projectIds: [project._id],
-      })
-      await config.api.project.updateAssignment(workspaceApp._id!, {
-        dependencyFingerprint: preview.dependencyFingerprint,
-        resourceRev: workspaceApp._rev!,
-        projectIds: [project._id],
-        dependencyIds: [],
-      })
-
-      const screenWithoutAutomation = await config.api.screen.save({
-        ...screen,
-        props: {
-          ...screen.props,
-          _children: [],
-        },
-      })
-      await config.api.screen.save({
-        ...createAutomationButtonScreen({
-          workspaceAppId: workspaceApp._id!,
-          automationId: automation._id!,
-        }),
-        _id: screenWithoutAutomation._id,
-        _rev: screenWithoutAutomation._rev,
-      })
-
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([project._id])
-    })
-
-    it("propagates existing dependencies to a newly added project", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
-        })
-      )
-      const automation = await config.createAutomation()
-      await config.api.screen.save(
-        createAutomationButtonScreen({
-          workspaceAppId: workspaceApp._id!,
-          automationId: automation._id!,
-        })
-      )
-
-      await config.api.workspaceApp.update({
-        _id: workspaceApp._id,
-        _rev: workspaceApp._rev,
-        name: workspaceApp.name,
-        url: workspaceApp.url,
-        navigation: workspaceApp.navigation,
-        theme: workspaceApp.theme,
-        customTheme: workspaceApp.customTheme,
-        disabled: workspaceApp.disabled,
-        projectIds: [project._id],
-      })
-
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([project._id])
-    })
-
-    it("adds another project without restoring existing dependency exclusions", async () => {
-      const { existingProject, addedProject, excludedTable, automation } =
-        await createAutomationWithAnExcludedTable()
-
-      await config.api.automation.update({
-        ...automation,
-        projectIds: [existingProject._id, addedProject._id],
-      })
-
-      expect(
-        (await config.api.table.get(excludedTable._id!)).projectIds
-      ).toEqual([addedProject._id])
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([existingProject._id, addedProject._id])
-    })
-
-    it("propagates a new dependency to both projects while preserving an existing exclusion", async () => {
-      const { existingProject, addedProject, excludedTable, automation } =
-        await createAutomationWithAnExcludedTable()
-      const addedTable = await config.api.table.save(
-        basicTable(undefined, { name: "New dependency" })
-      )
-      const updatedDefinition = createAutomationBuilder(config)
-        .onAppAction({})
-        .createRow({
-          row: { tableId: excludedTable._id!, name: "Existing row" },
-        })
-        .createRow({ row: { tableId: addedTable._id!, name: "Added row" } })
-        .build().definition
-
-      await config.api.automation.update({
-        ...automation,
-        definition: updatedDefinition,
-        projectIds: [existingProject._id, addedProject._id],
-      })
-
-      expect(
-        (await config.api.table.get(excludedTable._id!)).projectIds
-      ).toEqual([addedProject._id])
-      expect(
-        new Set((await config.api.table.get(addedTable._id!)).projectIds)
-      ).toEqual(new Set([existingProject._id, addedProject._id]))
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([existingProject._id, addedProject._id])
-    })
-
-    it("adds the project id to an automation triggered from a screen button", async () => {
+    it("discovers the screen automation without changing its membership", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
       })
@@ -1095,126 +713,16 @@ describe("project dependency propagation", () => {
       )
 
       const updatedAutomation = await config.api.automation.get(automation._id!)
-      expect(updatedAutomation.projectIds).toEqual([project._id])
-    })
-
-    it("propagates dependencies introduced by a new agent operation", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const automation = await config.createAutomation()
-      const agent = await config.api.agent.create({
-        name: "Ops agent",
-        aiconfig: "default",
-        projectIds: [project._id],
-      })
-
-      await config.api.agent.createOperation(agent._id!, {
-        id: "operation_1",
-        name: "Run operations",
-        live: false,
-        enabledTools: [
-          {
-            toolName: `${automation._id}_trigger`,
-            executionPrincipal: ToolExecutionPrincipal.ADMIN,
-          },
-        ],
-        allowKnowledgeSourceDownload: true,
-      })
-
+      expect(updatedAutomation.projectIds).toBeUndefined()
       expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([project._id])
+        (await config.api.project.dependencies(project._id)).dependencies
+      ).toContainEqual(expect.objectContaining({ id: automation._id }))
     })
 
-    it("propagates newly enabled operation dependencies without restoring exclusions", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const excludedAutomation = await config.createAutomation()
-      const addedAutomation = await config.createAutomation()
-      const agent = await config.api.agent.createWithOperation(
-        {
-          name: "Ops agent",
-          aiconfig: "default",
-        },
-        {
-          id: "operation_1",
-          name: "Run operations",
-          live: false,
-          enabledTools: [
-            {
-              toolName: `${excludedAutomation._id}_trigger`,
-              executionPrincipal: ToolExecutionPrincipal.ADMIN,
-            },
-          ],
-          allowKnowledgeSourceDownload: true,
-        }
-      )
-      const preview = await config.api.project.previewAssignment({
-        resourceId: agent._id!,
-        projectIds: [project._id],
-      })
-      await config.api.project.updateAssignment(agent._id!, {
-        dependencyFingerprint: preview.dependencyFingerprint,
-        resourceRev: agent._rev!,
-        projectIds: [project._id],
-        dependencyIds: [],
-      })
-
-      await config.api.agent.updateOperation(agent._id!, "operation_1", {
-        enabledTools: [
-          {
-            toolName: `${excludedAutomation._id}_trigger`,
-            executionPrincipal: ToolExecutionPrincipal.ADMIN,
-          },
-          {
-            toolName: `${addedAutomation._id}_trigger`,
-            executionPrincipal: ToolExecutionPrincipal.ADMIN,
-          },
-        ],
-      })
-
-      expect(
-        (await config.api.automation.get(excludedAutomation._id!)).projectIds
-      ).toBeUndefined()
-      expect(
-        (await config.api.automation.get(addedAutomation._id!)).projectIds
-      ).toEqual([project._id])
-    })
-
-    it("propagates from an already-assigned app to newly referenced datasource dependencies added via a screen", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
-          projectIds: [project._id],
-        })
-      )
-      const datasource = await config.api.datasource.create(
-        basicDatasource().datasource
-      )
-      const query = await config.api.query.save(basicQuery(datasource._id!))
-
-      await config.api.screen.save({
-        ...createQueryScreen(datasource._id!, query),
-        workspaceAppId: workspaceApp._id,
-      })
-
-      const updatedQuery = await config.api.query.get(query._id!)
-      const updatedDatasource = await config.api.datasource.get(datasource._id!)
-      expect(updatedQuery.projectIds).toBeUndefined()
-      expect(updatedDatasource.projectIds).toEqual([project._id])
-    })
-
-    it("propagates new query references during a move while preserving exclusions and tool bindings", async () => {
+    it("moves query tools without assigning dependent tables", async () => {
       const {
         sharedProject,
         destinationProject,
-        agentProject,
         excludedTable,
         addedTable,
         destinationDatasource,
@@ -1240,21 +748,17 @@ describe("project dependency propagation", () => {
 
         expect(
           (await config.api.table.get(excludedTable._id!)).projectIds
-        ).toEqual([destinationProject._id])
+        ).toBeUndefined()
         expect(
-          new Set((await config.api.table.get(addedTable._id!)).projectIds)
-        ).toEqual(
-          new Set([sharedProject._id, destinationProject._id, agentProject._id])
-        )
+          (await config.api.table.get(addedTable._id!)).projectIds
+        ).toBeUndefined()
         expect(
           new Set(
             (
               await config.api.datasource.get(destinationDatasource._id!)
             ).projectIds
           )
-        ).toEqual(
-          new Set([sharedProject._id, destinationProject._id, agentProject._id])
-        )
+        ).toEqual(new Set([sharedProject._id, destinationProject._id]))
         const updatedBindings = getQueryToolBindingsForResource({
           datasource: destinationDatasource,
           query: movedQuery,
@@ -1268,65 +772,10 @@ describe("project dependency propagation", () => {
         expect(updatedAgent.operations?.[0].enabledTools?.[0].toolName).toBe(
           updatedBindings.runtimeBinding
         )
-        expect(analyseDependencies).toHaveBeenCalledTimes(1)
+        expect(analyseDependencies).not.toHaveBeenCalled()
       } finally {
         resources.restore()
       }
-    })
-
-    it("propagates reciprocal table dependencies without crossing excluded cycles", async () => {
-      const { project: sourceProject } = await config.api.project.create({
-        name: "Source project",
-      })
-      const { project: targetProject } = await config.api.project.create({
-        name: "Target project",
-      })
-      const { table: source, sibling: sourceSibling } =
-        await createTableWithLinkedSibling({ name: "Source" })
-      const { table: target, sibling: targetSibling } =
-        await createTableWithLinkedSibling({ name: "Target" })
-      await assignResourceWithoutDependencies({
-        resourceId: source._id!,
-        projectIds: [sourceProject._id],
-      })
-      await assignResourceWithoutDependencies({
-        resourceId: target._id!,
-        projectIds: [targetProject._id, sourceProject._id],
-      })
-
-      const persistedSource = await config.api.table.get(source._id!)
-      await config.api.table.save({
-        ...persistedSource,
-        schema: {
-          ...persistedSource.schema,
-          target: {
-            type: FieldType.LINK,
-            name: "Target",
-            fieldName: "source",
-            relationshipType: RelationshipType.MANY_TO_MANY,
-            tableId: target._id!,
-          },
-        },
-      })
-
-      const updatedSource = await config.api.table.get(source._id!)
-      const updatedTarget = await config.api.table.get(target._id!)
-      const updatedSourceSibling = await config.api.table.get(
-        sourceSibling._id!
-      )
-      const updatedTargetSibling = await config.api.table.get(
-        targetSibling._id!
-      )
-      expect(updatedSource.projectIds).toEqual(
-        expect.arrayContaining([sourceProject._id, targetProject._id])
-      )
-      expect(updatedTarget.projectIds).toEqual(
-        expect.arrayContaining([sourceProject._id, targetProject._id])
-      )
-      expect(updatedSourceSibling.projectIds).toContain(targetProject._id)
-      expect(updatedSourceSibling.projectIds).not.toContain(sourceProject._id)
-      expect(updatedTargetSibling.projectIds).toContain(sourceProject._id)
-      expect(updatedTargetSibling.projectIds).not.toContain(targetProject._id)
     })
 
     it("keeps table saves successful when a new linked table is missing", async () => {
@@ -1380,279 +829,6 @@ describe("project dependency propagation", () => {
       expect(
         agents.find(candidate => candidate._id === agent._id)?.projectIds
       ).toBeUndefined()
-    })
-
-    it("propagates existing references when a screen moves to an assigned app", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp: sourceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Source app",
-          url: "/source-app",
-        })
-      )
-      const { workspaceApp: destinationApp } =
-        await config.api.workspaceApp.create(
-          structures.workspaceApps.createRequest({
-            name: "Destination app",
-            url: "/destination-app",
-            projectIds: [project._id],
-          })
-        )
-      const automation = await config.createAutomation()
-      const screen = await config.api.screen.save(
-        createAutomationButtonScreen({
-          workspaceAppId: sourceApp._id!,
-          automationId: automation._id!,
-        })
-      )
-
-      await config.api.screen.save({
-        ...screen,
-        workspaceAppId: destinationApp._id,
-      })
-
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toEqual([project._id])
-    })
-
-    it("preserves exclusions when saving a screen with a repaired app id", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const workspaceApp = await config.api.workspaceApp.find(
-        config.getDefaultWorkspaceAppId()
-      )
-      const automation = await config.createAutomation()
-      const screen = await config.api.screen.save(
-        createAutomationButtonScreen({
-          workspaceAppId: workspaceApp._id!,
-          automationId: automation._id!,
-        })
-      )
-      const preview = await config.api.project.previewAssignment({
-        resourceId: workspaceApp._id!,
-        projectIds: [project._id],
-      })
-      await config.api.project.updateAssignment(workspaceApp._id!, {
-        dependencyFingerprint: preview.dependencyFingerprint,
-        resourceRev: workspaceApp._rev!,
-        projectIds: [project._id],
-        dependencyIds: [],
-      })
-
-      await config.doInContext(config.getDevWorkspaceId(), async () => {
-        await context.getWorkspaceDB().put({
-          ...screen,
-          workspaceAppId: undefined,
-        })
-      })
-      const repairedScreen = (await config.api.screen.list()).find(
-        candidate => candidate._id === screen._id
-      )!
-      await config.api.screen.save(repairedScreen)
-
-      expect(
-        (await config.api.automation.get(automation._id!)).projectIds
-      ).toBeUndefined()
-    })
-
-    it("adds the project id to the generated automation when creating a row action for a project table", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const table = await config.api.table.save({
-        ...basicTable(),
-        projectIds: [project._id],
-      })
-
-      const rowAction = await config.api.rowAction.save(table._id!, {
-        name: "Row action button",
-      })
-
-      const automation = await config.api.automation.get(
-        rowAction.automationId!
-      )
-      expect(automation.projectIds).toEqual([project._id])
-    })
-
-    it("does not remove a project id from an already propagated datasource when the root app's project id is removed", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
-          projectIds: [project._id],
-        })
-      )
-      const datasource = await config.api.datasource.create(
-        basicDatasource().datasource
-      )
-      const query = await config.api.query.save(basicQuery(datasource._id!))
-
-      await config.api.screen.save({
-        ...createQueryScreen(datasource._id!, query),
-        workspaceAppId: workspaceApp._id,
-      })
-
-      await config.api.workspaceApp.update({
-        _id: workspaceApp._id,
-        _rev: workspaceApp._rev,
-        name: workspaceApp.name,
-        url: workspaceApp.url,
-        navigation: workspaceApp.navigation,
-        theme: workspaceApp.theme,
-        customTheme: workspaceApp.customTheme,
-        disabled: workspaceApp.disabled,
-        projectIds: [],
-      })
-
-      const updatedDatasource = await config.api.datasource.get(datasource._id!)
-      expect(updatedDatasource.projectIds).toEqual([project._id])
-    })
-
-    it("returns explicit assignment results when automatic propagation fails", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
-          projectIds: [project._id],
-        })
-      )
-      const datasource = await config.api.datasource.create(
-        basicDatasource().datasource
-      )
-      const query = await config.api.query.save(basicQuery(datasource._id!))
-      const bulkDocs = jest
-        .spyOn(DatabaseImpl.prototype, "bulkDocs")
-        .mockImplementation(async docs =>
-          docs.map(doc => ({
-            id: doc._id!,
-            error: "conflict",
-            reason: "mock conflict",
-          }))
-        )
-
-      let savedScreen: SaveScreenResponse
-      try {
-        savedScreen = await config.api.screen.save(
-          {
-            ...createQueryScreen(datasource._id!, query),
-            workspaceAppId: workspaceApp._id,
-          },
-          {
-            status: 200,
-          }
-        )
-      } finally {
-        bulkDocs.mockRestore()
-      }
-
-      expect(savedScreen!.projectAssignment).toEqual({
-        assignedDependencyIds: [],
-        failedDependencyIds: expect.arrayContaining([datasource._id!]),
-      })
-
-      const persistedScreen = (await config.api.screen.list()).find(
-        screen => screen._id === savedScreen!._id
-      )
-      expect(persistedScreen).toBeDefined()
-      expect(persistedScreen).not.toHaveProperty("projectAssignment")
-      const resavedScreen = await config.api.screen.save(savedScreen!)
-      expect(resavedScreen).not.toHaveProperty("projectAssignment")
-      expect(
-        (await config.api.screen.list()).find(
-          screen => screen._id === savedScreen!._id
-        )
-      ).not.toHaveProperty("projectAssignment")
-
-      const updatedDatasource = await config.api.datasource.get(datasource._id!)
-      expect(updatedDatasource.projectIds).toBeUndefined()
-    })
-
-    it("keeps successful dependency assignments when another dependency write fails", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create(
-        structures.workspaceApps.createRequest({
-          name: "Ops app",
-          url: "/ops-app",
-          projectIds: [project._id],
-        })
-      )
-      const firstDatasource = await config.api.datasource.create(
-        basicDatasource().datasource
-      )
-      const secondDatasource = await config.api.datasource.create({
-        ...basicDatasource().datasource,
-        name: "Second datasource",
-      })
-      const firstQuery = await config.api.query.save(
-        basicQuery(firstDatasource._id!)
-      )
-      const secondQuery = await config.api.query.save(
-        basicQuery(secondDatasource._id!)
-      )
-      const screen = createQueryScreen(firstDatasource._id!, firstQuery)
-      const secondQueryTable = createQueryScreen(
-        secondDatasource._id!,
-        secondQuery
-      ).props._children![0]
-      screen.props._children!.push({
-        ...secondQueryTable,
-        _id: "second-query-table",
-      })
-      const bulkDocs = jest
-        .spyOn(DatabaseImpl.prototype, "bulkDocs")
-        .mockImplementation(async docs =>
-          Promise.all(
-            docs.map(async doc => {
-              if (doc._id === firstDatasource._id) {
-                return await context.getWorkspaceDB().put(doc)
-              }
-              return {
-                id: doc._id,
-                error: "forbidden",
-                reason: "mock failure",
-              }
-            })
-          )
-        )
-
-      try {
-        const response = await config.api.screen.save(
-          { ...screen, workspaceAppId: workspaceApp._id },
-          {
-            status: 200,
-          }
-        )
-        expect(response.projectAssignment?.assignedDependencyIds).toContain(
-          firstDatasource._id
-        )
-        expect(response.projectAssignment?.failedDependencyIds).toContain(
-          secondDatasource._id
-        )
-      } finally {
-        bulkDocs.mockRestore()
-      }
-
-      const successfulDatasource = await config.api.datasource.get(
-        firstDatasource._id!
-      )
-      const failedDatasource = await config.api.datasource.get(
-        secondDatasource._id!
-      )
-
-      expect(successfulDatasource.projectIds).toEqual([project._id])
-      expect(failedDatasource.projectIds).toBeUndefined()
     })
   })
 
@@ -1711,15 +887,9 @@ describe("project dependency propagation", () => {
       .save()
 
     for (const resource of [table, workspaceApp, agent, automation]) {
-      const preview = await config.api.project.previewAssignment({
-        resourceId: resource._id!,
-        projectIds: [project._id],
-      })
       await config.api.project.updateAssignment(resource._id!, {
-        dependencyFingerprint: preview.dependencyFingerprint,
         resourceRev: resource._rev!,
         projectIds: [project._id],
-        dependencyIds: [],
       })
     }
 
@@ -1763,15 +933,9 @@ describe("project dependency propagation", () => {
       .onAppAction({})
       .createRow({ row: { tableId: dependency._id!, name: "New row" } })
       .save()
-    const sourcePreview = await config.api.project.previewAssignment({
-      resourceId: source._id!,
-      projectIds: [project._id],
-    })
     await config.api.project.updateAssignment(source._id!, {
-      dependencyFingerprint: sourcePreview.dependencyFingerprint,
       resourceRev: source._rev!,
       projectIds: [project._id],
-      dependencyIds: [],
     })
     const persistedSource = await config.api.automation.get(source._id!)
     const { automation: duplicate } = await config.api.automation.update({
@@ -1797,7 +961,7 @@ describe("project dependency propagation", () => {
     ).toBeUndefined()
   })
 
-  it("propagates dependencies for explicit-id automation creations", async () => {
+  it("does not assign dependencies for explicit-id automation creations", async () => {
     const { project } = await config.api.project.create({
       name: "Operations",
     })
@@ -1815,8 +979,8 @@ describe("project dependency propagation", () => {
       projectIds: [project._id],
     })
 
-    expect((await config.api.table.get(dependency._id!)).projectIds).toEqual([
-      project._id,
-    ])
+    expect(
+      (await config.api.table.get(dependency._id!)).projectIds
+    ).toBeUndefined()
   })
 })

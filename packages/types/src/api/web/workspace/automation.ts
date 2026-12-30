@@ -1,4 +1,3 @@
-import type { ProjectAssignmentResponse } from "./project"
 import { AutomationJob } from "../../../sdk/automations"
 import {
   Automation,
@@ -43,13 +42,13 @@ interface AutomationWriteRequest extends Automation {
 }
 
 export interface UpdateAutomationRequest extends AutomationWriteRequest {}
-export interface UpdateAutomationResponse extends ProjectAssignmentResponse {
+export interface UpdateAutomationResponse {
   message: string
   automation: Automation
 }
 
 export interface CreateAutomationRequest extends AutomationWriteRequest {}
-export interface CreateAutomationResponse extends ProjectAssignmentResponse {
+export interface CreateAutomationResponse {
   message: string
   automation: Automation
 }

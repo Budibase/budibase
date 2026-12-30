@@ -17,7 +17,6 @@ export async function createAgentOperation(
 ) {
   const { agentId } = ctx.params
   const body = ctx.request.body
-  const previous = await sdk.ai.agents.getOrThrow(agentId)
   const agent = await sdk.ai.agents.createOperation(agentId, {
     id: body.id,
     name: body.name,
@@ -27,12 +26,8 @@ export async function createAgentOperation(
     approvalPolicies: body.approvalPolicies,
     allowKnowledgeSourceDownload: body.allowKnowledgeSourceDownload ?? true,
   })
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    previousResource: previous,
-    savedResource: agent,
-  })
 
-  ctx.body = { ...toAgentResponse(agent), projectAssignment }
+  ctx.body = toAgentResponse(agent)
   ctx.status = 201
 }
 
@@ -50,14 +45,9 @@ export async function updateAgentOperation(
     throw new HTTPError("At least one operation field is required", 400)
   }
 
-  const previous = await sdk.ai.agents.getOrThrow(agentId)
   const agent = await sdk.ai.agents.updateOperation(agentId, operationId, body)
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    previousResource: previous,
-    savedResource: agent,
-  })
 
-  ctx.body = { ...toAgentResponse(agent), projectAssignment }
+  ctx.body = toAgentResponse(agent)
   ctx.status = 200
 }
 

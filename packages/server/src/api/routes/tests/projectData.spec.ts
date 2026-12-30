@@ -259,15 +259,9 @@ describe("Project data export and import", () => {
 
   it("omits relationships to data outside the Project and reports the omission", async () => {
     const source = await createDataProject()
-    const preview = await config.api.project.previewAssignment({
-      resourceId: source.categories._id!,
-      projectIds: [],
-    })
     await config.api.project.updateAssignment(source.categories._id!, {
-      resourceRev: preview.resourceRev,
-      dependencyFingerprint: preview.dependencyFingerprint,
+      resourceRev: (await config.api.table.get(source.categories._id!))._rev!,
       projectIds: [],
-      dependencyIds: [],
     })
     const archive = await config.api.project.export(source.project._id, {
       includeRows: true,

@@ -266,16 +266,11 @@ export async function update(
     baseDatasource,
     projectIds,
   })
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    previousResource: baseDatasource,
-    savedResource: datasource,
-  })
   await invalidateVariables(baseDatasource, ctx.request.body)
   await clearOAuth2TokenCaches(baseDatasource)
   await events.datasource.updated(datasource)
   ctx.message = "Datasource saved successfully."
   ctx.body = {
-    projectAssignment,
     datasource: await sdk.datasources.removeSecretSingle(
       sdk.datasources.addDatasourceFlags(datasource)
     ),
@@ -409,11 +404,7 @@ export async function save(
         task: persistDatasource,
       })
     : await persistDatasource()
-  const projectAssignment = await sdk.projects.propagateResourceChanges({
-    savedResource: datasource,
-  })
   ctx.body = {
-    projectAssignment,
     datasource: await sdk.datasources.removeSecretSingle(
       sdk.datasources.addDatasourceFlags(datasource)
     ),

@@ -35,7 +35,7 @@ import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { getPool } from "../../../tests/jestEnv"
 import { ObjectStoreBuckets } from "../../../constants"
 import {
-  collectProjectResourceDependencies,
+  collectTransitiveResourceDependencies,
   type ResourceDependencyGraph,
 } from "../../../sdk/workspace/resources"
 
@@ -62,20 +62,15 @@ describe("project resource dependency traversal", () => {
       },
       orders: { dependencies: [] },
     }
-    const memberships = new Map([
-      ["app", ["project_1"]],
-      ["automation", ["project_1"]],
-      ["customers", ["project_1"]],
-      ["orders", ["project_1"]],
-    ])
+    const selected = new Set(["app", "automation", "customers", "orders"])
 
     expect(
-      collectProjectResourceDependencies(
+      collectTransitiveResourceDependencies({
         graph,
-        "app",
-        "project_1",
-        memberships
-      ).map(dependency => dependency.id)
+        resourceId: "app",
+        include: resource =>
+          resource.type === ResourceType.SCREEN || selected.has(resource.id),
+      }).map(dependency => dependency.id)
     ).toEqual(["automation", "orders", "customers"])
   })
 
@@ -85,19 +80,15 @@ describe("project resource dependency traversal", () => {
       automation: { dependencies: [resource("table", ResourceType.TABLE)] },
       table: { dependencies: [resource("app", ResourceType.WORKSPACE_APP)] },
     }
-    const memberships = new Map([
-      ["app", ["project_1"]],
-      ["automation", ["project_1"]],
-      ["table", ["project_1"]],
-    ])
+    const selected = new Set(["app", "automation", "table"])
 
     expect(
-      collectProjectResourceDependencies(
+      collectTransitiveResourceDependencies({
         graph,
-        "app",
-        "project_1",
-        memberships
-      ).map(dependency => dependency.id)
+        resourceId: "app",
+        include: resource =>
+          resource.type === ResourceType.SCREEN || selected.has(resource.id),
+      }).map(dependency => dependency.id)
     ).toEqual(["automation", "table"])
   })
 
@@ -112,12 +103,11 @@ describe("project resource dependency traversal", () => {
     }
 
     expect(
-      collectProjectResourceDependencies(
+      collectTransitiveResourceDependencies({
         graph,
-        "app",
-        "project_1",
-        new Map([["app", ["project_1"]]])
-      )
+        resourceId: "app",
+        include: resource => resource.id !== "datasource",
+      })
     ).toEqual([])
   })
 
@@ -139,18 +129,15 @@ describe("project resource dependency traversal", () => {
         dependencies: [resource("datasource", ResourceType.DATASOURCE)],
       },
     }
-    const memberships = new Map([
-      ["app", ["project_1"]],
-      ["datasource", ["project_1"]],
-    ])
+    const selected = new Set(["app", "datasource"])
 
     expect(
-      collectProjectResourceDependencies(
+      collectTransitiveResourceDependencies({
         graph,
-        "app",
-        "project_1",
-        memberships
-      ).map(dependency => dependency.id)
+        resourceId: "app",
+        include: resource =>
+          resource.type === ResourceType.SCREEN || selected.has(resource.id),
+      }).map(dependency => dependency.id)
     ).toEqual(["screen", "datasource"])
   })
 })

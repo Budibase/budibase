@@ -11,7 +11,6 @@ import { findHBSBlocks } from "@budibase/string-templates"
 import {
   ActionFailureReason,
   ActionType,
-  Agent,
   ContextUser,
   CreateDatasourceRequest,
   Datasource,
@@ -30,7 +29,6 @@ import {
   JsonFieldSubType,
   PreviewQueryRequest,
   PreviewQueryResponse,
-  type CreateDatasourceResponse,
   Query,
   QueryResponse,
   QuerySchema,
@@ -52,7 +50,6 @@ import { QueryEvent, QueryEventParameters } from "../../../threads/definitions"
 import { invalidateCachedVariable } from "../../../threads/utils"
 import { assertDocumentIdType } from "../../../utilities/documentId"
 import { save as saveDatasource } from "../datasource"
-import { withoutProjectAssignmentResult } from "../../../utilities/projects"
 import { builderSocket } from "../../../websockets"
 import { createImporter, getImportInfo } from "./import"
 import { ImportInfo } from "./import/sources/base"
@@ -109,7 +106,6 @@ const _import = async (
     : body
   const importer = await createImporter(importerInput)
   const importInfo = importer.getInfo()
-  let createdDatasource: CreateDatasourceResponse | undefined
 
   let datasourceId
   if (!body.datasourceId) {
@@ -146,7 +142,6 @@ const _import = async (
     })
     await saveDatasource(datasourceCtx)
     datasourceId = datasourceCtx.body.datasource._id
-    createdDatasource = datasourceCtx.body
   } else {
     datasourceId = body.datasourceId
   }
@@ -206,11 +201,6 @@ const _import = async (
   } else {
     importResult = await importQueries()
   }
-  const projectAssignment = await sdk.projects.propagateImportedQueries({
-    datasourceId,
-    createdDatasource,
-    queries: importResult.queries,
-  })
 
   if (updatedDatasource) {
     await events.datasource.updated(updatedDatasource)
@@ -218,7 +208,6 @@ const _import = async (
   }
   ctx.body = {
     ...importResult,
-    projectAssignment,
     datasourceId,
   }
 }
@@ -254,7 +243,7 @@ export async function importInfo(
 }
 
 export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
-  const query: Query = withoutProjectAssignmentResult(ctx.request.body)
+  const query: Query = ctx.request.body
   delete query.projectIds
 
   if (query._id) {
@@ -266,24 +255,20 @@ export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     ctx.throw(400, "Invalid query name")
   }
 
-  const result = await saveQuery(query)
-  const projectAssignment = await sdk.projects.propagateQueryChanges(result)
-  await result.eventFn()
-  ctx.body = { ...query, projectAssignment }
+  await saveQuery(query)
+  ctx.body = query
 }
 
 const saveQuery = async (query: Query) => {
   const db = context.getWorkspaceDB()
   const datasource = await sdk.datasources.get(query.datasourceId)
 
-  let eventFn
   let existingQuery: Query | undefined
   let existingDatasource = datasource
   if (!query._id && !query._rev) {
     query._id = generateQueryID(query.datasourceId)
     // flag to state whether the default bindings are empty strings (old behaviour) or null
     query.nullDefaultSupport = true
-    eventFn = () => events.query.created(datasource, query)
   } else {
     // check if flag has previously been set, don't let it change
     // allow it to be explicitly set to false via API incase this is ever needed
@@ -300,7 +285,6 @@ const saveQuery = async (query: Query) => {
     if (persistedQuery.nullDefaultSupport && query.nullDefaultSupport == null) {
       query.nullDefaultSupport = true
     }
-    eventFn = () => events.query.updated(datasource, query)
   }
   if (existingDatasource.source !== datasource.source) {
     throw new HTTPError(
@@ -311,12 +295,11 @@ const saveQuery = async (query: Query) => {
   const datasourceChanged =
     existingQuery?.datasourceId !== undefined &&
     existingQuery.datasourceId !== datasource._id
-  let referencingAgents: Agent[] = []
   if (
     existingQuery &&
     (datasourceChanged || existingQuery.name !== query.name)
   ) {
-    referencingAgents = await sdk.ai.agents.migrateQueryToolReferences({
+    await sdk.ai.agents.migrateQueryToolReferences({
       existingDatasource,
       updatedDatasource: datasource,
       existingQuery,
@@ -326,13 +309,10 @@ const saveQuery = async (query: Query) => {
   const response = await db.put(query)
   query._rev = response.rev
 
-  return {
-    eventFn,
-    existingDatasource,
-    datasource,
-    existingQuery,
-    query,
-    referencingAgents,
+  if (existingQuery) {
+    await events.query.updated(datasource, query)
+  } else {
+    await events.query.created(datasource, query)
   }
 }
 
@@ -403,7 +383,7 @@ export async function preview(
   // this stops dynamic variables from calling the same query
   const queryId = ctx.request.body.queryId
   // the body contains the makings of a query, which has not been saved yet
-  const query: Query = withoutProjectAssignmentResult(ctx.request.body)
+  const query: Query = ctx.request.body
   // hasn't been saved, new query
   if (!queryId && !query._id) {
     query.nullDefaultSupport = true
