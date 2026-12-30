@@ -465,7 +465,7 @@ describe("workspace home project assignments", () => {
     })
   })
 
-  it("retries a failed conflict refresh without resubmitting the stale revision", async () => {
+  it("disables saving when assignments cannot be refreshed after a conflict", async () => {
     render(WorkspaceHome)
     await openContextMenu({ name: "Operations portal" })
     await chooseAssignProject()
@@ -473,12 +473,8 @@ describe("workspace home project assignments", () => {
     mocks.refreshBuilderData.mockRejectedValueOnce(new Error("Offline"))
     await fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     await vi.advanceTimersByTimeAsync(0)
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not reload")
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Reload assignments" })
-    )
-    await vi.advanceTimersByTimeAsync(0)
-    expect(mocks.refreshBuilderData).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole("alert")).toHaveTextContent("Refresh the workspace")
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
     expect(mocks.saveAssignment).toHaveBeenCalledTimes(1)
   })
 

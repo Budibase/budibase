@@ -1,10 +1,4 @@
-import {
-  context,
-  db as dbCore,
-  docIds,
-  HTTPError,
-  utils,
-} from "@budibase/backend-core"
+import { context, docIds, HTTPError, utils } from "@budibase/backend-core"
 import {
   isViewId,
   automations as sharedAutomations,
@@ -89,18 +83,9 @@ export async function create(tableId: string, rowAction: { name: string }) {
       views: {},
     },
   }
+  doc.actions[newRowActionId] = entry
   try {
-    for (let attempt = 0; ; attempt++) {
-      doc.actions[newRowActionId] = entry
-      try {
-        await db.put(doc)
-        break
-      } catch (error) {
-        if (attempt >= 2 || !dbCore.isDocumentConflictError(error)) throw error
-        doc = await db.get<TableRowActions>(rowActionsId)
-        await ensureUniqueAndThrow(doc, action.name)
-      }
-    }
+    await db.put(doc)
   } catch (error) {
     // A lost response can hide a successful write. Verify before deleting its automation.
     const persisted = await getAllForTable(tableId)

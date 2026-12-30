@@ -26,17 +26,17 @@
     untrack(() => [...(resource.projectIds || [])])
   )
   let saveError = $state("")
-  let conflict = $state(false)
 
   const reloadAssignment = async () => {
-    conflict = true
+    const previousRev = resourceRev
+    resourceRev = ""
     try {
       await Promise.all([
         refreshBuilderData(),
         projectsStore.fetch($workspaceStore.appId),
       ])
       await tick()
-      if (!resource.revision || resource.revision === resourceRev) {
+      if (!resource.revision || resource.revision === previousRev) {
         saveError =
           "This resource may no longer be available. Reload the workspace to check."
         return
@@ -45,17 +45,13 @@
       selectedProjectIds = [...(resource.projectIds || [])]
       saveError =
         "This resource changed. Review the latest project assignments before saving again."
-      conflict = false
     } catch {
-      saveError = "Could not reload project assignments. Try again."
+      saveError =
+        "Could not reload project assignments. Refresh the workspace and reopen this dialog."
     }
   }
 
   const confirm = async () => {
-    if (conflict) {
-      await reloadAssignment()
-      return keepOpen
-    }
     saveError = ""
     try {
       return await onConfirm({
@@ -80,7 +76,8 @@
 
 <ModalContent
   title="Assign to projects"
-  confirmText={conflict ? "Reload assignments" : "Save changes"}
+  confirmText="Save changes"
+  disabled={!resourceRev}
   size="M"
   onConfirm={confirm}
 >

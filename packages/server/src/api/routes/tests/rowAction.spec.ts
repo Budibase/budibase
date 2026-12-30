@@ -141,12 +141,9 @@ describe("/rowsActions", () => {
       )
     )
 
-    it.each([
-      { competingName: "First", status: 201, names: ["First", "Second"] },
-      { competingName: "Second", status: 409, names: ["Second"] },
-    ])(
-      "handles a concurrent $competingName action without orphaning automations",
-      async ({ competingName, status, names }) => {
+    it.each(["First", "Second"])(
+      "returns 409 without orphaning an automation when %s is created concurrently",
+      async competingName => {
         const create = sdk.automations.create
         const spy = jest
           .spyOn(sdk.automations, "create")
@@ -155,16 +152,14 @@ describe("/rowsActions", () => {
             return create(automation)
           })
         try {
-          await createRowAction(tableId, { name: "Second" }, { status })
+          await createRowAction(tableId, { name: "Second" }, { status: 409 })
         } finally {
           spy.mockRestore()
         }
         const { actions } = await config.api.rowAction.find(tableId)
-        expect(
-          Object.values(actions)
-            .map(action => action.name)
-            .sort()
-        ).toEqual(names)
+        expect(Object.values(actions).map(action => action.name)).toEqual([
+          competingName,
+        ])
         await config.doInContext(config.getDevWorkspaceId(), async () => {
           const automations = await sdk.automations.fetch()
           expect(
@@ -173,8 +168,7 @@ describe("/rowsActions", () => {
                 a => _.get(a, "definition.trigger.inputs.tableId") === tableId
               )
               .map(a => a.name)
-              .sort()
-          ).toEqual(names)
+          ).toEqual([competingName])
         })
       }
     )
