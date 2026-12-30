@@ -1,9 +1,14 @@
 import { middleware } from "@budibase/backend-core"
 import {
+  MAX_PROJECT_TEMPLATE_KEY_LENGTH,
+  PROJECT_TEMPLATE_KEY_PATTERN,
+} from "@budibase/shared-core"
+import {
   MAX_PROJECT_NAME_LENGTH,
   MAX_PROJECT_README_LENGTH,
 } from "@budibase/types"
 import Joi from "joi"
+import { projectTemplatesEnabled } from "../../middleware/projectTemplatesEnabled"
 import {
   AppType,
   middleware as appInfoMiddleware,
@@ -20,6 +25,26 @@ const baseSchema = {
 
 builderRoutes
   .get("/api/projects", controller.fetch)
+  .get(
+    "/api/projects/templates",
+    projectTemplatesEnabled,
+    controller.fetchTemplates
+  )
+  .post(
+    "/api/projects/templates/import",
+    projectTemplatesEnabled,
+    appInfoMiddleware({ appType: AppType.DEV }),
+    middleware.joiValidator.body(
+      Joi.object({
+        templateKey: Joi.string()
+          .pattern(PROJECT_TEMPLATE_KEY_PATTERN)
+          .max(MAX_PROJECT_TEMPLATE_KEY_LENGTH)
+          .required(),
+      }),
+      { allowUnknown: false }
+    ),
+    controller.importTemplate
+  )
   .post(
     "/api/projects/assignments/preview",
     middleware.joiValidator.body(
