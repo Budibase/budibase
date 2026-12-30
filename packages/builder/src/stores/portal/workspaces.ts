@@ -1,7 +1,7 @@
 import { API } from "@/api"
 import { AppStatus } from "@/constants"
 import { EnrichedWorkspace, StoreWorkspace } from "@/types"
-import { UpdateWorkspaceRequest, Workspace } from "@budibase/types"
+import type { Workspace } from "@budibase/types"
 import { derived } from "svelte/store"
 import { BudiStore } from "../BudiStore"
 import { auth } from "./auth"
@@ -22,7 +22,6 @@ export class WorkspacesStore extends BudiStore<PortalWorkspacesStore> {
     this.getProdWorkspaceID = this.getProdWorkspaceID.bind(this)
     this.updateSort = this.updateSort.bind(this)
     this.load = this.load.bind(this)
-    this.save = this.save.bind(this)
   }
 
   extractAppId(appId?: string) {
@@ -145,19 +144,15 @@ export class WorkspacesStore extends BudiStore<PortalWorkspacesStore> {
     }
   }
 
-  async save(workspaceId: string, value: UpdateWorkspaceRequest) {
-    await API.saveAppMetadata(workspaceId, value)
-    this.update(state => {
-      const updatedWorkspaceIndex = state.apps.findIndex(
-        workspace => workspace.instance._id === workspaceId
-      )
-      if (updatedWorkspaceIndex !== -1) {
-        let updatedWorkspace = state.apps[updatedWorkspaceIndex]
-        updatedWorkspace = { ...updatedWorkspace, ...value }
-        state.apps.splice(updatedWorkspaceIndex, 1, updatedWorkspace)
-      }
-      return state
-    })
+  syncMetadata({ appId, name, url, icon }: Workspace) {
+    this.update(state => ({
+      ...state,
+      apps: state.apps.map(workspace =>
+        workspace.devId === appId
+          ? { ...workspace, name, url, icon }
+          : workspace
+      ),
+    }))
   }
 }
 

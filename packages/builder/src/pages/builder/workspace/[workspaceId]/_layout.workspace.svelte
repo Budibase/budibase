@@ -142,8 +142,9 @@
           if (isSameWorkspace && initialisedWorkspaceId === appId) {
             screenStore.syncAppScreens(pkg, screenId)
           } else {
-            await initialise(pkg, screenId)
-            initialisedWorkspaceId = appId
+            if (await initialise(pkg, screenId)) {
+              initialisedWorkspaceId = appId
+            }
           }
           if (requestKey === packageKey) {
             await deploymentStore.load()

@@ -1,8 +1,6 @@
-import { API } from "@/api"
-import { workspaceStore } from "@/stores/builder"
-import { Workspace } from "@budibase/types"
-import { get } from "svelte/store"
+import type { Workspace } from "@budibase/types"
 import { BudiStore } from "../BudiStore"
+import { workspaceStore } from "./workspace"
 
 interface RecaptchaState {
   available: boolean
@@ -33,10 +31,12 @@ export class RecaptchaStore extends BudiStore<RecaptchaState> {
   }
 
   async setState(enabled: boolean) {
-    const appId = get(workspaceStore).appId
-    await API.saveAppMetadata(appId, {
+    const workspace = await workspaceStore.updateWorkspace({
       features: { recaptchaEnabled: enabled },
     })
+    if (!workspace) {
+      return
+    }
     this.update(state => {
       state.enabled = state.available && enabled
       return state

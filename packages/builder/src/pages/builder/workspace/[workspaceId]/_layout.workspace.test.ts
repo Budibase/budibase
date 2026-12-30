@@ -6,7 +6,9 @@ import MockSlot from "@/test/mocks/MockSlot.svelte"
 import { auth, projectsStore } from "@/stores/portal"
 import { API } from "@/api"
 import {
+  deploymentStore,
   initialise,
+  previewStore,
   reset,
   screenStore,
   workspaceStore,
@@ -97,6 +99,7 @@ describe("Workspace initialization", () => {
     vi.mocked(API.fetchAppPackage).mockResolvedValue(appPackage())
     vi.mocked(initialise).mockImplementation(async () => {
       workspaceStore.update(state => ({ ...state, hasAppPackage: true }))
+      return true
     })
   })
 
@@ -119,6 +122,35 @@ describe("Workspace initialization", () => {
     )
 
     expect(initialise).toHaveBeenLastCalledWith(appPackage(), "screen_second")
+  })
+
+  it("loads workspace metadata when a refresh takes over the initial package", async () => {
+    vi.mocked(initialise).mockResolvedValueOnce(false)
+    render(WorkspaceLayout, { workspaceId: "app_first" })
+
+    await waitFor(() =>
+      expect(previewStore.setUpdatingAppPackage).toHaveBeenLastCalledWith(false)
+    )
+
+    expect(deploymentStore.load).toHaveBeenCalledOnce()
+    expect(projectsStore.fetch).toHaveBeenCalledExactlyOnceWith("app_first")
+    expect(auth.updateLastVisitedWorkspace).toHaveBeenCalledWith("app_first")
+  })
+
+  it("retries a superseded package before using the screen-only shortcut", async () => {
+    vi.mocked(initialise).mockResolvedValueOnce(false)
+    render(WorkspaceLayout, { workspaceId: "app_first" })
+    await waitFor(() =>
+      expect(previewStore.setUpdatingAppPackage).toHaveBeenLastCalledWith(false)
+    )
+
+    routeMocks.setParams({ screenId: "screen_second" })
+    await waitFor(() =>
+      expect(initialise).toHaveBeenLastCalledWith(appPackage(), "screen_second")
+    )
+
+    expect(screenStore.syncAppScreens).not.toHaveBeenCalled()
+    expect(auth.updateLastVisitedWorkspace).toHaveBeenCalledTimes(1)
   })
 
   it("initializes again after changing workspaces", async () => {

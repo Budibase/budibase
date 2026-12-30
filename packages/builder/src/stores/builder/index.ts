@@ -114,8 +114,17 @@ export const reset = () => {
   workspaceAppStore.reset()
 }
 
+// A newer workspace must wait for every store write, even if one request fails.
+const waitForStoreUpdates = async (updates: Promise<unknown>[]) => {
+  const results = await Promise.allSettled(updates)
+  const failure = results.find(result => result.status === "rejected")
+  if (failure) {
+    throw failure.reason
+  }
+}
+
 const refreshBuilderData = async () => {
-  await Promise.all([
+  await waitForStoreUpdates([
     agentsStore.init(),
     automationStore.actions.fetch(),
     datasources.init(),
@@ -135,25 +144,32 @@ const resetBuilderHistory = () => {
   automationHistoryStore.reset()
 }
 
-export const initialise = async (
+export const initialise = (
   pkg: FetchAppPackageResponse,
   selectedScreenId?: string
-) => {
-  const { application, recaptchaKey } = pkg
-  // must be first operation to make sure subsequent requests have correct app ID
-  workspaceStore.syncWorkspacePackage(pkg)
-  await Promise.all([
-    workspaceStore.syncWorkspaceRoutes(),
-    componentStore.refreshDefinitions(application?.appId),
-  ])
-  builderStore.init(application)
-  navigationStore.syncAppNavigation(application?.navigation)
-  themeStore.syncAppTheme(application)
-  recaptchaStore.syncRecaptcha(application, recaptchaKey)
-  snippets.syncMetadata(application)
-  screenStore.syncAppScreens(pkg, selectedScreenId)
-  layoutStore.syncAppLayouts(pkg)
-  await workspaceFavouriteStore.sync()
-  resetBuilderHistory()
-  await refreshBuilderData()
-}
+) =>
+  workspaceStore.initialisePackage({
+    pkg,
+    load: async isCurrent => {
+      const { application, recaptchaKey } = pkg
+      recaptchaStore.syncRecaptcha(application, recaptchaKey)
+      snippets.syncMetadata(application)
+      await waitForStoreUpdates([
+        workspaceStore.syncWorkspaceRoutes(),
+        componentStore.refreshDefinitions(application?.appId),
+      ])
+      if (!isCurrent()) {
+        return
+      }
+      builderStore.init(application)
+      navigationStore.syncAppNavigation(application?.navigation)
+      themeStore.syncAppTheme(application)
+      screenStore.syncAppScreens(pkg, selectedScreenId)
+      layoutStore.syncAppLayouts(pkg)
+      await workspaceFavouriteStore.sync()
+      if (isCurrent()) {
+        resetBuilderHistory()
+        await refreshBuilderData()
+      }
+    },
+  })
