@@ -8,8 +8,7 @@ import {
   ImportProjectRequest,
   ImportProjectResponse,
   KoaFile,
-  PreviewProjectAssignmentRequest,
-  PreviewProjectAssignmentResponse,
+  ProjectDependenciesResponse,
   Project,
   ProjectResponse,
   UpdateProjectAssignmentRequest,
@@ -17,7 +16,6 @@ import {
   UpdateProjectRequest,
   UpdateProjectResponse,
 } from "@budibase/types"
-import { HTTPError } from "@budibase/backend-core"
 import fsp from "fs/promises"
 import type { Next } from "koa"
 import sdk from "../../sdk"
@@ -88,100 +86,20 @@ export async function update(
   }
 }
 
-const getAssignmentInput = async ({
-  resourceId,
-  projectIds: requestedProjectIds,
-}: PreviewProjectAssignmentRequest) => {
-  const projectIds =
-    (await sdk.projects.resolveProjectIds(requestedProjectIds)) || []
-  const resource = await sdk.projects.getProjectAssignableResource(resourceId)
-  return {
-    resourceId,
-    resourceRev: resource._rev,
-    resourceProjectIds: resource.projectIds || [],
-    projectIds,
-  }
-}
-
-export async function previewAssignment(
-  ctx: Ctx<PreviewProjectAssignmentRequest, PreviewProjectAssignmentResponse>
+export async function dependencies(
+  ctx: Ctx<void, ProjectDependenciesResponse>
 ) {
-  const input = await getAssignmentInput(ctx.request.body)
-  ctx.body = await sdk.projects.getProjectAssignmentPreview(input)
+  ctx.body = {
+    dependencies: await sdk.projects.getProjectDependencies(ctx.params.id),
+  }
 }
 
 export async function updateAssignment(
   ctx: Ctx<UpdateProjectAssignmentRequest, UpdateProjectAssignmentResponse>
 ) {
-  await sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const { resourceId } = ctx.params
-    const { dependencyFingerprint, resourceRev, dependencyIds } =
-      ctx.request.body
-    const input = await getAssignmentInput({
-      resourceId,
-      projectIds: ctx.request.body.projectIds,
-    })
-    const { projectIds } = input
-
-    let selectedDependencyIds: string[] = []
-    if (dependencyIds.length) {
-      if (!projectIds.length) {
-        throw new HTTPError(
-          "Dependencies cannot be assigned without a project.",
-          400
-        )
-      }
-
-      const preview = await sdk.projects.getProjectAssignmentPreview(input)
-      if (preview.dependencyFingerprint !== dependencyFingerprint) {
-        throw new HTTPError(
-          "Resource dependencies changed. Preview the project assignment again.",
-          409
-        )
-      }
-      const { dependencies } = preview
-      const dependencyIdsSet = new Set(dependencyIds)
-      const validDependencyIds = new Set(
-        dependencies.map(dependency => dependency.id)
-      )
-      const invalidDependencyId = dependencyIds.find(
-        dependencyId => !validDependencyIds.has(dependencyId)
-      )
-      if (invalidDependencyId) {
-        throw new HTTPError(
-          `Resource '${invalidDependencyId}' is not an assignable dependency.`,
-          400
-        )
-      }
-
-      selectedDependencyIds = dependencies
-        .map(dependency => dependency.id)
-        .filter(dependencyId => dependencyIdsSet.has(dependencyId))
-    }
-
-    const updatedResource =
-      await sdk.projects.updateResourceProjectAssignmentUnlocked({
-        resourceId,
-        resourceRev,
-        projectIds,
-      })
-    const outcome = await sdk.projects.propagateProjectIdsToDependencyIds({
-      dependencyIds: selectedDependencyIds,
-      projectIds,
-    })
-    const failedIds = new Set(
-      outcome.status === "incomplete" ? outcome.resourceIds : []
-    )
-
-    ctx.body = {
-      resourceId,
-      resourceRev: updatedResource._rev,
-      projectIds,
-      failedDependencyIds: Array.from(failedIds),
-      assignedDependencyIds: selectedDependencyIds.filter(
-        dependencyId => !failedIds.has(dependencyId)
-      ),
-    }
+  ctx.body = await sdk.projects.updateAssignment({
+    ...ctx.request.body,
+    resourceId: ctx.params.resourceId,
   })
 }
 
@@ -211,6 +129,7 @@ export async function exportBundle(
     projectId: id,
     encryptPassword,
     includeRows: ctx.request.body?.includeRows,
+    dependencyIds: ctx.request.body?.dependencyIds,
   })
   ctx.attachment(identifier)
   ctx.body = exportStream

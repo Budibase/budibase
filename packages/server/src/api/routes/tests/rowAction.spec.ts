@@ -20,6 +20,7 @@ import {
   Table,
   TableRowActions,
 } from "@budibase/types"
+import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import { BUILTIN_ACTION_DEFINITIONS } from "../../../automations"
 import { captureRunMetadata } from "../../../automations/tests/utilities"
 import { generateRowActionsID } from "../../../db/utils"
@@ -27,6 +28,7 @@ import {
   DatabaseName,
   datasourceDescribe,
 } from "../../../integrations/tests/utils"
+import sdk from "../../../sdk"
 import { Expectations } from "../../../tests/utilities/api/base"
 import * as setup from "./utilities"
 
@@ -138,6 +140,60 @@ describe("/rowsActions", () => {
         testConfig
       )
     )
+
+    it.each(["First", "Second"])(
+      "returns 409 without orphaning an automation when %s is created concurrently",
+      async competingName => {
+        const create = sdk.automations.create
+        const spy = jest
+          .spyOn(sdk.automations, "create")
+          .mockImplementationOnce(async automation => {
+            await sdk.rowActions.create(tableId, { name: competingName })
+            return create(automation)
+          })
+        try {
+          await createRowAction(tableId, { name: "Second" }, { status: 409 })
+        } finally {
+          spy.mockRestore()
+        }
+        const { actions } = await config.api.rowAction.find(tableId)
+        expect(Object.values(actions).map(action => action.name)).toEqual([
+          competingName,
+        ])
+        await config.doInContext(config.getDevWorkspaceId(), async () => {
+          const automations = await sdk.automations.fetch()
+          expect(
+            automations
+              .filter(
+                a => _.get(a, "definition.trigger.inputs.tableId") === tableId
+              )
+              .map(a => a.name)
+          ).toEqual([competingName])
+        })
+      }
+    )
+
+    it("keeps the automation when the row action write succeeds but its response is lost", async () => {
+      const put = DatabaseImpl.prototype.put
+      const spy = jest
+        .spyOn(DatabaseImpl.prototype, "put")
+        .mockImplementation(async function (this: DatabaseImpl, doc, opts) {
+          const result = await put.call(this, doc, opts)
+          if (doc._id === generateRowActionsID(tableId))
+            throw new Error("Response lost")
+          return result
+        })
+      const request = createRowActionRequest()
+      try {
+        await createRowAction(tableId, request)
+      } finally {
+        spy.mockRestore()
+      }
+      const { actions } = await config.api.rowAction.find(tableId)
+      expect(Object.values(actions).map(action => action.name)).toEqual([
+        request.name,
+      ])
+    })
 
     it("creates new row actions for tables without existing actions", async () => {
       const rowAction = createRowActionRequest()

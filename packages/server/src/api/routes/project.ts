@@ -20,25 +20,13 @@ const baseSchema = {
 
 builderRoutes
   .get("/api/projects", controller.fetch)
-  .post(
-    "/api/projects/assignments/preview",
-    middleware.joiValidator.body(
-      Joi.object({
-        resourceId: Joi.string().required(),
-        projectIds: Joi.array().items(Joi.string()).required(),
-      }),
-      { allowUnknown: false }
-    ),
-    controller.previewAssignment
-  )
+  .get("/api/projects/:id/dependencies", controller.dependencies)
   .put(
     "/api/projects/assignments/:resourceId",
     middleware.joiValidator.body(
       Joi.object({
         resourceRev: Joi.string().required(),
         projectIds: Joi.array().items(Joi.string()).required(),
-        dependencyIds: Joi.array().items(Joi.string()).required(),
-        dependencyFingerprint: Joi.string().allow("").required(),
       }),
       { allowUnknown: false }
     ),
@@ -63,6 +51,7 @@ builderRoutes
     middleware.joiValidator.body(
       Joi.object({
         encryptPassword: Joi.string().max(1024).optional().allow(""),
+        dependencyIds: Joi.array().items(Joi.string()).optional(),
         includeRows: Joi.boolean().strict().optional(),
       }),
       {

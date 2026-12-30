@@ -44,7 +44,6 @@ import sdk from "../../sdk"
 import { processTable } from "../../sdk/workspace/tables/getters"
 import { invalidateCachedVariable } from "../../threads/utils"
 import { assertDocumentIdType } from "../../utilities/documentId"
-import { projectAssignmentResult } from "../../utilities/projects"
 import { builderSocket } from "../../websockets"
 
 async function clearOAuth2TokenCaches(datasource: Datasource) {
@@ -238,10 +237,9 @@ const validateCustomRestTemplate = async (restTemplateId?: RestTemplateId) => {
   }
 }
 
-async function updateUnlocked(
+export async function update(
   ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
 ) {
-  const db = context.getWorkspaceDB()
   const datasourceId = ctx.params.datasourceId
   assertDocumentIdType(
     datasourceId,
@@ -259,7 +257,46 @@ async function updateUnlocked(
     }
   }
   const baseDatasource = await sdk.datasources.get(datasourceId)
+  const projectIds = await sdk.projects.resolveUpdatedProjectIds({
+    projectIds: ctx.request.body.projectIds,
+    currentProjectIds: baseDatasource.projectIds,
+  })
+  const datasource = await persistDatasourceUpdate({
+    ctx,
+    baseDatasource,
+    projectIds,
+  })
+  await events.datasource.updated(datasource)
+  ctx.message = "Datasource saved successfully."
+  ctx.body = {
+    datasource: await sdk.datasources.removeSecretSingle(
+      sdk.datasources.addDatasourceFlags(datasource)
+    ),
+  }
+  builderSocket?.emitDatasourceUpdate(ctx, datasource)
+  // send table updates if they have occurred
+  if (datasource.entities) {
+    for (let table of Object.values(datasource.entities)) {
+      const oldTable = baseDatasource.entities?.[table.name]
+      if (!oldTable || !isEqual(oldTable, table)) {
+        table = await processTable(table)
+        builderSocket?.emitTableUpdate(ctx, table, { includeOriginator: true })
+      }
+    }
+  }
+}
 
+async function persistDatasourceUpdate({
+  ctx,
+  baseDatasource,
+  projectIds,
+}: {
+  ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
+  baseDatasource: Datasource
+  projectIds?: string[]
+}) {
+  const db = context.getWorkspaceDB()
+  const datasourceId = ctx.params.datasourceId
   const isBudibaseSource =
     baseDatasource.type === dbCore.BUDIBASE_DATASOURCE_TYPE
 
@@ -271,7 +308,7 @@ async function updateUnlocked(
       }
     : ctx.request.body
 
-  let datasource: Datasource = {
+  const datasource: Datasource = {
     ...baseDatasource,
     ...(await sdk.datasources.mergeConfigs(dataSourceBody, baseDatasource)),
   }
@@ -282,10 +319,7 @@ async function updateUnlocked(
     )
   }
   await invalidateVariables(baseDatasource, ctx.request.body)
-  datasource.projectIds = await sdk.projects.resolveUpdatedProjectIds({
-    projectIds: ctx.request.body.projectIds,
-    currentProjectIds: baseDatasource.projectIds,
-  })
+  datasource.projectIds = projectIds
   validateDatasourceEntities(datasource)
 
   // this block is specific to GSheets, if no auth set, set it back
@@ -321,11 +355,7 @@ async function updateUnlocked(
   const persistDatasource = async () => {
     await validateCustomRestTemplate(datasource.restTemplateId)
 
-    const response = await db.put(
-      sdk.tables.populateExternalTableSchemas(datasource)
-    )
-    await events.datasource.updated(datasource)
-    return response
+    return await db.put(sdk.tables.populateExternalTableSchemas(datasource))
   }
   const restTemplateId = datasource.restTemplateId
   const response = isCustomRestTemplateId(restTemplateId)
@@ -336,40 +366,7 @@ async function updateUnlocked(
     : await persistDatasource()
   datasource._rev = response.rev
 
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: datasource._id!,
-      currentProjectIds: datasource.projectIds,
-      previousProjectIds: baseDatasource.projectIds,
-      previousResource: baseDatasource,
-      savedResource: datasource,
-    })
-  )
-
-  ctx.message = "Datasource saved successfully."
-  ctx.body = {
-    projectAssignment,
-    datasource: await sdk.datasources.removeSecretSingle(
-      sdk.datasources.addDatasourceFlags(datasource)
-    ),
-  }
-  builderSocket?.emitDatasourceUpdate(ctx, datasource)
-  // send table updates if they have occurred
-  if (datasource.entities) {
-    for (let table of Object.values(datasource.entities)) {
-      const oldTable = baseDatasource.entities?.[table.name]
-      if (!oldTable || !isEqual(oldTable, table)) {
-        table = await processTable(table)
-        builderSocket?.emitTableUpdate(ctx, table, { includeOriginator: true })
-      }
-    }
-  }
-}
-
-export async function update(
-  ctx: UserCtx<UpdateDatasourceRequest, UpdateDatasourceResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => updateUnlocked(ctx))
+  return datasource
 }
 
 export async function save(
@@ -386,44 +383,28 @@ export async function save(
   }
   await validateCustomRestTemplate(ctx.request.body.datasource.restTemplateId)
   validateDatasourceEntities(ctx.request.body.datasource)
-  const { datasource, errors } = await sdk.datasources.prepareForSave(
+  const { datasource: prepared, errors } = await sdk.datasources.prepareForSave(
     ctx.request.body
   )
 
-  const projectAssignment = await sdk.projects.doWithProjectAssignmentsLock(
-    async () => {
-      datasource.projectIds = await sdk.projects.resolveProjectIds(
-        datasource.projectIds
-      )
-      validateDatasourceEntities(datasource)
-      const persistDatasource = async () => {
-        await validateCustomRestTemplate(datasource.restTemplateId)
-        return await sdk.datasources.save({ datasource })
-      }
+  const toSave = {
+    ...prepared,
+    projectIds: await sdk.projects.resolveProjectIds(prepared.projectIds),
+  }
+  validateDatasourceEntities(toSave)
+  const persistDatasource = async () => {
+    await validateCustomRestTemplate(toSave.restTemplateId)
+    return await sdk.datasources.save({ datasource: toSave })
+  }
 
-      const restTemplateId = datasource.restTemplateId
-      if (isCustomRestTemplateId(restTemplateId)) {
-        await sdk.restTemplates.withCustomRestTemplateLock({
-          resource: restTemplateId,
-          task: persistDatasource,
-        })
-      } else {
-        await persistDatasource()
-      }
-
-      return await projectAssignmentResult(
-        sdk.projects.propagateProjectDependencyChanges({
-          rootResourceId: datasource._id!,
-          currentProjectIds: datasource.projectIds,
-          previousProjectIds: [],
-          savedResource: datasource,
-        })
-      )
-    }
-  )
-
+  const restTemplateId = toSave.restTemplateId
+  const datasource = isCustomRestTemplateId(restTemplateId)
+    ? await sdk.restTemplates.withCustomRestTemplateLock({
+        resource: restTemplateId,
+        task: persistDatasource,
+      })
+    : await persistDatasource()
   ctx.body = {
-    projectAssignment,
     datasource: await sdk.datasources.removeSecretSingle(
       sdk.datasources.addDatasourceFlags(datasource)
     ),

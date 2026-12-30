@@ -1,24 +1,23 @@
 import { context, HTTPError } from "@budibase/backend-core"
-import type { AnyDocument, WithDocMetadata } from "@budibase/types"
+import type {
+  AnyDocument,
+  Project,
+  WithDocMetadata,
+  UpdateProjectAssignmentRequest,
+} from "@budibase/types"
+import { resolveProjectIds } from "./membership"
 import {
   getResourceType,
   isAllowedProjectAssignmentResourceId,
 } from "../resources/utils"
 import {
+  getProjectIds,
   isProjectAssignableResourceType,
   type ProjectAssignable,
   withProjectIds,
 } from "./utils"
-import { get as getProject } from "./crud"
-import { doWithProjectAssignmentsLock } from "./lock"
 
-interface UpdateResourceProjectAssignmentInput {
-  resourceId: string
-  resourceRev: string
-  projectIds: string[]
-}
-
-export const getProjectAssignableResource = async (
+const getProjectAssignableResource = async (
   resourceId: string
 ): Promise<WithDocMetadata<AnyDocument & ProjectAssignable>> => {
   const resourceType = getResourceType(resourceId)
@@ -39,23 +38,13 @@ export const getProjectAssignableResource = async (
   return resource
 }
 
-export const updateResourceProjectAssignmentUnlocked = async ({
+export const updateAssignment = async ({
   resourceId,
   resourceRev,
   projectIds,
-}: UpdateResourceProjectAssignmentInput): Promise<
-  WithDocMetadata<AnyDocument & ProjectAssignable>
-> => {
+}: UpdateProjectAssignmentRequest & { resourceId: string }) => {
   const db = context.getWorkspaceDB()
-  const uniqueProjectIds = Array.from(new Set(projectIds))
-  const projects = await Promise.all(uniqueProjectIds.map(getProject))
-  const missingProjectId = uniqueProjectIds.find(
-    (_projectId, index) => !projects[index]
-  )
-  if (missingProjectId) {
-    throw new HTTPError(`Project '${missingProjectId}' not found.`, 404)
-  }
-
+  const uniqueProjectIds = await resolveProjectIds(projectIds)
   const resource = await getProjectAssignableResource(resourceId)
   if (resource._rev !== resourceRev) {
     throw new HTTPError("Resource revision does not match.", 409)
@@ -63,16 +52,28 @@ export const updateResourceProjectAssignmentUnlocked = async ({
 
   const updated = withProjectIds(resource, uniqueProjectIds)
   const response = await db.put(updated)
-  return {
-    ...updated,
-    _rev: response.rev,
+  // A deletion can finish after validation but before the resource write.
+  if (uniqueProjectIds) {
+    const previous = getProjectIds(resource)
+    const projects = await db.getMultiple<Project>(
+      [...previous, ...uniqueProjectIds],
+      {
+        allowMissing: true,
+      }
+    )
+    const existing = new Set(projects.map(project => project._id))
+    if (uniqueProjectIds.some(id => !existing.has(id))) {
+      const restore = withProjectIds(
+        resource,
+        previous.filter(id => existing.has(id))
+      )
+      await db.put({ ...restore, _rev: response.rev })
+      throw new HTTPError("Project deleted while assigning resource.", 409)
+    }
   }
-}
-
-export const updateResourceProjectAssignment = async (
-  input: UpdateResourceProjectAssignmentInput
-) => {
-  return await doWithProjectAssignmentsLock(() =>
-    updateResourceProjectAssignmentUnlocked(input)
-  )
+  return {
+    resourceId,
+    resourceRev: response.rev,
+    projectIds: uniqueProjectIds ?? [],
+  }
 }

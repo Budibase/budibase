@@ -5,8 +5,7 @@ import {
   FetchProjectsResponse,
   ImportProjectRequest,
   ImportProjectResponse,
-  PreviewProjectAssignmentRequest,
-  PreviewProjectAssignmentResponse,
+  ProjectDependenciesResponse,
   UpdateProjectRequest,
   UpdateProjectResponse,
   UpdateProjectAssignmentRequest,
@@ -23,9 +22,7 @@ export interface ProjectEndpoints {
     body?: ImportProjectRequest
   ) => Promise<ImportProjectResponse>
   update: (project: UpdateProjectRequest) => Promise<UpdateProjectResponse>
-  previewAssignment: (
-    request: PreviewProjectAssignmentRequest
-  ) => Promise<PreviewProjectAssignmentResponse>
+  dependencies: (id: string) => Promise<ProjectDependenciesResponse>
   updateAssignment: (params: {
     resourceId: string
     request: UpdateProjectAssignmentRequest
@@ -82,15 +79,8 @@ export const buildProjectEndpoints = (
       },
     })
   },
-  previewAssignment: async request => {
-    return await API.post<
-      PreviewProjectAssignmentRequest,
-      PreviewProjectAssignmentResponse
-    >({
-      url: "/api/projects/assignments/preview",
-      body: request,
-    })
-  },
+  dependencies: async id =>
+    API.get({ url: `/api/projects/${id}/dependencies` }),
   updateAssignment: async ({ resourceId, request }) => {
     return await API.put<
       UpdateProjectAssignmentRequest,

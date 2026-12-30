@@ -1,13 +1,13 @@
 import { context, docIds, HTTPError } from "@budibase/backend-core"
 import { helpers } from "@budibase/shared-core"
 import {
+  type AnyDocument,
   DocumentType,
   MAX_PROJECT_NAME_LENGTH,
   MAX_PROJECT_README_LENGTH,
   prefixed,
   type Project,
 } from "@budibase/types"
-import { doWithProjectAssignmentsLock } from "./lock"
 import { fetchAssignedProjectDocs, hasProject, removeProjectId } from "./utils"
 
 interface CreateProjectInput {
@@ -152,44 +152,47 @@ const rollbackAssignments = async (rollbacks: Rollback[]) => {
   }
 }
 
-async function clearAssignments(projectId: string) {
+async function clearAssignments({
+  projectId,
+  rollbacks,
+}: {
+  projectId: string
+  rollbacks?: Rollback[]
+}) {
   const db = context.getWorkspaceDB()
-  const rollbacks: Rollback[] = []
   const assignedDocs = await fetchAssignedProjectDocs(projectId)
-  const originals = assignedDocs.filter(
+  let originals = assignedDocs.filter(
     doc => doc._id && hasProject(doc, projectId)
   )
 
-  if (!originals.length) {
-    return rollbacks
-  }
-
-  try {
+  for (let attempt = 0; originals.length; attempt++) {
     const results = await db.bulkDocs(
       originals.map(doc => removeProjectId(doc, projectId))
     )
     for (const [index, result] of results.entries()) {
-      if (result.error) {
-        continue
-      }
+      if (result.error) continue
       const original = originals[index]
-      rollbacks.push(async () => {
+      rollbacks?.push(async () => {
         await db.put({ ...original, _rev: result.rev })
       })
     }
-
-    if (results.some(result => result.error)) {
+    const failures = results.filter(result => result.error)
+    if (!failures.length) break
+    if (failures.some(result => result.error !== "conflict")) {
       throw new HTTPError("Failed to clear project assignments.", 500)
     }
-  } catch (err) {
-    await rollbackAssignments(rollbacks)
-    throw err
+    if (attempt >= 2) {
+      throw new HTTPError("Failed to clear project assignments.", 409)
+    }
+    const latest = await db.getMultiple<AnyDocument>(
+      failures.map(result => result.id),
+      { allowMissing: true }
+    )
+    originals = latest.filter(doc => hasProject(doc, projectId))
   }
-
-  return rollbacks
 }
 
-async function removeUnlocked(id: string, rev: string) {
+export async function remove(id: string, rev: string) {
   const db = context.getWorkspaceDB()
   const project = await get(id)
   if (!project) {
@@ -199,15 +202,24 @@ async function removeUnlocked(id: string, rev: string) {
     throw new HTTPError("Project revision does not match.", 409)
   }
 
-  const rollbacks = await clearAssignments(id)
+  const rollbacks: Rollback[] = []
+  let result
   try {
-    return await db.remove(id, rev)
+    await clearAssignments({ projectId: id, rollbacks })
+    result = await db.remove(id, rev)
   } catch (err) {
     await rollbackAssignments(rollbacks)
     throw err
   }
-}
 
-export async function remove(id: string, rev: string) {
-  return await doWithProjectAssignmentsLock(() => removeUnlocked(id, rev))
+  // Catch assignments made during deletion. The delete has already committed.
+  try {
+    await clearAssignments({ projectId: id })
+  } catch (error) {
+    console.log("Failed to clear late project assignments", {
+      projectId: id,
+      error,
+    })
+  }
+  return result
 }

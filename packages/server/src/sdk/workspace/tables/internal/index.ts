@@ -5,6 +5,7 @@ import {
   FieldType,
   RenameColumn,
   Row,
+  type RowValue,
   Table,
   TableSourceType,
   ViewStatisticsSchema,
@@ -15,13 +16,16 @@ import { cloneDeep } from "lodash/fp"
 import isEqual from "lodash/isEqual"
 import { runStaticFormulaChecks } from "../../../../api/controllers/table/bulkFormula"
 import {
+  checkForColumnUpdates,
   hasTypeChanged,
   internalTableCleanup,
   mergePendingColumnRenames,
+  reconcileImportedRows,
   TableSaveFunctions,
 } from "../../../../api/controllers/table/utils"
 import { EventType, updateLinks } from "../../../../db/linkedRows"
 import { generateTableID, getRowParams } from "../../../../db/utils"
+import { AttachmentCleanup } from "../../../../utilities/rowProcessor"
 import * as viewsSdk from "../../views"
 import { getTable } from "../getters"
 import { ensureValidPrimaryDisplay } from "../utils"
@@ -73,6 +77,7 @@ export async function save(
     rowsToImport?: Row[]
     renaming?: RenameColumn
     isImport?: boolean
+    requireCurrentRevision?: boolean
     skipDefinitionRebuildLock?: boolean
   }
 ) {
@@ -82,6 +87,9 @@ export async function save(
   let oldTable: Table | undefined
   if (opts?.tableId) {
     oldTable = await getTable(opts.tableId)
+    if (opts.requireCurrentRevision && table._rev !== oldTable._rev) {
+      throw new HTTPError("Table changed while saving.", 409)
+    }
   }
 
   // check all types are correct
@@ -136,7 +144,7 @@ export async function save(
     delete table.pendingColumnRenames
   }
 
-  table = await tableSaveFunctions.mid(table, renaming)
+  const columnUpdates = await checkForColumnUpdates(table, oldTable, renaming)
 
   ensureValidPrimaryDisplay(table)
 
@@ -178,14 +186,31 @@ export async function save(
     table._rev = linkResp._rev
   }
 
-  // don't perform any updates until relationships have been
-  // checked by the updateLinks function
-  const updatedRows = tableSaveFunctions.getUpdatedRows()
-  if (updatedRows && updatedRows.length !== 0) {
-    await db.bulkDocs(updatedRows)
-  }
+  // A conflicting schema write must leave row values and attachments intact.
   let result = await db.put(table)
   table._rev = result.rev
+
+  if (oldTable && columnUpdates) {
+    const { rawRows, updatedRows } = columnUpdates
+    const writes = updatedRows.length ? await db.bulkDocs(updatedRows) : []
+    // Repair rows inserted or edited since the snapshot.
+    const revisions = new Map(writes.map(write => [write.id, write.rev]))
+    const { rows } = await db.allDocs<RowValue>(
+      getRowParams(table._id!, null, { include_docs: false })
+    )
+    const rowIds = rows
+      .filter(row => revisions.get(row.id) !== row.value.rev)
+      .map(row => row.id)
+    await reconcileImportedRows({
+      importedTable: oldTable,
+      currentTable: table,
+      rowIds,
+    })
+    await AttachmentCleanup.tableUpdate(table, rawRows, {
+      oldTable,
+      rename: renaming,
+    })
+  }
   const savedTable = cloneDeep(table)
 
   table = await tableSaveFunctions.after(table, {

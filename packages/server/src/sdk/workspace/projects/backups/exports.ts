@@ -23,7 +23,10 @@ import { tarFilesToTmp } from "../../backups/tar"
 import sdk from "../../.."
 import { budibaseTempDir } from "../../../../utilities/budibaseDir"
 import { streamFile } from "../../../../utilities/fileSystem"
-import { collectTransitiveResourceDependencies } from "../../resources"
+import {
+  collectTransitiveResourceDependencies,
+  type ResourceDependencyGraph,
+} from "../../resources"
 import {
   compareResourceIds,
   getResourceType,
@@ -45,7 +48,6 @@ import { exportProjectData } from "./data"
 import { readProjectPackageFiles } from "./files"
 import { exportProjectPermissions } from "./permissions"
 import { exportProjectRestTemplates } from "./restTemplates"
-import { doWithProjectAssignmentsLock } from "../lock"
 import {
   fetchAssignedProjectDocs,
   hasProject,
@@ -109,42 +111,52 @@ async function getDirectMembers(projectId: string): Promise<UsedResource[]> {
   )
 }
 
-async function getExcludedDependencies({
-  projectId,
+function getDependencies({
   directMembers,
   graph,
 }: {
-  projectId: string
   directMembers: UsedResource[]
-  graph: Awaited<ReturnType<typeof sdk.resources.getResourcesInfo>>
-}): Promise<UsedResource[]> {
-  const dependenciesById = new Map(
+  graph: ResourceDependencyGraph
+}) {
+  const memberIds = new Set(directMembers.map(member => member.id))
+  // Row action automations travel with the table and cannot be unchecked separately.
+  const rowActionAutomations = new Set(
+    Object.entries(graph)
+      .filter(([id]) => getResourceType(id) === ResourceType.ROW_ACTION)
+      .flatMap(([, node]) => node.dependencies.map(resource => resource.id))
+  )
+  const seen = new Set<string>()
+  return sortResources(
     directMembers
       .flatMap(member =>
-        collectTransitiveResourceDependencies(graph, member.id)
+        collectTransitiveResourceDependencies({
+          graph,
+          resourceId: member.id,
+          seen,
+        })
       )
       .filter(
         dependency =>
+          !memberIds.has(dependency.id) &&
+          !rowActionAutomations.has(dependency.id) &&
           isProjectAssignableResourceType(dependency.type) &&
           isAllowedProjectAssignmentResourceId(dependency.id)
       )
-      .map(dependency => [dependency.id, dependency])
   )
-  if (!dependenciesById.size) {
-    return []
-  }
+}
 
-  const docs = await context
-    .getWorkspaceDB()
-    .getMultiple<AnyDocument>(Array.from(dependenciesById.keys()), {
-      allowMissing: true,
-    })
-  return sortResources(
-    docs.flatMap(doc => {
-      const dependency = doc._id ? dependenciesById.get(doc._id) : undefined
-      return dependency && !hasProject(doc, projectId) ? [dependency] : []
-    })
-  )
+export async function getProjectDependencies(projectId: string) {
+  if (!(await sdk.projects.get(projectId))) {
+    throw new HTTPError(`Project with id '${projectId}' not found.`, 404)
+  }
+  const [graph, directMembers] = await Promise.all([
+    sdk.resources.analyseResourceDependencies({
+      includeProjects: false,
+      includeDatasourceQueries: true,
+    }),
+    getDirectMembers(projectId),
+  ])
+  return getDependencies({ directMembers, graph })
 }
 
 async function getUnsupportedContent(
@@ -352,76 +364,46 @@ export async function exportProject(
     throw new Error("Could not determine workspace for Project export")
   }
 
-  const snapshot = await doWithProjectAssignmentsLock(async () => {
-    const project = await sdk.projects.get(projectId)
-    if (!project) {
-      throw new Error(`Project '${projectId}' not found`)
-    }
+  const project = await sdk.projects.get(projectId)
+  if (!project) {
+    throw new Error(`Project '${projectId}' not found`)
+  }
 
-    const graph = await sdk.resources.getResourcesInfo({
-      includeDatasourceQueries: true,
-    })
-    const projectDependencies = graph[projectId]?.dependencies || []
-    const [agents, workspaceApps, directMembers] = await Promise.all([
-      sdk.ai.agents.fetch(),
-      sdk.workspaceApps.fetch(),
-      getDirectMembers(projectId),
-    ])
-    const excludedDependencies = await getExcludedDependencies({
-      projectId,
-      directMembers,
-      graph,
-    })
-    const typeByResourceId = new Map(
-      projectDependencies.map(resource => [resource.id, resource.type])
-    )
-    const docsToExport = projectDependencies.map(resource => resource.id)
-    const exportedDocs = docsToExport.length
-      ? await context.getWorkspaceDB().getMultiple<AnyDocument>(docsToExport, {
-          allowMissing: false,
-        })
-      : []
-    const permissions = await exportProjectPermissions({
-      resources: exportedDocs.map(doc => ({
-        resourceType: typeByResourceId.get(doc._id!)!,
-        doc,
-      })),
-    })
-    const restTemplates = await exportProjectRestTemplates({
-      datasources: exportedDocs.filter(
-        doc => typeByResourceId.get(doc._id!) === ResourceType.DATASOURCE
-      ) as Datasource[],
-    })
-
-    return {
-      agents,
-      directMembers,
-      docsToExport,
-      excludedDependencies,
-      exportedDocs,
-      graph,
-      project,
-      permissions,
-      restTemplates,
-      projectDependencies,
-      typeByResourceId,
-      workspaceApps,
-    }
+  const graph = await sdk.resources.getResourcesInfo({
+    exportSelection: { projectId, dependencyIds: opts?.dependencyIds ?? [] },
+    includeDatasourceQueries: true,
   })
-  const {
-    agents,
-    directMembers,
-    docsToExport,
-    excludedDependencies,
-    exportedDocs,
-    graph,
-    project,
-    permissions,
-    restTemplates,
-    projectDependencies,
-    typeByResourceId,
-    workspaceApps,
-  } = snapshot
+  const projectDependencies = graph[projectId]?.dependencies || []
+  const directMembers = sortResources(graph[projectId]?.directMembers ?? [])
+  const [agents, workspaceApps] = await Promise.all([
+    sdk.ai.agents.fetch(),
+    sdk.workspaceApps.fetch(),
+  ])
+  const included = new Set(projectDependencies.map(resource => resource.id))
+  const excludedDependencies = getDependencies({ directMembers, graph }).filter(
+    resource => !included.has(resource.id)
+  )
+  const typeByResourceId = new Map(
+    projectDependencies.map(resource => [resource.id, resource.type])
+  )
+  const docsToExport = projectDependencies.map(resource => resource.id)
+  const exportedDocs = docsToExport.length
+    ? await context.getWorkspaceDB().getMultiple<AnyDocument>(docsToExport, {
+        allowMissing: false,
+      })
+    : []
+  const permissions = await exportProjectPermissions({
+    resources: exportedDocs.map(doc => ({
+      resourceType: typeByResourceId.get(doc._id!)!,
+      doc,
+    })),
+  })
+  const restTemplates = await exportProjectRestTemplates({
+    datasources: exportedDocs.filter(
+      doc => typeByResourceId.get(doc._id!) === ResourceType.DATASOURCE
+    ) as Datasource[],
+  })
+
   const exportedAgentIds = new Set(
     projectDependencies
       .filter(resource => resource.type === ResourceType.AGENT)
@@ -570,15 +552,11 @@ export async function exportProject(
 
 export async function streamExportProject({
   projectId,
-  encryptPassword,
-  includeRows,
+  ...options
 }: ExportProjectRequest & {
   projectId: string
 }) {
-  const tarPath = await exportProject(projectId, {
-    encryptPassword,
-    includeRows,
-  })
+  const tarPath = await exportProject(projectId, options)
   const stream = streamFile(tarPath)
   const cleanup = () => {
     fsp.rm(tarPath, { force: true }).catch(() => {})

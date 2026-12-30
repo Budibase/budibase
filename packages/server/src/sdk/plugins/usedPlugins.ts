@@ -75,40 +75,49 @@ export async function addUsedPluginsForScreen(
       )
 
     const db = context.getWorkspaceDB()
-    const application = await db.get<Workspace>(DocumentType.WORKSPACE_METADATA)
-    const usedPlugins = application.usedPlugins || []
-    let pluginAdded = false
+    for (let attempt = 0; ; attempt++) {
+      const application = await db.get<Workspace>(
+        DocumentType.WORKSPACE_METADATA
+      )
+      const usedPlugins = application.usedPlugins || []
+      let pluginAdded = false
 
-    requiredPlugins.forEach(plugin => {
-      const existing = usedPlugins.find(x => x._id === plugin._id)
-      if (!existing) {
-        pluginAdded = true
-        usedPlugins.push({
-          _id: plugin._id,
-          name: plugin.name,
-          version: plugin.version,
-          jsUrl: plugin.jsUrl,
-          hash: plugin.hash,
-        } as Plugin)
-      } else if (
-        existing.version !== plugin.version ||
-        existing.hash !== plugin.hash ||
-        existing.jsUrl !== plugin.jsUrl
-      ) {
-        pluginAdded = true
-        existing.version = plugin.version
-        existing.hash = plugin.hash
-        existing.jsUrl = plugin.jsUrl
-      }
-    })
+      requiredPlugins.forEach(plugin => {
+        const existing = usedPlugins.find(x => x._id === plugin._id)
+        if (!existing) {
+          pluginAdded = true
+          usedPlugins.push({
+            _id: plugin._id,
+            name: plugin.name,
+            version: plugin.version,
+            jsUrl: plugin.jsUrl,
+            hash: plugin.hash,
+          } as Plugin)
+        } else if (
+          existing.version !== plugin.version ||
+          existing.hash !== plugin.hash ||
+          existing.jsUrl !== plugin.jsUrl
+        ) {
+          pluginAdded = true
+          existing.version = plugin.version
+          existing.hash = plugin.hash
+          existing.jsUrl = plugin.jsUrl
+        }
+      })
 
-    if (pluginAdded) {
+      // A competing save may have added the same plugin since our first read.
+      if (!pluginAdded) return attempt > 0
       application.usedPlugins = usedPlugins
-      await db.put(application)
+      try {
+        await db.put(application)
+      } catch (error) {
+        // Other screen saves can add plugins to the same metadata document.
+        if (attempt < 2 && dbCore.isDocumentConflictError(error)) continue
+        throw error
+      }
       await cache.workspace.invalidateWorkspaceMetadata(workspaceId)
+      return true
     }
-
-    return pluginAdded
   })
 }
 

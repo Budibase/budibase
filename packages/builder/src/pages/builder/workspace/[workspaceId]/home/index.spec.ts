@@ -1,10 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte"
-import type {
-  PreviewProjectAssignmentRequest,
-  PreviewProjectAssignmentResponse,
-  ProjectResponse,
-} from "@budibase/types"
-import { ResourceType } from "@budibase/types"
+import type { ProjectResponse } from "@budibase/types"
 import { tick } from "svelte"
 import { get } from "svelte/store"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -58,12 +53,7 @@ const mocks = vi.hoisted(() => {
     hasFetchedProjects: vi.fn().mockReturnValue(true),
     fetchAgents: vi.fn().mockResolvedValue(undefined),
     refreshWorkspace: vi.fn().mockResolvedValue(undefined),
-    previewAssignment:
-      vi.fn<
-        (
-          request: PreviewProjectAssignmentRequest
-        ) => Promise<PreviewProjectAssignmentResponse>
-      >(),
+    refreshBuilderData: vi.fn().mockResolvedValue(undefined),
     saveAssignment: vi.fn(),
     updateAssignment: vi.fn().mockResolvedValue(undefined),
     deleteResource: vi.fn(),
@@ -146,6 +136,7 @@ vi.mock("@roxi/routify", () => ({
 }))
 
 vi.mock("@/stores/builder", () => ({
+  refreshBuilderData: mocks.refreshBuilderData,
   workspaceStore: Object.assign(
     mocks.createStore({ appId: "app_dev_test", name: "Team workspace" }),
     { refresh: mocks.refreshWorkspace }
@@ -175,7 +166,6 @@ vi.mock("@/stores/portal", () => ({
     fetch: mocks.fetchProjects,
     ensureFetched: mocks.ensureFetched,
     hasFetched: mocks.hasFetchedProjects,
-    previewAssignment: mocks.previewAssignment,
     updateAssignment: mocks.updateAssignment,
   }),
 }))
@@ -263,11 +253,6 @@ vi.mock(
 
 import WorkspaceHome from "./index.svelte"
 
-const dependency = {
-  id: "automation_shared",
-  name: "Shared notification",
-  type: ResourceType.AUTOMATION,
-}
 const advancePreview = async () => {
   await vi.advanceTimersByTimeAsync(150)
   await tick()
@@ -313,15 +298,6 @@ describe("workspace home project assignments", () => {
     mocks.saveAssignment.mockResolvedValue(undefined)
     mocks.updateAssignment.mockResolvedValue(undefined)
     mocks.refreshWorkspace.mockResolvedValue(undefined)
-    mocks.previewAssignment.mockImplementation(async request => {
-      const app = mocks.apps.find(app => app._id === request.resourceId)!
-      return {
-        resourceRev: app._rev,
-        resourceProjectIds: app.projectIds,
-        dependencies: [{ ...dependency, projectIdsToAdd: request.projectIds }],
-        dependencyFingerprint: `preview-${app._id}`,
-      }
-    })
     history.replaceState({}, "", "/builder/workspace/app_dev_test/home")
   })
 
@@ -436,7 +412,6 @@ describe("workspace home project assignments", () => {
     await openContextMenu({ name: "Operations portal" })
     await chooseAssignProject()
     await selectProject({ name: "Finance" })
-    await fireEvent.click(screen.getByLabelText(dependency.name))
 
     await openContextMenu({ name: "Reporting portal" })
     mocks.saveAssignment.mockRejectedValueOnce(new Error("Please try again"))
@@ -450,10 +425,57 @@ describe("workspace home project assignments", () => {
       selection: {
         resourceRev: "1-operations",
         projectIds: ["project_finance"],
-        dependencyIds: [],
-        dependencyFingerprint: "preview-workspace_app_operations",
       },
     })
+  })
+
+  it("reloads the current assignments after a conflict and waits for review", async () => {
+    render(WorkspaceHome)
+    await openContextMenu({ name: "Operations portal" })
+    await chooseAssignProject()
+    await selectProject({ name: "Finance" })
+    mocks.saveAssignment.mockRejectedValueOnce({ status: 409 })
+    mocks.refreshBuilderData.mockImplementationOnce(async () => {
+      mocks.workspaceApps.set({
+        workspaceApps: [
+          {
+            ...mocks.apps[0],
+            _rev: "2-operations",
+            projectIds: ["project_reporting"],
+          },
+          mocks.apps[1],
+        ],
+      })
+    })
+    const save = screen.getByRole("button", { name: "Save changes" })
+    await fireEvent.click(save)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getByRole("alert")).toHaveTextContent("Review the latest")
+    expect(screen.getByLabelText("Projects")).toHaveValue(["project_reporting"])
+    expect(mocks.saveAssignment).toHaveBeenCalledTimes(1)
+
+    await selectProject({ name: "Finance" })
+    await fireEvent.click(save)
+    expect(mocks.saveAssignment).toHaveBeenLastCalledWith({
+      resourceId: "workspace_app_operations",
+      selection: {
+        resourceRev: "2-operations",
+        projectIds: ["project_finance"],
+      },
+    })
+  })
+
+  it("disables saving when assignments cannot be refreshed after a conflict", async () => {
+    render(WorkspaceHome)
+    await openContextMenu({ name: "Operations portal" })
+    await chooseAssignProject()
+    mocks.saveAssignment.mockRejectedValueOnce({ status: 409 })
+    mocks.refreshBuilderData.mockRejectedValueOnce(new Error("Offline"))
+    await fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getByRole("alert")).toHaveTextContent("Refresh the workspace")
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
+    expect(mocks.saveAssignment).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -466,7 +488,6 @@ describe("workspace home project assignments", () => {
       await openContextMenu({ name: "Operations portal" })
       await chooseAssignProject()
       await selectProject({ name: "Finance" })
-      await fireEvent.click(screen.getByLabelText(dependency.name))
       mocks.saveAssignment.mockRejectedValueOnce({
         status: 409,
         message: "The assignment changed",
@@ -487,8 +508,6 @@ describe("workspace home project assignments", () => {
         selection: {
           resourceRev: revision,
           projectIds: [`project_${id}`],
-          dependencyIds: [dependency.id],
-          dependencyFingerprint: `preview-workspace_app_${id}`,
         },
       })
     }
@@ -534,9 +553,6 @@ describe("workspace home project assignments", () => {
           projectIds: [...app.projectIds, "project_finance"],
         })),
       })
-      mocks.previewAssignment.mockRejectedValue(
-        new Error("Unable to build dependency graph")
-      )
       history.replaceState(
         {},
         "",
@@ -568,12 +584,9 @@ describe("workspace home project assignments", () => {
         request: {
           resourceRev: revision,
           projectIds: ["project_finance"],
-          dependencyIds: [],
-          dependencyFingerprint: "",
         },
       })
       expect(mocks.deleteResource).not.toHaveBeenCalled()
-      expect(mocks.previewAssignment).not.toHaveBeenCalled()
       expect(mocks.notifications.success).toHaveBeenCalledWith(
         `Removed '${name}' from 'Operations'`
       )
@@ -687,8 +700,6 @@ describe("workspace home project assignments", () => {
       request: {
         resourceRev: "1-operations",
         projectIds: [],
-        dependencyIds: [],
-        dependencyFingerprint: "",
       },
     })
     expect(mocks.deleteResource).not.toHaveBeenCalled()

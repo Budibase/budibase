@@ -8,7 +8,6 @@ import {
   RowActionsResponse,
 } from "@budibase/types"
 import sdk from "../../../sdk"
-import { projectAssignmentResult } from "../../../utilities/projects"
 
 async function getTable(ctx: Ctx) {
   const { tableId } = ctx.params
@@ -51,40 +50,25 @@ export async function find(ctx: Ctx<void, RowActionsResponse>) {
   ctx.body = result
 }
 
-async function createUnlocked(
+export async function create(
   ctx: Ctx<CreateRowActionRequest, RowActionResponse>
 ) {
   const table = await getTable(ctx)
   const tableId = table._id!
-
   const createdAction = await sdk.rowActions.create(tableId, {
     name: ctx.request.body.name,
   })
-
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectIdsToDependencyIds({
-      dependencyIds: [createdAction.automationId],
-      projectIds: table.projectIds || [],
-    })
-  )
 
   await events.rowAction.created(createdAction)
 
   ctx.body = {
     tableId,
-    projectAssignment,
     id: createdAction.id,
     name: createdAction.name,
     automationId: createdAction.automationId,
     allowedSources: flattenAllowedSources(tableId, createdAction.permissions),
   }
   ctx.status = 201
-}
-
-export async function create(
-  ctx: Ctx<CreateRowActionRequest, RowActionResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => createUnlocked(ctx))
 }
 
 export async function remove(ctx: Ctx<void, void>) {

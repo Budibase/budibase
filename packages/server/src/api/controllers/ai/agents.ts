@@ -32,7 +32,6 @@ import {
 } from "@budibase/types"
 import sdk from "../../../sdk"
 import { apiFileReturn } from "../../../utilities/fileSystem"
-import { projectAssignmentResult } from "../../../utilities/projects"
 import { toAgentResponse } from "./agentResponse"
 
 const SLACK_OAUTH_STATE_TTL_SECONDS = 600
@@ -317,19 +316,17 @@ export async function fetchAgents(ctx: UserCtx<void, FetchAgentsResponse>) {
   ctx.body = { agents: agents.map(toAgentResponse) }
 }
 
-async function createAgentUnlocked(
+export async function createAgent(
   ctx: UserCtx<CreateAgentRequest, CreateAgentResponse>
 ) {
   const body = ctx.request.body
   const createdBy = ctx.user?._id!
   const globalId = db.getGlobalIDFromUserMetadataID(createdBy)
-  const projectIds = await sdk.projects.resolveProjectIds(body.projectIds)
-
-  const createRequest: Parameters<typeof sdk.ai.agents.create>[number] = {
+  const agent = await sdk.ai.agents.create({
     name: body.name,
     description: body.description,
     aiconfig: body.aiconfig,
-    projectIds,
+    projectIds: await sdk.projects.resolveProjectIds(body.projectIds),
     goal: body.goal,
     icon: body.icon,
     iconColor: body.iconColor,
@@ -339,31 +336,13 @@ async function createAgentUnlocked(
     allowConversationAttachments: body.allowConversationAttachments,
     MSTeamsIntegration: body.MSTeamsIntegration,
     slackIntegration: body.slackIntegration,
-  }
+  })
 
-  const agent = await sdk.ai.agents.create(createRequest)
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: agent._id!,
-      currentProjectIds: agent.projectIds,
-      previousProjectIds: [],
-      savedResource: agent,
-    })
-  )
-
-  ctx.body = { ...toAgentResponse(agent), projectAssignment }
+  ctx.body = toAgentResponse(agent)
   ctx.status = 201
 }
 
-export async function createAgent(
-  ctx: UserCtx<CreateAgentRequest, CreateAgentResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() =>
-    createAgentUnlocked(ctx)
-  )
-}
-
-async function updateAgentUnlocked(
+export async function updateAgent(
   ctx: UserCtx<UpdateAgentRequest, UpdateAgentResponse>
 ) {
   const body = ctx.request.body
@@ -372,7 +351,6 @@ async function updateAgentUnlocked(
     projectIds: body.projectIds,
     currentProjectIds: existing.projectIds,
   })
-
   const updateRequest: RequiredKeys<UpdateAgentRequest> = {
     _id: body._id,
     _rev: body._rev,
@@ -392,31 +370,12 @@ async function updateAgentUnlocked(
     slackIntegration: body.slackIntegration,
   }
 
-  const agent = await sdk.ai.agents.update({
-    ...existing,
-    ...updateRequest,
-  })
-  const projectAssignment = await projectAssignmentResult(
-    sdk.projects.propagateProjectDependencyChanges({
-      rootResourceId: agent._id!,
-      currentProjectIds: agent.projectIds,
-      previousProjectIds: existing.projectIds,
-      previousResource: existing,
-      savedResource: agent,
-    })
-  )
+  const agent = await sdk.ai.agents.update({ ...existing, ...updateRequest })
 
-  ctx.body = { ...toAgentResponse(agent), projectAssignment }
+  ctx.body = toAgentResponse(agent)
   ctx.status = 200
 }
 
-export async function updateAgent(
-  ctx: UserCtx<UpdateAgentRequest, UpdateAgentResponse>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() =>
-    updateAgentUnlocked(ctx)
-  )
-}
 export async function provisionAgentMSTeamsChannel(
   ctx: UserCtx<
     ProvisionAgentMSTeamsChannelRequest,
@@ -739,7 +698,7 @@ export async function toggleAgentSlackDeployment(
   ctx.status = 200
 }
 
-async function duplicateAgentUnlocked(
+export async function duplicateAgent(
   ctx: UserCtx<void, CreateAgentResponse, { agentId: string }>
 ) {
   const sourceAgent = await sdk.ai.agents.getOrThrow(ctx.params.agentId)
@@ -750,14 +709,6 @@ async function duplicateAgentUnlocked(
 
   ctx.body = toAgentResponse(duplicated)
   ctx.status = 201
-}
-
-export async function duplicateAgent(
-  ctx: UserCtx<void, CreateAgentResponse, { agentId: string }>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() =>
-    duplicateAgentUnlocked(ctx)
-  )
 }
 
 export async function deleteAgent(

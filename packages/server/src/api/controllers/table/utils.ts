@@ -1,4 +1,9 @@
-import { context, events, HTTPError } from "@budibase/backend-core"
+import {
+  context,
+  db as dbCore,
+  events,
+  HTTPError,
+} from "@budibase/backend-core"
 import { quotas } from "@budibase/pro"
 import {
   AutoFieldSubType,
@@ -57,8 +62,7 @@ export async function checkForColumnUpdates(
   columnRename?: RenameColumn
 ) {
   const db = context.getWorkspaceDB()
-  let updatedRows = []
-  let deletedColumns: any = []
+  let deletedColumns: string[] = []
   if (oldTable && oldTable.schema && updatedTable.schema) {
     deletedColumns = Object.keys(oldTable.schema).filter(
       colName => updatedTable.schema[colName] == null
@@ -67,14 +71,14 @@ export async function checkForColumnUpdates(
   // check for renaming of columns or deleted columns
   if (columnRename || deletedColumns.length !== 0) {
     // Update all rows
-    const rows = await db.allDocs(
+    const rows = await db.allDocs<Row>(
       getRowParams(updatedTable._id, null, {
         include_docs: true,
       })
     )
-    const rawRows = rows.rows.map(({ doc }: any) => doc)
-    updatedRows = rawRows.map((row: any) => {
-      row = cloneDeep(row)
+    const rawRows = rows.rows.map(({ doc }) => doc!)
+    const updatedRows = rawRows.map(original => {
+      const row = cloneDeep(original)
       if (columnRename) {
         const hasUpdated = row[columnRename.updated] !== undefined
         const hasOld = row[columnRename.old] !== undefined
@@ -83,27 +87,24 @@ export async function checkForColumnUpdates(
         }
         delete row[columnRename.old]
       } else if (deletedColumns.length !== 0) {
-        deletedColumns.forEach((colName: any) => delete row[colName])
+        deletedColumns.forEach(colName => delete row[colName])
       }
       return row
     })
 
-    // cleanup any attachments from object storage for deleted attachment columns
-    await AttachmentCleanup.tableUpdate(updatedTable, rawRows, {
-      oldTable,
-      rename: columnRename,
-    })
-    // Update views
     await checkForViewUpdates(updatedTable, deletedColumns, columnRename)
+    return { rawRows, updatedRows }
   }
-
-  return { rows: updatedRows, table: updatedTable }
 }
 
 // makes sure the passed in table isn't going to reset the auto ID
 export function makeSureTableUpToDate(table: Table, tableToSave: Table) {
   if (!table) {
     return tableToSave
+  }
+  // Refresh membership together with the revision if an assignment raced this save.
+  if (tableToSave._rev !== table._rev) {
+    tableToSave.projectIds = table.projectIds
   }
   // sure sure rev is up to date
   tableToSave._rev = table._rev
@@ -289,14 +290,13 @@ export async function importInternalTableRows({
     }
   }
 
-  return await sdk.projects.doWithProjectAssignmentsLock(async () => {
+  for (let attempt = 0; ; attempt++) {
     const currentTable = await db.get<Table>(tableId)
     // Schema saves can finish their row cleanup while this import is writing.
-    // Repair only this import's rows under the schema-save lock.
     const reconciledSchema = await reconcileImportedRows({
       importedTable: { ...importedTable, schema: importedSchema },
       currentTable,
-      rows: importedRows,
+      rowIds: importedRows.map(row => row._id!),
     })
     let schemaChanged = false
     for (const [name, importedColumn] of Object.entries(reconciledSchema)) {
@@ -323,22 +323,30 @@ export async function importInternalTableRows({
     if (!schemaChanged) {
       return currentTable
     }
-    const { table: savedTable } = await sdk.tables.internal.save(currentTable, {
-      tableId,
-      userId,
-    })
-    return savedTable
-  })
+    try {
+      const { table: savedTable } = await sdk.tables.internal.save(
+        currentTable,
+        {
+          tableId,
+          userId,
+          requireCurrentRevision: true,
+        }
+      )
+      return savedTable
+    } catch (error) {
+      if (attempt >= 2 || !dbCore.isDocumentConflictError(error)) throw error
+    }
+  }
 }
 
 export async function reconcileImportedRows({
   importedTable,
   currentTable,
-  rows,
+  rowIds,
 }: {
   importedTable: Table
   currentTable: Table
-  rows: Row[]
+  rowIds: string[]
 }) {
   const renames = (currentTable.pendingColumnRenames || []).slice(
     importedTable.pendingColumnRenames?.length || 0
@@ -361,7 +369,6 @@ export async function reconcileImportedRows({
   }
 
   const db = context.getWorkspaceDB()
-  let rowIds = rows.map(row => row._id!)
   for (let attempt = 0; attempt < 3 && rowIds.length; attempt++) {
     const persistedRows = await db.getMultiple<Row>(rowIds, {
       allowMissing: true,
@@ -470,7 +477,6 @@ class TableSaveFunctions {
   userId?: string
   oldTable?: Table
   importRows?: Row[]
-  rows: Row[]
 
   constructor({
     userId,
@@ -485,8 +491,6 @@ class TableSaveFunctions {
     this.userId = userId
     this.oldTable = oldTable
     this.importRows = importRows
-    // any rows that need updated
-    this.rows = []
   }
 
   // before anything is done
@@ -495,17 +499,6 @@ class TableSaveFunctions {
       table = makeSureTableUpToDate(this.oldTable, table)
     }
     table = checkStaticTables(table)
-    return table
-  }
-
-  // when confirmed valid
-  async mid(table: Table, columnRename?: RenameColumn) {
-    let response = await checkForColumnUpdates(
-      table,
-      this.oldTable,
-      columnRename
-    )
-    this.rows = this.rows.concat(response.rows)
     return table
   }
 
@@ -521,10 +514,6 @@ class TableSaveFunctions {
       skipDefinitionRebuildLock: opts?.skipDefinitionRebuildLock,
     })
     return table
-  }
-
-  getUpdatedRows() {
-    return this.rows
   }
 }
 

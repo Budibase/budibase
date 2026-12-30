@@ -40,6 +40,45 @@ describe("/screens", () => {
     screen = await config.createScreen()
   })
 
+  it("keeps both navigation links when another screen adds a link during save", async () => {
+    const input = { ...basicScreen("/orders"), navigationLinkLabel: "Orders" }
+    const update = sdk.workspaceApps.update
+    const apps = jest.replaceProperty(sdk, "workspaceApps", {
+      ...sdk.workspaceApps,
+      update: jest.fn(update).mockImplementationOnce(async app => {
+        await sdk.navigation.addLink({
+          label: "Customers",
+          url: "/customers",
+          roleId: input.routing.roleId,
+          workspaceAppId: app._id!,
+        })
+        return update(app)
+      }),
+    })
+    try {
+      await config.api.screen.save(input)
+    } finally {
+      apps.restore()
+    }
+
+    const app = await config.api.workspaceApp.find(input.workspaceAppId)
+    expect(app.navigation.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ text: "Customers", url: "/customers" }),
+        expect.objectContaining({ text: "Orders", url: "/orders" }),
+      ])
+    )
+  })
+
+  it("ignores project IDs when creating and updating screens", async () => {
+    const input = { ...basicScreen("/unassigned"), projectIds: ["project_one"] }
+    const created = await config.api.screen.save(input)
+    const update = { ...created, projectIds: ["project_two"] }
+    const updated = await config.api.screen.save(update)
+    expect(created).not.toHaveProperty("projectIds")
+    expect(updated).not.toHaveProperty("projectIds")
+  })
+
   function popRandomScreen(screens: Screen[]) {
     const index = Math.floor(Math.random() * screens.length)
     return screens.splice(index, 1)[0]

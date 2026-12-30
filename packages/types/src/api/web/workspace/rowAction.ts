@@ -1,4 +1,3 @@
-import type { ProjectAssignmentResponse } from "./project"
 interface RowActionData {
   name: string
 }
@@ -9,8 +8,7 @@ export interface CreateRowActionRequest extends RowActionData {}
 
 export interface RowActionResponse
   extends RowActionData,
-    RowActionPermissionsData,
-    ProjectAssignmentResponse {
+    RowActionPermissionsData {
   id: string
   tableId: string
   automationId: string

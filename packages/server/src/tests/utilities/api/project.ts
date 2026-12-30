@@ -5,8 +5,7 @@ import {
   FetchProjectsResponse,
   ImportProjectRequest,
   ImportProjectResponse,
-  PreviewProjectAssignmentRequest,
-  PreviewProjectAssignmentResponse,
+  ProjectDependenciesResponse,
   UpdateProjectRequest,
   UpdateProjectResponse,
   UpdateProjectAssignmentRequest,
@@ -99,18 +98,10 @@ export class ProjectAPI extends TestAPI {
     )
   }
 
-  previewAssignment = async (
-    request: PreviewProjectAssignmentRequest,
-    expectations?: Expectations
-  ) => {
-    return await this._post<PreviewProjectAssignmentResponse>(
-      "/api/projects/assignments/preview",
-      {
-        body: request,
-        expectations,
-      }
-    )
-  }
+  dependencies = async (id: string, expectations?: Expectations) =>
+    this._get<ProjectDependenciesResponse>(`/api/projects/${id}/dependencies`, {
+      expectations,
+    })
 
   updateAssignment = async (
     resourceId: string,

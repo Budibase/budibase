@@ -34,6 +34,11 @@ import {
 } from "../../../integrations/tests/utils"
 import { tableForDatasource } from "../../../tests/utilities/structures"
 
+jest.mock("../../../sdk/workspace/oauth2/utils", () => {
+  const actual = jest.requireActual("../../../sdk/workspace/oauth2/utils")
+  return { ...actual, cleanStoredToken: jest.fn(actual.cleanStoredToken) }
+})
+
 describe("/datasources", () => {
   const config = setup.getConfig()
   let datasource: Datasource
@@ -1437,6 +1442,19 @@ describe("/datasources", () => {
         },
       })
     }
+
+    it("leaves the datasource unchanged when OAuth2 cache cleanup fails", async () => {
+      const ds = await makeOAuth2Datasource()
+      jest
+        .mocked(sdk.oauth2.cleanStoredToken)
+        .mockRejectedValueOnce(new Error("Cache unavailable"))
+      await config.api.datasource.update(
+        { ...ds, name: "Updated" },
+        { status: 500 }
+      )
+
+      expect((await config.api.datasource.get(ds._id!))._rev).toBe(ds._rev)
+    })
 
     it("clears OAuth2 token cache on datasource update", async () => {
       const ds = await makeOAuth2Datasource()

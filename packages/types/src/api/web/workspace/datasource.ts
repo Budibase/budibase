@@ -1,13 +1,12 @@
-import type { ProjectAssignmentResponse } from "./project"
 import { Datasource } from "../../../documents"
 import { DatasourceRelationshipConfig } from "../../../sdk/datasources"
 
-export interface CreateDatasourceResponse extends ProjectAssignmentResponse {
+export interface CreateDatasourceResponse {
   datasource: Datasource
   errors: Record<string, string>
 }
 
-export interface UpdateDatasourceResponse extends ProjectAssignmentResponse {
+export interface UpdateDatasourceResponse {
   datasource: Datasource
 }
 

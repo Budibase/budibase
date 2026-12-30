@@ -23,6 +23,7 @@ import {
   ToolExecutionPrincipal,
   type Automation,
   type Datasource,
+  type Table,
   type EmailTrigger,
   type EmailTriggerInputs,
   type ImportProjectResponse,
@@ -906,6 +907,83 @@ describe("/projects", () => {
     })
   })
 
+  it("cleans up an assignment made between project cleanup and deletion", async () => {
+    const project = await createAssignedProject()
+    const { project: other } = await config.api.project.create({
+      name: "Other",
+    })
+    const table = await createAssignedInternalTable(other._id)
+    const remove = DatabaseImpl.prototype.remove
+    const spy = jest
+      .spyOn(DatabaseImpl.prototype, "remove")
+      .mockImplementationOnce(async function (this: DatabaseImpl, id, rev) {
+        await config.api.project.updateAssignment(table._id!, {
+          resourceRev: table._rev!,
+          projectIds: [other._id, project._id],
+        })
+        return remove.call(this, id, rev)
+      })
+    try {
+      await config.api.project.delete(project._id, project._rev)
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await config.api.table.get(table._id!)).projectIds).toEqual([
+      other._id,
+    ])
+  })
+
+  it("restores earlier assignments when a replacement project is deleted during the write", async () => {
+    const project = await createAssignedProject()
+    const { project: other } = await config.api.project.create({
+      name: "Other",
+    })
+    const table = await createAssignedInternalTable(other._id)
+    const put = DatabaseImpl.prototype.put
+    const spy = jest
+      .spyOn(DatabaseImpl.prototype, "put")
+      .mockImplementationOnce(async function (this: DatabaseImpl, doc, opts) {
+        await config.api.project.delete(project._id, project._rev)
+        return put.call(this, doc, opts)
+      })
+    try {
+      await config.api.project.updateAssignment(
+        table._id!,
+        {
+          resourceRev: table._rev!,
+          projectIds: [project._id],
+        },
+        { status: 409 }
+      )
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await config.api.table.get(table._id!)).projectIds).toEqual([
+      other._id,
+    ])
+  })
+
+  it("preserves concurrent table edits when retrying project cleanup", async () => {
+    const project = await createAssignedProject()
+    const table = await createAssignedInternalTable(project._id)
+    const bulkDocs = DatabaseImpl.prototype.bulkDocs
+    const spy = jest
+      .spyOn(DatabaseImpl.prototype, "bulkDocs")
+      .mockImplementationOnce(async function (this: DatabaseImpl, docs) {
+        const current = await this.get<Table>(table._id!)
+        await this.put({ ...current, name: "Concurrent edit" })
+        return bulkDocs.call(this, docs)
+      })
+    try {
+      await config.api.project.delete(project._id, project._rev)
+    } finally {
+      spy.mockRestore()
+    }
+    const saved = await config.api.table.get(table._id!)
+    expect(saved.name).toBe("Concurrent edit")
+    expect(saved.projectIds).toBeUndefined()
+  })
+
   it("restores assignments when project cleanup fails after partial cleanup", async () => {
     const project = await createAssignedProject()
     const workspaceApp = await createAssignedWorkspaceApp(project._id)
@@ -922,7 +1000,7 @@ describe("/projects", () => {
             } else {
               results.push({
                 id: doc._id!,
-                error: "conflict",
+                error: "forbidden",
                 reason: "cleanup failed",
               })
             }
@@ -1378,15 +1456,9 @@ describe("/projects", () => {
           const assignedDatasource = await config.api.datasource.get(
             datasource._id!
           )
-          const preview = await config.api.project.previewAssignment({
-            resourceId: assignedDatasource._id!,
-            projectIds: [],
-          })
           await config.api.project.updateAssignment(assignedDatasource._id!, {
-            dependencyFingerprint: preview.dependencyFingerprint,
             resourceRev: assignedDatasource._rev!,
             projectIds: [],
-            dependencyIds: [],
           })
         },
       })
@@ -1732,15 +1804,9 @@ describe("/projects", () => {
         ...basicQuery(datasource._id!),
         name: `Docs for ${unrelatedAgent._id}.json`,
       })
-      const preview = await config.api.project.previewAssignment({
-        resourceId: datasource._id!,
-        projectIds: [project._id],
-      })
       await config.api.project.updateAssignment(datasource._id!, {
-        dependencyFingerprint: preview.dependencyFingerprint,
-        resourceRev: preview.resourceRev,
+        resourceRev: datasource._rev!,
         projectIds: [project._id],
-        dependencyIds: [],
       })
 
       const files = await readTarEntries(
@@ -1767,6 +1833,13 @@ describe("/projects", () => {
           expect.objectContaining({ type: "excluded_dependency" }),
         ])
       )
+    })
+  })
+
+  it("returns 404 when loading dependencies for an unknown project", async () => {
+    await config.api.project.dependencies("project_missing", {
+      status: 404,
+      body: { message: "Project with id 'project_missing' not found." },
     })
   })
 
@@ -1888,6 +1961,36 @@ describe("/projects", () => {
     }
   )
 
+  it("excludes assignments made after export dependency analysis from the index", async () => {
+    const project = await createAssignedProject()
+    const member = await createAssignedInternalTable(project._id)
+    const late = await config.api.table.save(basicTable())
+    const resourcesApi = sdk.resources.getResourcesInfo
+    const resources = jest.replaceProperty(sdk, "resources", {
+      ...sdk.resources,
+      getResourcesInfo: async options => {
+        const graph = await resourcesApi(options)
+        await context
+          .getWorkspaceDB()
+          .put({ ...late, projectIds: [project._id] })
+        return graph
+      },
+    })
+    try {
+      const files = await readTarEntries(
+        await config.api.project.export(project._id)
+      )
+      const index: ProjectPackageDependencyIndex = JSON.parse(
+        files.get("dependency-index.json")!.toString()
+      )
+      expect(index.directMembers.map(resource => resource.id)).toEqual([
+        member._id,
+      ])
+    } finally {
+      resources.restore()
+    }
+  })
+
   it("exports and remaps external tables through their assigned datasource", async () => {
     const { project } = await config.api.project.create({
       name: "External data",
@@ -1962,7 +2065,7 @@ describe("/projects", () => {
     )
   })
 
-  it("adds the datasource to the project when an assigned agent gains an external table tool", async () => {
+  it("discovers the datasource of an external table tool without assigning it", async () => {
     const { project } = await config.api.project.create({
       name: "External data agent",
     })
@@ -2001,17 +2104,20 @@ describe("/projects", () => {
     const agentDependencyIds = resourceGraph.body.resources[
       agent._id!
     ].dependencies.map(dependency => dependency.id)
-    const projectMemberIds = resourceGraph.body.resources[
+    const projectDependencyIds = resourceGraph.body.resources[
       project._id
     ].dependencies.map(dependency => dependency.id)
 
     expect(agentDependencyIds).toContain(datasource._id)
-    expect(new Set(projectMemberIds)).toEqual(
+    expect(new Set(projectDependencyIds)).toEqual(
       new Set([agent._id, datasource._id])
     )
     expect(
+      (await config.api.project.dependencies(project._id)).dependencies
+    ).toContainEqual(expect.objectContaining({ id: datasource._id }))
+    expect(
       (await config.api.datasource.get(datasource._id!)).projectIds
-    ).toEqual([project._id])
+    ).toBeUndefined()
   })
 
   it("exports and imports app screens that need workspace app repair", async () => {
@@ -2096,7 +2202,9 @@ describe("/projects", () => {
       })
 
       return {
-        packageBuffer: await config.api.project.export(project._id),
+        packageBuffer: await config.api.project.export(project._id, {
+          dependencyIds: [],
+        }),
         tableId: table._id!,
         viewId: view.id,
         rowActionId: rowAction.id,

@@ -68,7 +68,6 @@ import sdk from "../../.."
 import { getQueryToolBindingsForResource } from "../../ai/agents/queryToolReferences"
 import { getResourceType } from "../../resources/utils"
 import { getAppUrl } from "../../workspaces/utils"
-import { doWithProjectAssignmentsLock } from "../lock"
 import { refreshProjectImportSetup } from "../importSetup"
 import {
   PROJECT_ATTACHMENTS_DIRECTORY,
@@ -1516,7 +1515,6 @@ export async function importProject(
   const extracted = await extractProjectPackage(file, opts?.encryptPassword)
   const uploadedKeys: string[] = []
   const createdTemplateIds: CustomRestTemplateId[] = []
-  let completedImport: ImportProjectResponse | undefined
   let canCleanupAttachments = true
   try {
     const idMap = new Map<string, string>([
@@ -1549,186 +1547,174 @@ export async function importProject(
       }
     }
 
-    return await doWithProjectAssignmentsLock(async () => {
-      const insertedDocs: InsertedDocRef[] = []
-      const permissionChanges: ImportedPermissionChanges = {
-        resourceIds: [],
-        roles: [],
+    const insertedDocs: InsertedDocRef[] = []
+    const permissionChanges: ImportedPermissionChanges = {
+      resourceIds: [],
+      roles: [],
+    }
+    let importedProject: Project | undefined
+    const persistImport = async (): Promise<ImportProjectResponse> => {
+      importedProject = await sdk.projects.create({
+        name: extracted.project.name,
+        description: extracted.project.description,
+        readme: extracted.project.readme,
+        color: extracted.project.color,
+      })
+      const importedProjectId = importedProject._id!
+      idMap.set(extracted.project._id!, importedProjectId)
+      await importProjectRestTemplates({
+        templates: extracted.restTemplates,
+        idMap,
+        createdTemplateIds,
+      })
+      const datasourcesById = new Map(
+        extracted.docs
+          .filter(doc => doc.resourceType === ResourceType.DATASOURCE)
+          .map(({ doc }) => [doc._id!, doc as Datasource])
+      )
+      const idRemapper = createProjectImportIdRemapper(
+        idMap,
+        buildImportedToolNameMap(extracted.docs, idMap)
+      )
+      const deconflictWorkspaceApp =
+        await createWorkspaceAppImportDeconflicter()
+
+      const resources: Partial<Record<ResourceType, string[]>> = {
+        [ResourceType.PROJECT]: [importedProject._id!],
       }
-      let importedProject: Project | undefined
-      const persistImport = async (): Promise<ImportProjectResponse> => {
-        importedProject = await sdk.projects.create({
-          name: extracted.project.name,
-          description: extracted.project.description,
-          readme: extracted.project.readme,
-          color: extracted.project.color,
-        })
-        const importedProjectId = importedProject._id!
-        idMap.set(extracted.project._id!, importedProjectId)
-        await importProjectRestTemplates({
-          templates: extracted.restTemplates,
-          idMap,
-          createdTemplateIds,
-        })
-        const datasourcesById = new Map(
-          extracted.docs
-            .filter(doc => doc.resourceType === ResourceType.DATASOURCE)
-            .map(({ doc }) => [doc._id!, doc as Datasource])
-        )
-        const idRemapper = createProjectImportIdRemapper(
-          idMap,
-          buildImportedToolNameMap(extracted.docs, idMap)
-        )
-        const deconflictWorkspaceApp =
-          await createWorkspaceAppImportDeconflicter()
 
-        const resources: Partial<Record<ResourceType, string[]>> = {
-          [ResourceType.PROJECT]: [importedProject._id!],
-        }
-
-        const unsupportedContent = [...extracted.manifest.unsupportedContent]
-        if (extracted.permissions) {
-          const restrictedResourceIds = await importProjectPermissions({
-            permissions: extracted.permissions,
-            idMap,
-            sourceWorkspaceId: extracted.manifest.sourceWorkspace.id,
-            changes: permissionChanges,
+      const unsupportedContent = [...extracted.manifest.unsupportedContent]
+      if (extracted.permissions) {
+        const restrictedResourceIds = await importProjectPermissions({
+          permissions: extracted.permissions,
+          idMap,
+          sourceWorkspaceId: extracted.manifest.sourceWorkspace.id,
+          changes: permissionChanges,
+        })
+        if (restrictedResourceIds.length) {
+          unsupportedContent.push({
+            type: "custom_role_permissions",
+            count: restrictedResourceIds.length,
+            reason:
+              "Some roles could not be mapped to this workspace. Their access grants are restricted to Admin. Review Access settings before granting access.",
           })
-          if (restrictedResourceIds.length) {
-            unsupportedContent.push({
-              type: "custom_role_permissions",
-              count: restrictedResourceIds.length,
-              reason:
-                "Some roles could not be mapped to this workspace. Their access grants are restricted to Admin. Review Access settings before granting access.",
-            })
-          }
         }
+      }
 
-        for (const resourceType of IMPORT_ORDER) {
-          const docsToInsert = await Promise.all(
-            extracted.docs
-              .filter(doc => doc.resourceType === resourceType)
-              .map(async ({ doc }) => {
-                const newId = idMap.get(doc._id!)
-                const remappedDoc = await sanitiseImportedDoc({
-                  doc: { ...doc, _id: newId },
-                  resourceType,
-                  remapper: idRemapper,
-                  workspaceId,
-                  importedProjectId,
-                  deconflictWorkspaceApp,
-                  datasourcesById,
-                })
-                return remappedDoc
-              })
-          )
-
-          if (!docsToInsert.length) {
-            continue
-          }
-
-          if (resourceType === ResourceType.AUTOMATION) {
-            for (const doc of docsToInsert) {
-              await createImportedAutomationWebhook(
-                doc,
+      for (const resourceType of IMPORT_ORDER) {
+        const docsToInsert = await Promise.all(
+          extracted.docs
+            .filter(doc => doc.resourceType === resourceType)
+            .map(async ({ doc }) => {
+              const newId = idMap.get(doc._id!)
+              const remappedDoc = await sanitiseImportedDoc({
+                doc: { ...doc, _id: newId },
+                resourceType,
+                remapper: idRemapper,
                 workspaceId,
-                insertedDocs
-              )
-            }
-          }
+                importedProjectId,
+                deconflictWorkspaceApp,
+                datasourcesById,
+              })
+              return remappedDoc
+            })
+        )
 
-          await bulkInsertDocs(docsToInsert, insertedDocs)
-          resources[resourceType] = docsToInsert.map(doc => doc._id!)
+        if (!docsToInsert.length) {
+          continue
         }
 
-        if (preparedData) {
-          const dataDocs: AnyDocument[] = [
-            ...preparedData.rows,
-            ...preparedData.relationships,
-          ]
-          for (let start = 0; start < dataDocs.length; start += 250) {
-            await bulkInsertDocs(
-              dataDocs.slice(start, start + 250),
+        if (resourceType === ResourceType.AUTOMATION) {
+          for (const doc of docsToInsert) {
+            await createImportedAutomationWebhook(
+              doc,
+              workspaceId,
               insertedDocs
             )
           }
         }
 
-        const requirements = buildRequirements({
-          docs: extracted.docs,
-          datasourcesById,
-        }).map(requirement => ({
-          ...requirement,
-          resourceId:
-            idMap.get(requirement.resourceId) || requirement.resourceId,
-        }))
+        await bulkInsertDocs(docsToInsert, insertedDocs)
+        resources[resourceType] = docsToInsert.map(doc => doc._id!)
+      }
 
-        const savedProject = await context.getWorkspaceDB().put(
-          {
-            ...importedProject,
-            importSetup: {
-              resources,
-              unsupportedContent,
-              requirements,
-            },
-          },
-          { returnDoc: true }
-        )
-        importedProject = savedProject.doc
-        const [refreshedProject] = await refreshProjectImportSetup({
-          projects: [importedProject],
-        })
-
-        const createdAt = getProjectCreatedAt(importedProject)
-        return {
-          project: {
-            _id: importedProject._id!,
-            _rev: importedProject._rev!,
-            name: importedProject.name,
-            description: importedProject.description,
-            readme: importedProject.readme,
-            color: importedProject.color,
-            createdAt,
-            updatedAt: toTimestamp(importedProject.updatedAt) ?? createdAt,
-            importSetup: refreshedProject.importSetup,
-          },
-          resources,
-          unsupportedContent,
-          requirements: refreshedProject.importSetup!.requirements,
-          ...(preparedData && { dataImport: preparedData.summary }),
+      if (preparedData) {
+        const dataDocs: AnyDocument[] = [
+          ...preparedData.rows,
+          ...preparedData.relationships,
+        ]
+        for (let start = 0; start < dataDocs.length; start += 250) {
+          await bulkInsertDocs(dataDocs.slice(start, start + 250), insertedDocs)
         }
       }
 
-      try {
-        const result = preparedData?.rows.length
-          ? await quotas.addRows(preparedData.rows.length, persistImport)
-          : await persistImport()
-        completedImport = result
-        return result
-      } catch (err) {
-        canCleanupAttachments = await cleanupFailedProjectImport({
-          insertedDocs,
-          importedProject,
-        })
-        // Resources left behind by failed cleanup must retain their restrictions.
-        if (canCleanupAttachments) {
-          try {
-            await rollbackProjectPermissions({ changes: permissionChanges })
-          } catch (permissionError) {
-            console.log(
-              "Failed to roll back Project import permissions",
-              permissionError
-            )
-          }
-        }
-        throw err
+      const requirements = buildRequirements({
+        docs: extracted.docs,
+        datasourcesById,
+      }).map(requirement => ({
+        ...requirement,
+        resourceId: idMap.get(requirement.resourceId) || requirement.resourceId,
+      }))
+
+      const savedProject = await context.getWorkspaceDB().put(
+        {
+          ...importedProject,
+          importSetup: {
+            resources,
+            unsupportedContent,
+            requirements,
+          },
+        },
+        { returnDoc: true }
+      )
+      importedProject = savedProject.doc
+      const [refreshedProject] = await refreshProjectImportSetup({
+        projects: [importedProject],
+      })
+
+      const createdAt = getProjectCreatedAt(importedProject)
+      return {
+        project: {
+          _id: importedProject._id!,
+          _rev: importedProject._rev!,
+          name: importedProject.name,
+          description: importedProject.description,
+          readme: importedProject.readme,
+          color: importedProject.color,
+          createdAt,
+          updatedAt: toTimestamp(importedProject.updatedAt) ?? createdAt,
+          importSetup: refreshedProject.importSetup,
+        },
+        resources,
+        unsupportedContent,
+        requirements: refreshedProject.importSetup!.requirements,
+        ...(preparedData && { dataImport: preparedData.summary }),
       }
-    })
-  } catch (err) {
-    if (completedImport) {
-      console.log("Failed to release Project import lock", err)
-      return completedImport
     }
+
+    try {
+      return preparedData?.rows.length
+        ? await quotas.addRows(preparedData.rows.length, persistImport)
+        : await persistImport()
+    } catch (err) {
+      canCleanupAttachments = await cleanupFailedProjectImport({
+        insertedDocs,
+        importedProject,
+      })
+      // Resources left behind by failed cleanup must retain their restrictions.
+      if (canCleanupAttachments) {
+        try {
+          await rollbackProjectPermissions({ changes: permissionChanges })
+        } catch (permissionError) {
+          console.log(
+            "Failed to roll back Project import permissions",
+            permissionError
+          )
+        }
+      }
+      throw err
+    }
+  } catch (err) {
     if (canCleanupAttachments) {
       await cleanupProjectAttachments(uploadedKeys)
     }

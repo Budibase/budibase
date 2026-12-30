@@ -1,13 +1,18 @@
 <script lang="ts">
   import {
     Body,
+    Checkbox,
     InlineAlert,
     Input,
     ModalContent,
     Select,
     Toggle,
   } from "@budibase/bbui"
-  import type { ExportProjectRequest, ProjectResponse } from "@budibase/types"
+  import type {
+    ExportProjectRequest,
+    ProjectResponse,
+    UsedResource,
+  } from "@budibase/types"
 
   interface ConfirmPayload extends ExportProjectRequest {
     id: string
@@ -17,6 +22,7 @@
     projects?: ProjectResponse[]
     selectedProjectId?: string
     projectIdsWithResources?: string[]
+    loadDependencies: (id: string) => Promise<UsedResource[]>
     onConfirm?: (payload: ConfirmPayload) => unknown
   }
 
@@ -24,10 +30,45 @@
     projects = [],
     selectedProjectId = "",
     projectIdsWithResources,
+    loadDependencies,
     onConfirm = () => {},
   }: Props = $props()
 
   let projectId = $state("")
+  let dependencies = $state<UsedResource[]>([])
+  let dependencyIds = $state<string[]>([])
+  let loading = $state(false)
+  let failed = $state(false)
+
+  $effect(() => {
+    const id = projectId
+    dependencies = []
+    dependencyIds = []
+    failed = false
+    loading = false
+    if (!id || projectIsEmpty) return
+
+    let cancelled = false
+    loading = true
+    const load = async () => {
+      try {
+        const resources = await loadDependencies(id)
+        if (!cancelled) {
+          dependencies = resources
+          dependencyIds = resources.map(resource => resource.id)
+        }
+      } catch {
+        if (!cancelled) failed = true
+      } finally {
+        if (!cancelled) loading = false
+      }
+    }
+    load()
+    return () => {
+      cancelled = true
+    }
+  })
+
   let includeRows = $state(false)
   let encrypted = $state(false)
   let encryptPassword = $state("")
@@ -37,7 +78,11 @@
       !projectIdsWithResources.includes(projectId)
   )
   let disabled = $derived(
-    !projectId || projectIsEmpty || (encrypted && !encryptPassword.trim())
+    !projectId ||
+      projectIsEmpty ||
+      loading ||
+      failed ||
+      (encrypted && !encryptPassword.trim())
   )
   let initialised = $state(false)
 
@@ -73,6 +118,7 @@
   onConfirm={() =>
     onConfirm({
       id: projectId,
+      dependencyIds,
       includeRows,
       encryptPassword: encrypted ? encryptPassword.trim() : undefined,
     })}
@@ -89,6 +135,32 @@
     getOptionValue={project => project._id}
     getOptionColour={project => project.color}
   />
+
+  {#if loading}
+    <Body size="S">Loading dependencies…</Body>
+  {:else if failed}
+    <InlineAlert
+      header="Couldn't load dependencies. Reopen the export dialog to retry."
+    />
+  {:else if dependencies.length}
+    <Body size="S"
+      >Include referenced resources in this export. Excluding a resource can
+      leave broken references after import.</Body
+    >
+    <div class="dependencies">
+      {#each dependencies as resource (resource.id)}
+        <Checkbox
+          size="S"
+          text={resource.name + " (" + resource.type.replaceAll("_", " ") + ")"}
+          value={dependencyIds.includes(resource.id)}
+          on:change={event =>
+            (dependencyIds = event.detail
+              ? [...dependencyIds, resource.id]
+              : dependencyIds.filter(id => id !== resource.id))}
+        />
+      {/each}
+    </div>
+  {/if}
 
   <Toggle text="Include rows and attachments" bind:value={includeRows} />
   <Body size="S">
@@ -111,3 +183,12 @@
     {/if}
   {/if}
 </ModalContent>
+
+<style>
+  .dependencies {
+    display: grid;
+    gap: 8px;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+</style>

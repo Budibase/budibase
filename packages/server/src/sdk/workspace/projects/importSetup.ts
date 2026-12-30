@@ -20,6 +20,7 @@ import {
 import { getDefinitions } from "../../../integrations"
 import { getEnvironmentVariables, isEnvironmentVariableKey } from "../../utils"
 import { isMaskedPassword } from "../automations/utils"
+import { analyseResourceDependencies } from "../resources"
 import { hasProject } from "./utils"
 
 type SetupResource = Agent | Automation | Datasource | OAuth2Config
@@ -213,6 +214,16 @@ export const refreshProjectImportSetup = async ({
       : {}
   const environmentVariables = await getEnvironmentVariables()
 
+  const needsGraph = projects.some(project =>
+    project.importSetup?.requirements.some(requirement => {
+      const resource = resourcesById.get(requirement.resourceId)
+      return resource && !hasProject(resource, project._id!)
+    })
+  )
+  const graph = needsGraph
+    ? await analyseResourceDependencies({ includeDatasourceQueries: true })
+    : undefined
+
   const isPending = ({
     requirement,
     projectId,
@@ -221,7 +232,13 @@ export const refreshProjectImportSetup = async ({
     projectId: string
   }) => {
     const resource = resourcesById.get(requirement.resourceId)
-    if (!resource || !hasProject(resource, projectId)) {
+    if (
+      !resource ||
+      (!hasProject(resource, projectId) &&
+        !graph?.[projectId]?.dependencies.some(
+          resource => resource.id === requirement.resourceId
+        ))
+    ) {
       return false
     }
     switch (requirement.type) {

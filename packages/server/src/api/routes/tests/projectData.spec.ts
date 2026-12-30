@@ -23,19 +23,8 @@ import { buffer } from "stream/consumers"
 import cloneDeep from "lodash/cloneDeep"
 import { ObjectStoreBuckets } from "../../../constants"
 import BudibaseEmitter from "../../../events/BudibaseEmitter"
-import * as projectLock from "../../../sdk/workspace/projects/lock"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { basicTable } from "../../../tests/utilities/structures"
-
-jest.mock("../../../sdk/workspace/projects/lock", () => {
-  const actual = jest.requireActual<
-    typeof import("../../../sdk/workspace/projects/lock")
-  >("../../../sdk/workspace/projects/lock")
-  return {
-    ...actual,
-    doWithProjectAssignmentsLock: jest.fn(actual.doWithProjectAssignmentsLock),
-  }
-})
 
 describe("Project data export and import", () => {
   const config = new TestConfiguration()
@@ -270,15 +259,9 @@ describe("Project data export and import", () => {
 
   it("omits relationships to data outside the Project and reports the omission", async () => {
     const source = await createDataProject()
-    const preview = await config.api.project.previewAssignment({
-      resourceId: source.categories._id!,
-      projectIds: [],
-    })
     await config.api.project.updateAssignment(source.categories._id!, {
-      resourceRev: preview.resourceRev,
-      dependencyFingerprint: preview.dependencyFingerprint,
+      resourceRev: (await config.api.table.get(source.categories._id!))._rev!,
       projectIds: [],
-      dependencyIds: [],
     })
     const archive = await config.api.project.export(source.project._id, {
       includeRows: true,
@@ -517,33 +500,6 @@ describe("Project data export and import", () => {
     const bulkDocs = failRowImportAfterFirstWrite({
       workspaceId: destination.appId,
     })
-    const actualLock = jest.requireActual<
-      typeof import("../../../sdk/workspace/projects/lock")
-    >("../../../sdk/workspace/projects/lock").doWithProjectAssignmentsLock
-    let lockExecutions = 0
-    let activeLock: number | undefined
-    let rollbackLock: number | undefined
-    const assignmentLock = jest
-      .mocked(projectLock.doWithProjectAssignmentsLock)
-      .mockImplementation(async task => {
-        const execution = ++lockExecutions
-        return await actualLock(async () => {
-          activeLock = execution
-          try {
-            return await task()
-          } finally {
-            activeLock = undefined
-          }
-        })
-      })
-    const actualBulkRemove = DatabaseImpl.prototype.bulkRemove
-    const bulkRemove = jest
-      .spyOn(DatabaseImpl.prototype, "bulkRemove")
-      .mockImplementation(async function (this: DatabaseImpl, docs, opts) {
-        rollbackLock = activeLock
-        return await actualBulkRemove.call(this, docs, opts)
-      })
-
     try {
       await config.withHeaders(
         { [Header.WORKSPACE_ID]: destination.appId },
@@ -560,11 +516,8 @@ describe("Project data export and import", () => {
       )
     } finally {
       bulkDocs.mockRestore()
-      bulkRemove.mockRestore()
-      assignmentLock.mockImplementation(actualLock)
     }
 
-    expect(rollbackLock).toBe(1)
     expect(await snapshotWorkspace(destination.appId)).toEqual(before)
   })
 
@@ -618,53 +571,6 @@ describe("Project data export and import", () => {
     } finally {
       bulkDocs.mockRestore()
       bulkRemove.mockRestore()
-    }
-  })
-
-  it("returns the completed import if releasing the assignment lock fails", async () => {
-    const { archive } = await createProjectDataArchive()
-    const destination = await config.api.workspace.create({
-      name: "Destination",
-    })
-    const usageBefore = await getRowUsage(destination.appId)
-    const actualLock = jest.requireActual<
-      typeof import("../../../sdk/workspace/projects/lock")
-    >("../../../sdk/workspace/projects/lock").doWithProjectAssignmentsLock
-    const assignmentLock = jest
-      .mocked(projectLock.doWithProjectAssignmentsLock)
-      .mockImplementation(async task => {
-        await actualLock(task)
-        throw new Error("Could not release assignment lock")
-      })
-
-    try {
-      await config.withHeaders(
-        { [Header.WORKSPACE_ID]: destination.appId },
-        async () => {
-          const imported = await config.api.project.import(archive)
-          const { rows } = await readImportedData(imported)
-          const { projects } = await config.api.project.fetch()
-          const usageAfter = await getRowUsage(destination.appId)
-
-          expect(projects.map(project => project._id)).toEqual([
-            imported.project._id,
-          ])
-          expect(imported.dataImport).toEqual({
-            tables: 2,
-            rows: 3,
-            relationships: 1,
-            attachments: 1,
-          })
-          expect(rows).toHaveLength(1)
-          expect(await readAttachmentContent(rows[0].attachment)).toEqual(
-            attachmentContent
-          )
-          expect(usageAfter.total - usageBefore.total).toBe(3)
-          expect(usageAfter.app! - usageBefore.app!).toBe(3)
-        }
-      )
-    } finally {
-      assignmentLock.mockImplementation(actualLock)
     }
   })
 

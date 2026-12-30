@@ -11,7 +11,6 @@ import { findHBSBlocks } from "@budibase/string-templates"
 import {
   ActionFailureReason,
   ActionType,
-  Agent,
   ContextUser,
   CreateDatasourceRequest,
   Datasource,
@@ -30,7 +29,6 @@ import {
   JsonFieldSubType,
   PreviewQueryRequest,
   PreviewQueryResponse,
-  ProjectAssignmentResult,
   Query,
   QueryResponse,
   QuerySchema,
@@ -52,11 +50,6 @@ import { QueryEvent, QueryEventParameters } from "../../../threads/definitions"
 import { invalidateCachedVariable } from "../../../threads/utils"
 import { assertDocumentIdType } from "../../../utilities/documentId"
 import { save as saveDatasource } from "../datasource"
-import {
-  projectAssignmentResult,
-  mergeProjectAssignmentResults,
-  withoutProjectAssignmentResult,
-} from "../../../utilities/projects"
 import { builderSocket } from "../../../websockets"
 import { createImporter, getImportInfo } from "./import"
 import { ImportInfo } from "./import/sources/base"
@@ -113,7 +106,6 @@ const _import = async (
     : body
   const importer = await createImporter(importerInput)
   const importInfo = importer.getInfo()
-  const projectAssignments: ProjectAssignmentResult[] = []
 
   let datasourceId
   if (!body.datasourceId) {
@@ -150,93 +142,70 @@ const _import = async (
     })
     await saveDatasource(datasourceCtx)
     datasourceId = datasourceCtx.body.datasource._id
-    if (datasourceCtx.body.projectAssignment) {
-      projectAssignments.push(datasourceCtx.body.projectAssignment)
-    }
   } else {
     datasourceId = body.datasourceId
   }
 
-  const importResult = await sdk.projects.doWithProjectAssignmentsLock(
-    async () => {
-      const importQueries = async (
-        staticVariables?: Record<string, string>
-      ) => {
+  let updatedDatasource: Datasource | undefined
+  const importQueries = async (staticVariables?: Record<string, string>) => {
+    try {
+      return await importer.importQueries({
+        datasourceId,
+        selectedEndpointId: body.selectedEndpointId,
+        staticVariables,
+      })
+    } catch (error) {
+      if (body.selectedEndpointId && error instanceof Error) {
+        ctx.throw(400, error.message)
+      }
+      throw error
+    }
+  }
+
+  let importResult
+  if (body.datasourceId && body.restTemplateId) {
+    importResult = await sdk.restTemplates.withCustomRestTemplateLock({
+      resource: body.restTemplateId,
+      task: async () => {
+        const templateExists = await sdk.restTemplates.exists(
+          body.restTemplateId!
+        )
+        if (!templateExists) {
+          throw new HTTPError("Custom REST template not found", 404)
+        }
+
+        const datasource = await sdk.datasources.get(body.datasourceId!)
+        if (datasource.source !== SourceName.REST) {
+          throw new HTTPError(
+            "Custom REST templates can only be associated with REST datasources",
+            400
+          )
+        }
+        importer.prepareDatasourceConfig(datasource)
+        datasource.restTemplateId = body.restTemplateId
+        const result = await importQueries(datasource.config?.staticVariables)
+        let response
         try {
-          return await importer.importQueries({
-            datasourceId,
-            selectedEndpointId: body.selectedEndpointId,
-            staticVariables,
-          })
+          response = await context
+            .getWorkspaceDB()
+            .put(sdk.tables.populateExternalTableSchemas(datasource))
         } catch (error) {
-          if (body.selectedEndpointId && error instanceof Error) {
-            ctx.throw(400, error.message)
-          }
+          await importer.rollbackQueries(result.queries)
           throw error
         }
-      }
+        datasource._rev = response.rev
+        updatedDatasource = datasource
+        return result
+      },
+    })
+  } else {
+    importResult = await importQueries()
+  }
 
-      let result
-      if (body.datasourceId && body.restTemplateId) {
-        result = await sdk.restTemplates.withCustomRestTemplateLock({
-          resource: body.restTemplateId,
-          task: async () => {
-            const templateExists = await sdk.restTemplates.exists(
-              body.restTemplateId!
-            )
-            if (!templateExists) {
-              throw new HTTPError("Custom REST template not found", 404)
-            }
-
-            const datasource = await sdk.datasources.get(body.datasourceId!)
-            if (datasource.source !== SourceName.REST) {
-              throw new HTTPError(
-                "Custom REST templates can only be associated with REST datasources",
-                400
-              )
-            }
-            importer.prepareDatasourceConfig(datasource)
-            datasource.restTemplateId = body.restTemplateId
-            const result = await importQueries(
-              datasource.config?.staticVariables
-            )
-            let response
-            try {
-              response = await context
-                .getWorkspaceDB()
-                .put(sdk.tables.populateExternalTableSchemas(datasource))
-            } catch (error) {
-              await importer.rollbackQueries(result.queries)
-              throw error
-            }
-            datasource._rev = response.rev
-            await events.datasource.updated(datasource)
-            builderSocket?.emitDatasourceUpdate(ctx, datasource)
-            return result
-          },
-        })
-      } else {
-        result = await importQueries()
-      }
-
-      const datasource = await sdk.datasources.get(datasourceId)
-      const projectAssignment = await projectAssignmentResult(
-        sdk.projects.propagateCreatedResourceDependencies({
-          rootResourceId: datasourceId,
-          projectIds: datasource.projectIds,
-          savedResources: result.queries,
-        })
-      )
-      return {
-        ...result,
-        projectAssignment: mergeProjectAssignmentResults([
-          ...projectAssignments,
-          projectAssignment,
-        ]),
-      }
-    }
-  )
-
+  if (updatedDatasource) {
+    await events.datasource.updated(updatedDatasource)
+    builderSocket?.emitDatasourceUpdate(ctx, updatedDatasource)
+  }
   ctx.body = {
     ...importResult,
     datasourceId,
@@ -273,9 +242,8 @@ export async function importInfo(
   }
 }
 
-async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
-  const db = context.getWorkspaceDB()
-  const query: Query = withoutProjectAssignmentResult(ctx.request.body)
+export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
+  const query: Query = ctx.request.body
   delete query.projectIds
 
   if (query._id) {
@@ -287,22 +255,26 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     ctx.throw(400, "Invalid query name")
   }
 
+  await saveQuery(query)
+  ctx.body = query
+}
+
+const saveQuery = async (query: Query) => {
+  const db = context.getWorkspaceDB()
   const datasource = await sdk.datasources.get(query.datasourceId)
 
-  let eventFn
   let existingQuery: Query | undefined
   let existingDatasource = datasource
   if (!query._id && !query._rev) {
     query._id = generateQueryID(query.datasourceId)
     // flag to state whether the default bindings are empty strings (old behaviour) or null
     query.nullDefaultSupport = true
-    eventFn = () => events.query.created(datasource, query)
   } else {
     // check if flag has previously been set, don't let it change
     // allow it to be explicitly set to false via API incase this is ever needed
     const persistedQuery = await db.get<Query>(query._id)
     if (persistedQuery._rev !== query._rev) {
-      ctx.throw(409, "Query revision does not match.")
+      throw new HTTPError("Query revision does not match.", 409)
     }
     existingQuery = persistedQuery
     if (persistedQuery.datasourceId !== datasource._id) {
@@ -313,20 +285,21 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     if (persistedQuery.nullDefaultSupport && query.nullDefaultSupport == null) {
       query.nullDefaultSupport = true
     }
-    eventFn = () => events.query.updated(datasource, query)
   }
   if (existingDatasource.source !== datasource.source) {
-    ctx.throw(400, "Cannot change the integration type of an existing query")
+    throw new HTTPError(
+      "Cannot change the integration type of an existing query",
+      400
+    )
   }
   const datasourceChanged =
     existingQuery?.datasourceId !== undefined &&
     existingQuery.datasourceId !== datasource._id
-  let referencingAgents: Agent[] = []
   if (
     existingQuery &&
     (datasourceChanged || existingQuery.name !== query.name)
   ) {
-    referencingAgents = await sdk.ai.agents.migrateQueryToolReferences({
+    await sdk.ai.agents.migrateQueryToolReferences({
       existingDatasource,
       updatedDatasource: datasource,
       existingQuery,
@@ -334,37 +307,13 @@ async function saveUnlocked(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     })
   }
   const response = await db.put(query)
-  await eventFn()
   query._rev = response.rev
 
-  let projectAssignment
-  if (!existingQuery || existingQuery.datasourceId === datasource._id) {
-    projectAssignment = await projectAssignmentResult(
-      sdk.projects.propagateProjectDependencyChanges({
-        rootResourceId: datasource._id!,
-        currentProjectIds: datasource.projectIds,
-        previousProjectIds: datasource.projectIds,
-        previousResource: existingQuery,
-        savedResource: query,
-      })
-    )
+  if (existingQuery) {
+    await events.query.updated(datasource, query)
   } else {
-    projectAssignment = await projectAssignmentResult(
-      sdk.projects.propagateMovedQueryDependencies({
-        existingDatasource,
-        datasource,
-        existingQuery,
-        query,
-        referencingAgents,
-      })
-    )
+    await events.query.created(datasource, query)
   }
-
-  ctx.body = { ...query, projectAssignment }
-}
-
-export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => saveUnlocked(ctx))
 }
 
 export async function find(ctx: UserCtx<void, FindQueryResponse>) {
@@ -434,7 +383,7 @@ export async function preview(
   // this stops dynamic variables from calling the same query
   const queryId = ctx.request.body.queryId
   // the body contains the makings of a query, which has not been saved yet
-  const query: Query = withoutProjectAssignmentResult(ctx.request.body)
+  const query: Query = ctx.request.body
   // hasn't been saved, new query
   if (!queryId && !query._id) {
     query.nullDefaultSupport = true

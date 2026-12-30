@@ -1,4 +1,3 @@
-import type { ProjectAssignmentResponse } from "./project"
 import { AppCustomTheme, AppNavigation, Theme } from "../../../documents"
 
 export interface WorkspaceAppResponse {
@@ -23,7 +22,7 @@ export interface InsertWorkspaceAppRequest {
   projectIds?: string[]
 }
 
-export interface InsertWorkspaceAppResponse extends ProjectAssignmentResponse {
+export interface InsertWorkspaceAppResponse {
   workspaceApp: WorkspaceAppResponse
 }
 
@@ -43,7 +42,7 @@ export interface UpdateWorkspaceAppRequest {
   projectIds?: string[]
 }
 
-export interface UpdateWorkspaceAppResponse extends ProjectAssignmentResponse {
+export interface UpdateWorkspaceAppResponse {
   workspaceApp: WorkspaceAppResponse
 }
 

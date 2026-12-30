@@ -76,19 +76,33 @@ export async function create(tableId: string, rowAction: { name: string }) {
     },
   })
 
-  doc.actions[newRowActionId] = {
+  const entry = {
     automationId: automation._id!,
     permissions: {
       table: { runAllowed: true },
       views: {},
     },
   }
-  await db.put(doc)
+  doc.actions[newRowActionId] = entry
+  try {
+    await db.put(doc)
+  } catch (error) {
+    // A lost response can hide a successful write. Verify before deleting its automation.
+    const persisted = await getAllForTable(tableId)
+    if (persisted?.actions[newRowActionId]?.automationId !== automation._id) {
+      try {
+        await automations.remove(automation._id!, automation._rev!)
+      } catch (cleanupError) {
+        console.log("Failed to remove row action automation", cleanupError)
+      }
+      throw error
+    }
+  }
 
   return {
     id: newRowActionId,
     name: automation.name,
-    ...doc.actions[newRowActionId],
+    ...entry,
   }
 }
 
