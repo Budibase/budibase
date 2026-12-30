@@ -23,9 +23,13 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
     return
   }
 
+  const tenantId = context.getTenantId()
   if (
     !isApiKey(ctx) ||
     ctx.internal ||
+    !ctx.user._id ||
+    ctx.user.tenantId !== tenantId ||
+    context.getTenantIDFromWorkspaceID(workspaceId) !== tenantId ||
     ctx.user.status === UserStatus.INACTIVE
   ) {
     ctx.status = 403
@@ -36,14 +40,14 @@ export const handleMcpRequest = async (ctx: UserCtx) => {
   if (
     !("appId" in metadata) ||
     metadata.appId !== workspaceId ||
-    metadata.tenantId !== context.getTenantId() ||
+    metadata.tenantId !== tenantId ||
     metadata.status !== WorkspaceStatus.DEV
   ) {
     ctx.status = 404
     return
   }
 
-  const server = createMcpServer()
+  const server = createMcpServer({ userId: ctx.user._id, workspaceId })
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

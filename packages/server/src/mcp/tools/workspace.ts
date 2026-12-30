@@ -1,7 +1,8 @@
 import { z } from "zod"
 import { context } from "@budibase/backend-core"
-import { InternalTable, type Screen, type Table } from "@budibase/types"
+import { InternalTable, type Screen } from "@budibase/types"
 import sdk from "../../sdk"
+import { tableSummary } from "./tables"
 
 export const inspectWorkspaceOutputSchema = z.object({
   apps: z.array(z.object({ appId: z.string(), name: z.string() })),
@@ -24,7 +25,7 @@ export const inspectWorkspaceOutputSchema = z.object({
   ),
 })
 
-const screenSummary = (screen: Screen) => ({
+export const screenSummary = (screen: Screen) => ({
   screenId: screen._id,
   screenRevision: screen._rev,
   appId: screen.workspaceAppId,
@@ -33,26 +34,17 @@ const screenSummary = (screen: Screen) => ({
   builderPath: `/builder/workspace/${context.getWorkspaceId()}/design/${screen.workspaceAppId}/${screen._id}`,
 })
 
-const tableSummary = (table: Table) => ({
-  tableId: table._id,
-  tableRevision: table._rev,
-  name: table.name,
-})
-
-const nativeTables = async () =>
-  (await sdk.tables.getAllInternalTables()).filter(
-    table => table._id !== InternalTable.USER_METADATA
-  )
-
 export const inspectWorkspace = async () => {
   const [apps, workspaceScreens, tables] = await Promise.all([
     sdk.workspaceApps.fetch(),
     sdk.screens.fetch(),
-    nativeTables(),
+    sdk.tables.getAllInternalTables(),
   ])
   return {
     apps: apps.map(app => ({ appId: app._id, name: app.name })),
     screens: workspaceScreens.map(screenSummary),
-    tables: tables.map(tableSummary),
+    tables: tables
+      .filter(table => table._id !== InternalTable.USER_METADATA)
+      .map(tableSummary),
   }
 }

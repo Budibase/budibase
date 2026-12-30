@@ -6,6 +6,7 @@ import {
   context,
   db,
   env,
+  events,
   features,
   Header,
   setEnv,
@@ -20,6 +21,7 @@ import {
 import { createMcpClient, type McpTestClient } from "../../../mcp/tests/client"
 import { inspectWorkspace } from "../../../mcp/tools/workspace"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
+import { basicTable } from "../../../tests/utilities/structures"
 
 jest.mock("../../../mcp/tools/workspace", () => {
   const tools = jest.requireActual<
@@ -39,6 +41,10 @@ describe("/mcp/:workspaceId", () => {
   let restoreCore: () => void
   let workspaceId: string
   let tenantId: string
+
+  const title = { name: "Title", type: "string", required: true }
+  const flag = { name: "Active", type: "boolean", required: false }
+  const patch = { op: "add_column", ...flag }
 
   beforeAll(async () => {
     await config.init()
@@ -103,22 +109,37 @@ describe("/mcp/:workspaceId", () => {
     expect(body.result.serverInfo.name).toBe("budibase-workspace")
   })
 
+  it("lists available MCP tools", async () => {
+    const { body } = await client.post().expect(200)
+    expect(
+      body.result.tools.map((tool: { name: string }) => tool.name).sort()
+    ).toEqual([
+      "create_app",
+      "create_table",
+      "get_table",
+      "inspect_workspace",
+      "update_table",
+    ])
+  })
+
   it("lists inspect_workspace as read-only with its output schema", async () => {
     const { body } = await client.post().expect(200)
-    expect(body.result.tools).toMatchObject([
-      {
-        name: "inspect_workspace",
-        annotations: { readOnlyHint: true },
-        outputSchema: {
-          type: "object",
-          properties: {
-            apps: { type: "array" },
-            screens: { type: "array" },
-            tables: { type: "array" },
-          },
+    expect(
+      body.result.tools.find(
+        (tool: { name: string }) => tool.name === "inspect_workspace"
+      )
+    ).toMatchObject({
+      name: "inspect_workspace",
+      annotations: { readOnlyHint: true },
+      outputSchema: {
+        type: "object",
+        properties: {
+          apps: { type: "array" },
+          screens: { type: "array" },
+          tables: { type: "array" },
         },
       },
-    ])
+    })
   })
 
   it("uses the authenticated tenant despite a conflicting tenant header", async () => {
@@ -129,8 +150,14 @@ describe("/mcp/:workspaceId", () => {
       .expect(200)
   })
 
-  it("rejects a workspace header that conflicts with the URL", async () => {
-    await client.post().set(Header.WORKSPACE_ID, siblingWorkspaceId).expect(403)
+  it("rejects writes when the workspace header conflicts with the URL", async () => {
+    await client
+      .toolRequest({
+        name: "create_app",
+        args: { name: "Unapproved", url: "/unapproved" },
+      })
+      .set(Header.WORKSPACE_ID, siblingWorkspaceId)
+      .expect(403)
   })
 
   it("allows a tenant admin to inspect another development workspace by URL", async () => {
@@ -151,8 +178,14 @@ describe("/mcp/:workspaceId", () => {
     )
   })
 
-  it("rejects a workspace URL from another tenant", async () => {
-    await client.post({ workspaceId: other.getDevWorkspaceId() }).expect(403)
+  it("rejects table writes to a workspace URL from another tenant", async () => {
+    await client
+      .toolRequest({
+        workspaceId: other.getDevWorkspaceId(),
+        name: "create_table",
+        args: { name: "Denied", columns: [title] },
+      })
+      .expect(403)
   })
 
   it("limits a workspace builder to their own workspace within the tenant", async () => {
@@ -166,7 +199,12 @@ describe("/mcp/:workspaceId", () => {
       .set(Header.API_KEY, credential)
       .expect(200)
     await client
-      .post({ credential, workspaceId: siblingWorkspaceId })
+      .toolRequest({
+        credential,
+        workspaceId: siblingWorkspaceId,
+        name: "create_table",
+        args: { name: "Denied", columns: [title] },
+      })
       .expect(403)
   })
 
@@ -340,6 +378,160 @@ describe("/mcp/:workspaceId", () => {
     it("rejects a missing workspace", async () => {
       const missing = `app_dev_${tenantId}_${randomBytes(16).toString("hex")}`
       await client.post({ workspaceId: missing }).expect(404)
+    })
+  })
+
+  it.each([
+    InternalTable.USER_METADATA,
+    "datasource_plus_other__orders",
+    "ta_missing",
+  ])("excludes %s from table reads and edits", async tableId => {
+    for (const tool of [
+      { name: "get_table", args: { tableId } },
+      {
+        name: "update_table",
+        args: { tableId, expectedRevision: "1-old", patches: [patch] },
+      },
+    ]) {
+      const { body } = await client.toolRequest(tool).expect(200)
+      expect(body.result).toMatchObject({
+        isError: true,
+        content: [
+          { text: "Native table not found in the configured workspace." },
+        ],
+      })
+    }
+  })
+
+  it.each([
+    { name: "Mixed", columns: [flag, title], expected: "Title" },
+    { name: "Flags", columns: [flag], expected: undefined },
+  ])(
+    "selects an eligible display column for $name",
+    async ({ name, columns, expected }) => {
+      const { tableId } = await client.callTool({
+        name: "create_table",
+        args: { name, columns },
+      })
+      expect((await config.api.table.get(tableId)).primaryDisplay).toBe(
+        expected
+      )
+    }
+  )
+
+  it.each([
+    {
+      name: "Invalid",
+      columns: [flag],
+      primaryDisplay: flag.name,
+      error: "primary display",
+    },
+    {
+      name: "Other",
+      columns: [title, { ...title, name: "title" }],
+      error: "already exists",
+    },
+  ])(
+    "rejects invalid table definitions for $name",
+    async ({ error, ...args }) => {
+      const { body } = await client
+        .toolRequest({ name: "create_table", args })
+        .expect(200)
+      expect(body.result).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining(error) }],
+      })
+    }
+  )
+
+  it("rejects duplicate table names regardless of case", async () => {
+    jest.mocked(events.table.created).mockClear()
+    const args = { name: "Tasks", columns: [title] }
+    await client.callTool({ name: "create_table", args })
+    const { body } = await client
+      .toolRequest({ name: "create_table", args: { ...args, name: "tasks" } })
+      .expect(200)
+    expect(body.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("already exists") }],
+    })
+    expect(events.table.created).toHaveBeenCalledTimes(1)
+  })
+
+  it("preserves project assignments and emits one event for a successful update", async () => {
+    const { project } = await config.api.project.create({ name: "Operations" })
+    const original = await config.api.table.save(
+      basicTable(undefined, { name: "Items", projectIds: [project._id] })
+    )
+    jest.mocked(events.table.updated).mockClear()
+    const args = {
+      tableId: original._id!,
+      expectedRevision: original._rev,
+      patches: [patch],
+    }
+    const duplicate = await client
+      .toolRequest({
+        name: "update_table",
+        args: { ...args, patches: [patch, { ...patch, name: "NAME" }] },
+      })
+      .expect(200)
+    expect(duplicate.body.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("already exists") }],
+    })
+    const saved = await client.callTool({ name: "update_table", args })
+    const stale = await client
+      .toolRequest({
+        name: "update_table",
+        args: { ...args, patches: [{ ...patch, name: "Other" }] },
+      })
+      .expect(200)
+    expect(stale.body.result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("table changed") }],
+    })
+    expect(await config.api.table.get(args.tableId)).toMatchObject({
+      _rev: saved.tableRevision,
+      projectIds: [project._id],
+      schema: { Active: { type: "boolean" } },
+    })
+    expect(events.table.updated).toHaveBeenCalledTimes(1)
+    expect(events.table.updated).toHaveBeenCalledWith(
+      expect.objectContaining({ _rev: original._rev }),
+      expect.objectContaining({ _rev: saved.tableRevision })
+    )
+  })
+
+  it("rejects the entire patch when a column removal would delete data", async () => {
+    const table = await config.createTable()
+    const tableId = table._id!
+    const row = await config.api.row.save(tableId, { name: "Keep me" })
+    const { body } = await client
+      .toolRequest({
+        name: "update_table",
+        args: {
+          tableId,
+          expectedRevision: table._rev,
+          patches: [
+            {
+              op: "add_column",
+              name: "Extra",
+              type: "string",
+              required: false,
+            },
+            { op: "remove_column", name: "name" },
+          ],
+        },
+      })
+      .expect(200)
+    expect(body.result.isError).toBe(true)
+    const saved = await client.callTool({
+      name: "get_table",
+      args: { tableId },
+    })
+    expect(saved.tableRevision).toBe(table._rev)
+    expect(await config.api.row.get(tableId, row._id!)).toMatchObject({
+      name: "Keep me",
     })
   })
 })
