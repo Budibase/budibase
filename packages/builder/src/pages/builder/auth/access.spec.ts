@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte"
 import { getContext } from "svelte"
 import { readable } from "svelte/store"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { BUILDER_URLS, DEFAULT_PASSWORD_POLICY } from "@budibase/shared-core"
 import AuthRoute from "@/test/mocks/MockAuthRoute.svelte"
+import Invite from "../invite/index.svelte"
 import Auth from "./index.svelte"
 import Login from "./login.svelte"
 
@@ -10,8 +12,10 @@ const mocks = vi.hoisted(() => ({
   goto: vi.fn(),
   redirect: vi.fn(),
   login: vi.fn().mockResolvedValue({}),
+  acceptInvite: vi.fn().mockResolvedValue({ tenantId: "invited" }),
   getCookie: vi.fn(),
   removeCookie: vi.fn(),
+  organisation: { isSSOEnforced: false },
 }))
 
 vi.mock("@roxi/routify", () => ({
@@ -19,6 +23,7 @@ vi.mock("@roxi/routify", () => ({
     getContext("routifyupdatepage")
   }),
   redirect: readable(mocks.redirect),
+  params: readable({ "?code": "invite-code", "?tenantId": "invited" }),
 }))
 
 vi.mock("@budibase/frontend-core", () => ({
@@ -36,20 +41,29 @@ vi.mock("@/stores/portal", () => ({
   auth: {
     ...readable({ tenantId: "default", tenantSet: false }),
     login: mocks.login,
+    setOrg: vi.fn(),
     validateTenantId: vi.fn(),
     checkQueryString: vi.fn(),
   },
   admin: {
-    ...readable({ multiTenancy: true }),
+    ...readable({
+      multiTenancy: true,
+      passwordPolicy: DEFAULT_PASSWORD_POLICY,
+    }),
     init: vi.fn(),
   },
-  organisation: { ...readable({ isSSOEnforced: false }), init: vi.fn() },
+  organisation: { ...readable(mocks.organisation), init: vi.fn() },
   translations: { ...readable({ loaded: false }), init: vi.fn() },
+  users: {
+    fetchInvite: vi.fn().mockResolvedValue({ email: "user@example.com" }),
+    acceptInvite: mocks.acceptInvite,
+  },
 }))
 
 describe("Builder account access", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.organisation.isSSOEnforced = false
   })
 
   it("renders the page inside Routify's scoped slot", () => {
@@ -85,5 +99,45 @@ describe("Builder account access", () => {
       expect(mocks.goto).toHaveBeenCalledWith("/builder/workspaces")
     )
     expect(mocks.removeCookie).toHaveBeenCalledWith("returnUrl")
+  })
+
+  it("accepts an SSO invitation for the invited tenant without credentials", async () => {
+    mocks.organisation.isSSOEnforced = true
+    render(Invite)
+    await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith("../auth"))
+    expect(mocks.acceptInvite).toHaveBeenCalledWith({
+      inviteCode: "invite-code",
+      tenantId: "invited",
+    })
+    expect(mocks.login).not.toHaveBeenCalled()
+  })
+
+  it("blocks Enter when the invitation passwords do not match", async () => {
+    const { container } = render(Invite)
+    await screen.findByRole("button", { name: "Create account" })
+    const [, name, , password, repeat] = container.querySelectorAll("input")
+    await fireEvent.input(name, { target: { value: "Alex" } })
+    await fireEvent.input(password, {
+      target: { value: "ExamplePassword123!" },
+    })
+    await fireEvent.input(repeat, { target: { value: "mismatch" } })
+    await fireEvent.keyDown(window, { key: "Enter" })
+    expect(mocks.acceptInvite).not.toHaveBeenCalled()
+  })
+
+  it("accepts a password invitation after correcting a mismatch", async () => {
+    const { container } = render(Invite)
+    const submit = await screen.findByRole("button", { name: "Create account" })
+    const [, name, , password, repeat] = container.querySelectorAll("input")
+    const value = "ExamplePassword123!"
+    await fireEvent.input(name, { target: { value: "Alex" } })
+    await fireEvent.input(password, { target: { value } })
+    await fireEvent.input(repeat, { target: { value: "mismatch" } })
+    await fireEvent.input(repeat, { target: { value } })
+    await fireEvent.click(submit)
+    await waitFor(() =>
+      expect(mocks.goto).toHaveBeenCalledWith(BUILDER_URLS.WORKSPACES)
+    )
+    expect(mocks.login).toHaveBeenCalledWith("user@example.com", value)
   })
 })

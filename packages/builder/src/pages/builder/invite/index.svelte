@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     Layout,
     Heading,
@@ -9,88 +9,107 @@
     FancyInput,
   } from "@budibase/bbui"
   import { BUILDER_URLS, validatePasswordPolicy } from "@budibase/shared-core"
-  import { goto as gotoStore, params } from "@roxi/routify"
+  import { goto, params } from "@roxi/routify"
   import { users, organisation, auth, admin } from "@/stores/portal"
+  import { getErrorMessage } from "@/helpers/errors"
   import Logo from "assets/bb-emblem.svg"
   import { onMount } from "svelte"
-  import { handleError, passwordsMatch } from "../auth/_components/utils"
+  import { passwordsMatch } from "../auth/_components/utils"
 
   $params
 
-  $: goto = $gotoStore
+  $goto
 
-  let inviteCode
-  let inviteTenantId
-  const getQueryParam = key => {
+  const getQueryParam = (key: string) => {
     return new URLSearchParams(window.location.search).get(key) || undefined
   }
-  $: inviteCode = $params["?code"] || getQueryParam("code")
-  $: inviteTenantId = $params["?tenantId"] || getQueryParam("tenantId")
-  let form
-  let formData = {}
-  let onboarding = false
-  let errors = {}
-  let loaded = false
+  const inviteCode = $derived($params["?code"] || getQueryParam("code"))
+  const inviteTenantId = $derived(
+    $params["?tenantId"] || getQueryParam("tenantId") || $auth.tenantId
+  )
+  let form = $state<FancyForm>()
+  let email = $state("")
+  let firstName = $state("")
+  let lastName = $state("")
+  let password = $state("")
+  let confirmationPassword = $state("")
+  let onboarding = $state(false)
+  let loaded = $state(false)
+  let firstNameError = $state<string | null>(null)
+  let passwordError = $state<string | null>(null)
+  let confirmationError = $state<string | null>(null)
 
-  $: company = $organisation.company || "Budibase"
-  $: passwordPolicy = $admin.passwordPolicy
+  const company = $derived($organisation.company || "Budibase")
+
+  const validateConfirmation = () => {
+    confirmationError =
+      password && !passwordsMatch(password, confirmationPassword)
+        ? "Passwords must match"
+        : null
+    return confirmationError
+  }
+
+  const validatePassword = () => {
+    if (confirmationPassword) validateConfirmation()
+    if (!password) {
+      passwordError = "Please enter a password"
+    } else {
+      const result = validatePasswordPolicy({
+        password,
+        policy: $admin.passwordPolicy,
+      })
+      passwordError = result.valid ? null : result.error
+    }
+    return passwordError
+  }
 
   async function acceptInvite() {
-    form.validate()
-    if (Object.keys(errors).length > 0) {
+    if (onboarding || !form?.validate()) {
       return
     }
     onboarding = true
     try {
-      const { password, firstName, lastName } = formData
-      const resolvedTenantId = inviteTenantId || $auth?.tenantId
-      const user = await users.acceptInvite(
+      const user = await users.acceptInvite({
         inviteCode,
         password,
         firstName,
         lastName,
-        resolvedTenantId
-      )
+        tenantId: inviteTenantId,
+      })
       notifications.success("Invitation accepted successfully")
       auth.setOrg(user.tenantId)
       await login()
     } catch (error) {
-      notifications.error(error.message)
+      notifications.error(
+        getErrorMessage(error) || "Unable to accept invitation"
+      )
       onboarding = false
     }
   }
 
   async function getInvite() {
     try {
-      const resolvedTenantId = inviteTenantId || $auth?.tenantId
-      const invite = await users.fetchInvite(inviteCode, resolvedTenantId)
+      const invite = await users.fetchInvite(inviteCode, inviteTenantId)
       if (invite?.email) {
-        formData.email = invite?.email
+        email = invite.email
       }
       if ($organisation.isSSOEnforced) {
         // auto accept invite and redirect to login
-        const resolvedTenantId = inviteTenantId || $auth?.tenantId
-        await users.acceptInvite(
-          inviteCode,
-          undefined,
-          undefined,
-          undefined,
-          resolvedTenantId
-        )
-        goto("../auth")
+        await users.acceptInvite({ inviteCode, tenantId: inviteTenantId })
+        $goto("../auth")
       }
     } catch (error) {
-      notifications.error(error.message)
+      notifications.error(getErrorMessage(error) || "Unable to load invitation")
     }
   }
 
   async function login() {
     try {
-      await auth.login(formData.email.trim(), formData.password.trim())
+      await auth.login(email.trim(), password.trim())
       notifications.success("Logged in successfully")
-      goto(BUILDER_URLS.WORKSPACES)
+      $goto(BUILDER_URLS.WORKSPACES)
     } catch (err) {
-      notifications.error(err.message ? err.message : "Something went wrong")
+      notifications.error(getErrorMessage(err) || "Something went wrong")
     }
   }
 
@@ -105,14 +124,14 @@
     }
   })
 
-  const handleKeydown = evt => {
+  const handleKeydown = (evt: KeyboardEvent) => {
     if (evt.key === "Enter") {
       acceptInvite()
     }
   }
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} />
 {#if loaded}
   <div class="page-container">
     <div class="content">
@@ -126,109 +145,38 @@
 
         <Layout gap="S" noPadding>
           <FancyForm bind:this={form}>
-            <FancyInput
-              label="Email"
-              value={formData.email}
-              disabled={true}
-              error={errors.email}
-            />
+            <FancyInput label="Email" value={email} disabled={true} />
             <FancyInput
               label="First name"
-              value={formData.firstName}
-              on:change={e => {
-                formData = {
-                  ...formData,
-                  firstName: e.detail,
-                }
+              bind:value={firstName}
+              validate={value => {
+                firstNameError = value ? null : "Please enter your first name"
+                return firstNameError
               }}
-              validate={() => {
-                let fieldError = {
-                  firstName: !formData.firstName
-                    ? "Please enter your first name"
-                    : undefined,
-                }
-
-                errors = handleError({ ...errors, ...fieldError })
-              }}
-              error={errors.firstName}
+              error={firstNameError}
               disabled={onboarding}
             />
             <FancyInput
               label="Last name (optional)"
-              value={formData.lastName}
-              on:change={e => {
-                formData = {
-                  ...formData,
-                  lastName: e.detail,
-                }
-              }}
+              bind:value={lastName}
               disabled={onboarding}
             />
             {#if !$organisation.isSSOEnforced}
               <FancyInput
                 label="Password"
-                value={formData.password}
+                bind:value={password}
                 type="password"
-                on:change={e => {
-                  formData = {
-                    ...formData,
-                    password: e.detail,
-                  }
-                }}
                 validateOn="blur"
-                validate={() => {
-                  let fieldError = {}
-
-                  function validatePassword() {
-                    if (!formData.password) {
-                      return "Please enter a password"
-                    } else {
-                      const result = validatePasswordPolicy({
-                        password: formData.password,
-                        policy: passwordPolicy,
-                      })
-                      return result.valid ? undefined : result.error
-                    }
-                  }
-                  fieldError["password"] = validatePassword()
-
-                  fieldError["confirmationPassword"] =
-                    !passwordsMatch(
-                      formData.password,
-                      formData.confirmationPassword
-                    ) && formData.confirmationPassword
-                      ? "Passwords must match"
-                      : undefined
-
-                  errors = handleError({ ...errors, ...fieldError })
-                }}
-                error={errors.password}
+                validate={validatePassword}
+                error={passwordError}
                 disabled={onboarding}
               />
               <FancyInput
                 label="Repeat password"
-                value={formData.confirmationPassword}
+                bind:value={confirmationPassword}
                 type="password"
-                on:change={e => {
-                  formData = {
-                    ...formData,
-                    confirmationPassword: e.detail,
-                  }
-                }}
-                validate={() => {
-                  let fieldError = {
-                    confirmationPassword:
-                      !passwordsMatch(
-                        formData.password,
-                        formData.confirmationPassword
-                      ) && formData.password
-                        ? "Passwords must match"
-                        : undefined,
-                  }
-
-                  errors = handleError({ ...errors, ...fieldError })
-                }}
-                error={errors.confirmationPassword}
+                validate={validateConfirmation}
+                error={confirmationError}
                 disabled={onboarding}
               />
             {/if}
@@ -237,7 +185,10 @@
         <div>
           <Button
             size="L"
-            disabled={Object.keys(errors).length > 0 || onboarding}
+            disabled={!!firstNameError ||
+              !!passwordError ||
+              !!confirmationError ||
+              onboarding}
             cta
             on:click={acceptInvite}
           >

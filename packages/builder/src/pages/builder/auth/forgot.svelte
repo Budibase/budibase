@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
   import {
     notifications,
     Button,
@@ -17,26 +17,23 @@
 
   $goto
 
-  let email = ""
-  let form
-  let error
-  let submitted = false
+  let email = $state("")
+  let form = $state<FancyForm>()
+  let submitted = $state(false)
 
-  $: translationOverrides = (() => {
+  const translationOverrides = $derived.by(() => {
     if (!$translations.loaded) {
       return {}
     }
     const locale = $translations.config.defaultLocale
     return $translations.config.locales[locale]?.overrides ?? {}
-  })()
-  $: forgotLabels = resolveTranslationGroup(
-    "forgotPassword",
-    translationOverrides
+  })
+  const forgotLabels = $derived(
+    resolveTranslationGroup("forgotPassword", translationOverrides)
   )
 
   async function forgot() {
-    form.validate()
-    if (error) {
+    if (!form?.validate()) {
       return
     }
     submitted = true
@@ -61,8 +58,6 @@
   })
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<!-- svelte-ignore a11y-click-events-have-key-events -->
 <div class="page-container">
   <div class="content">
     <Layout gap="S" noPadding>
@@ -70,9 +65,14 @@
       <span class="heading-wrap">
         <Heading size="M">
           <div class="heading-content">
-            <span class="back-chev" on:click={() => $goto("../")}>
+            <button
+              type="button"
+              aria-label="Back"
+              class="back-chev"
+              onclick={() => $goto("../")}
+            >
               <Icon name="caret-left" size="XL" />
-            </span>
+            </button>
             {forgotLabels.heading}
           </div>
         </Heading>
@@ -87,28 +87,14 @@
         <FancyForm bind:this={form}>
           <FancyInput
             label={forgotLabels.emailLabel}
-            value={email}
-            on:change={e => {
-              email = e.detail
-            }}
-            validate={() => {
-              if (!email) {
-                return forgotLabels.emailError
-              }
-              return null
-            }}
-            {error}
+            bind:value={email}
+            validate={value => (value ? null : forgotLabels.emailError)}
             disabled={submitted}
           />
         </FancyForm>
       </Layout>
       <div>
-        <Button
-          size="L"
-          disabled={!email || error || submitted}
-          cta
-          on:click={forgot}
-        >
+        <Button size="L" disabled={!email || submitted} cta on:click={forgot}>
           {forgotLabels.submit}
         </Button>
       </div>
@@ -133,6 +119,10 @@
     width: 46px;
   }
   .back-chev {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
     display: inline-block;
     cursor: pointer;
     margin-left: -5px;
