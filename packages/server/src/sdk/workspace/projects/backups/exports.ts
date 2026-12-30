@@ -45,7 +45,6 @@ import { exportProjectData } from "./data"
 import { readProjectPackageFiles } from "./files"
 import { exportProjectPermissions } from "./permissions"
 import { exportProjectRestTemplates } from "./restTemplates"
-import { doWithProjectAssignmentsLock } from "../lock"
 import {
   fetchAssignedProjectDocs,
   hasProject,
@@ -352,76 +351,46 @@ export async function exportProject(
     throw new Error("Could not determine workspace for Project export")
   }
 
-  const snapshot = await doWithProjectAssignmentsLock(async () => {
-    const project = await sdk.projects.get(projectId)
-    if (!project) {
-      throw new Error(`Project '${projectId}' not found`)
-    }
+  const project = await sdk.projects.get(projectId)
+  if (!project) {
+    throw new Error(`Project '${projectId}' not found`)
+  }
 
-    const graph = await sdk.resources.getResourcesInfo({
-      includeDatasourceQueries: true,
-    })
-    const projectDependencies = graph[projectId]?.dependencies || []
-    const [agents, workspaceApps, directMembers] = await Promise.all([
-      sdk.ai.agents.fetch(),
-      sdk.workspaceApps.fetch(),
-      getDirectMembers(projectId),
-    ])
-    const excludedDependencies = await getExcludedDependencies({
-      projectId,
-      directMembers,
-      graph,
-    })
-    const typeByResourceId = new Map(
-      projectDependencies.map(resource => [resource.id, resource.type])
-    )
-    const docsToExport = projectDependencies.map(resource => resource.id)
-    const exportedDocs = docsToExport.length
-      ? await context.getWorkspaceDB().getMultiple<AnyDocument>(docsToExport, {
-          allowMissing: false,
-        })
-      : []
-    const permissions = await exportProjectPermissions({
-      resources: exportedDocs.map(doc => ({
-        resourceType: typeByResourceId.get(doc._id!)!,
-        doc,
-      })),
-    })
-    const restTemplates = await exportProjectRestTemplates({
-      datasources: exportedDocs.filter(
-        doc => typeByResourceId.get(doc._id!) === ResourceType.DATASOURCE
-      ) as Datasource[],
-    })
-
-    return {
-      agents,
-      directMembers,
-      docsToExport,
-      excludedDependencies,
-      exportedDocs,
-      graph,
-      project,
-      permissions,
-      restTemplates,
-      projectDependencies,
-      typeByResourceId,
-      workspaceApps,
-    }
+  const graph = await sdk.resources.getResourcesInfo({
+    includeDatasourceQueries: true,
   })
-  const {
-    agents,
+  const projectDependencies = graph[projectId]?.dependencies || []
+  const [agents, workspaceApps, directMembers] = await Promise.all([
+    sdk.ai.agents.fetch(),
+    sdk.workspaceApps.fetch(),
+    getDirectMembers(projectId),
+  ])
+  const excludedDependencies = await getExcludedDependencies({
+    projectId,
     directMembers,
-    docsToExport,
-    excludedDependencies,
-    exportedDocs,
     graph,
-    project,
-    permissions,
-    restTemplates,
-    projectDependencies,
-    typeByResourceId,
-    workspaceApps,
-  } = snapshot
+  })
+  const typeByResourceId = new Map(
+    projectDependencies.map(resource => [resource.id, resource.type])
+  )
+  const docsToExport = projectDependencies.map(resource => resource.id)
+  const exportedDocs = docsToExport.length
+    ? await context.getWorkspaceDB().getMultiple<AnyDocument>(docsToExport, {
+        allowMissing: false,
+      })
+    : []
+  const permissions = await exportProjectPermissions({
+    resources: exportedDocs.map(doc => ({
+      resourceType: typeByResourceId.get(doc._id!)!,
+      doc,
+    })),
+  })
+  const restTemplates = await exportProjectRestTemplates({
+    datasources: exportedDocs.filter(
+      doc => typeByResourceId.get(doc._id!) === ResourceType.DATASOURCE
+    ) as Datasource[],
+  })
+
   const exportedAgentIds = new Set(
     projectDependencies
       .filter(resource => resource.type === ResourceType.AGENT)

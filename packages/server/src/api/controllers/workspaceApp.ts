@@ -42,7 +42,7 @@ export async function fetch(ctx: Ctx<void, FetchWorkspaceAppResponse>) {
   }
 }
 
-async function duplicateUnlocked(
+export async function duplicate(
   ctx: Ctx<void, InsertWorkspaceAppResponse, { id: string }>
 ) {
   const { id } = ctx.params
@@ -56,12 +56,6 @@ async function duplicateUnlocked(
   ctx.message = `App ${workspaceApp.name} duplicated successfully.`
   ctx.body = { workspaceApp: toWorkspaceAppResponse(duplicatedApp) }
   ctx.status = 201
-}
-
-export async function duplicate(
-  ctx: Ctx<void, InsertWorkspaceAppResponse, { id: string }>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => duplicateUnlocked(ctx))
 }
 
 export async function find(

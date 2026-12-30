@@ -57,7 +57,7 @@ export async function checkForColumnUpdates(
   columnRename?: RenameColumn
 ) {
   const db = context.getWorkspaceDB()
-  let updatedRows = []
+  let updatedRows: Row[] | undefined
   let deletedColumns: any = []
   if (oldTable && oldTable.schema && updatedTable.schema) {
     deletedColumns = Object.keys(oldTable.schema).filter(
@@ -293,56 +293,53 @@ export async function importInternalTableRows({
     }
   }
 
-  return await sdk.projects.doWithProjectAssignmentsLock(async () => {
-    const currentTable = await db.get<Table>(tableId)
-    // Schema saves can finish their row cleanup while this import is writing.
-    // Repair only this import's rows under the schema-save lock.
-    const reconciledSchema = await reconcileImportedRows({
-      importedTable: { ...importedTable, schema: importedSchema },
-      currentTable,
-      rows: importedRows,
-    })
-    let schemaChanged = false
-    for (const [name, importedColumn] of Object.entries(reconciledSchema)) {
-      const currentColumn = currentTable.schema[name]
-      if (
-        (importedColumn.type !== FieldType.OPTIONS &&
-          importedColumn.type !== FieldType.ARRAY) ||
-        currentColumn?.type !== importedColumn.type
-      ) {
-        continue
-      }
-      const existingValues = currentColumn.constraints?.inclusion || []
-      const addedValues = (importedColumn.constraints?.inclusion || []).filter(
-        value => !existingValues.includes(value)
-      )
-      if (addedValues.length) {
-        currentColumn.constraints = {
-          ...currentColumn.constraints,
-          inclusion: [...new Set([...existingValues, ...addedValues])].sort(),
-        }
-        schemaChanged = true
-      }
-    }
-    if (!schemaChanged) {
-      return currentTable
-    }
-    const { table: savedTable } = await sdk.tables.internal.save(currentTable, {
-      tableId,
-      userId,
-    })
-    return savedTable
+  const currentTable = await db.get<Table>(tableId)
+  // Schema saves can finish their row cleanup while this import is writing.
+  const reconciledSchema = await reconcileImportedRows({
+    importedTable: { ...importedTable, schema: importedSchema },
+    currentTable,
+    rowIds: importedRows.map(row => row._id!),
   })
+  let schemaChanged = false
+  for (const [name, importedColumn] of Object.entries(reconciledSchema)) {
+    const currentColumn = currentTable.schema[name]
+    if (
+      (importedColumn.type !== FieldType.OPTIONS &&
+        importedColumn.type !== FieldType.ARRAY) ||
+      currentColumn?.type !== importedColumn.type
+    ) {
+      continue
+    }
+    const existingValues = currentColumn.constraints?.inclusion || []
+    const addedValues = (importedColumn.constraints?.inclusion || []).filter(
+      value => !existingValues.includes(value)
+    )
+    if (addedValues.length) {
+      currentColumn.constraints = {
+        ...currentColumn.constraints,
+        inclusion: [...new Set([...existingValues, ...addedValues])].sort(),
+      }
+      schemaChanged = true
+    }
+  }
+  if (!schemaChanged) {
+    return currentTable
+  }
+  const { table: savedTable } = await sdk.tables.internal.save(currentTable, {
+    tableId,
+    userId,
+  })
+  return savedTable
 }
 
 export async function reconcileImportedRows({
   importedTable,
   currentTable,
-  rows,
+  rowIds,
 }: {
   importedTable: Table
   currentTable: Table
-  rows: Row[]
+  rowIds: string[]
 }) {
   const renames = (currentTable.pendingColumnRenames || []).slice(
     importedTable.pendingColumnRenames?.length || 0
@@ -365,7 +362,6 @@ export async function reconcileImportedRows({
   }
 
   const db = context.getWorkspaceDB()
-  let rowIds = rows.map(row => row._id!)
   for (let attempt = 0; attempt < 3 && rowIds.length; attempt++) {
     const persistedRows = await db.getMultiple<Row>(rowIds, {
       allowMissing: true,
@@ -474,7 +470,7 @@ class TableSaveFunctions {
   userId?: string
   oldTable?: Table
   importRows?: Row[]
-  rows: Row[]
+  rows?: Row[]
 
   constructor({
     userId,
@@ -489,8 +485,6 @@ class TableSaveFunctions {
     this.userId = userId
     this.oldTable = oldTable
     this.importRows = importRows
-    // any rows that need updated
-    this.rows = []
   }
 
   // before anything is done
@@ -509,7 +503,7 @@ class TableSaveFunctions {
       this.oldTable,
       columnRename
     )
-    this.rows = this.rows.concat(response.rows)
+    this.rows = response.rows
     return table
   }
 

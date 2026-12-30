@@ -272,27 +272,21 @@ export async function save(ctx: UserCtx<SaveQueryRequest, SaveQueryResponse>) {
     ctx.throw(400, "Invalid query name")
   }
 
-  const { eventFn, projectAssignment } = await sdk.projects.saveQuery({
-    query,
-    save: existingQuery => saveQuery({ query, existingQuery }),
-  })
+  const { eventFn, projectAssignment } = await sdk.projects.saveQuery(() =>
+    saveQuery(query)
+  )
   await eventFn()
   ctx.body = { ...query, projectAssignment }
 }
 
-const saveQuery = async ({
-  query,
-  existingQuery,
-}: {
-  query: Query
-  existingQuery?: Query
-}) => {
+const saveQuery = async (query: Query) => {
   const db = context.getWorkspaceDB()
   const datasource = await sdk.datasources.get(query.datasourceId)
 
   let eventFn
+  let existingQuery: Query | undefined
   let existingDatasource = datasource
-  if (!existingQuery) {
+  if (!query._id && !query._rev) {
     query._id = generateQueryID(query.datasourceId)
     // flag to state whether the default bindings are empty strings (old behaviour) or null
     query.nullDefaultSupport = true
@@ -300,13 +294,17 @@ const saveQuery = async ({
   } else {
     // check if flag has previously been set, don't let it change
     // allow it to be explicitly set to false via API incase this is ever needed
-    if (existingQuery._rev !== query._rev) {
+    const persistedQuery = await db.get<Query>(query._id)
+    if (persistedQuery._rev !== query._rev) {
       throw new HTTPError("Query revision does not match.", 409)
     }
-    if (existingQuery.datasourceId !== datasource._id) {
-      existingDatasource = await sdk.datasources.get(existingQuery.datasourceId)
+    existingQuery = persistedQuery
+    if (persistedQuery.datasourceId !== datasource._id) {
+      existingDatasource = await sdk.datasources.get(
+        persistedQuery.datasourceId
+      )
     }
-    if (existingQuery.nullDefaultSupport && query.nullDefaultSupport == null) {
+    if (persistedQuery.nullDefaultSupport && query.nullDefaultSupport == null) {
       query.nullDefaultSupport = true
     }
     eventFn = () => events.query.updated(datasource, query)

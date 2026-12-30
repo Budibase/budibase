@@ -43,21 +43,20 @@ export async function save(
   const isCreation = !screen._id
   const { savedScreen, projectAssignment } = await sdk.projects.saveScreen({
     screen,
-    afterSave: async () => {
-      if (screen.routing.homeScreen) {
-        await sdk.screens.ensureHomepageUniqueness(screen)
-      }
-
-      if (navigationLinkLabel && isCreation) {
-        await sdk.navigation.addLink({
-          label: navigationLinkLabel,
-          url: screen.routing.route,
-          roleId: screen.routing.roleId,
-          workspaceAppId: screen.workspaceAppId,
-        })
-      }
-    },
   })
+
+  if (screen.routing.homeScreen) {
+    await sdk.screens.ensureHomepageUniqueness(screen)
+  }
+
+  if (navigationLinkLabel && isCreation) {
+    await sdk.navigation.addLink({
+      label: navigationLinkLabel,
+      url: screen.routing.route,
+      roleId: screen.routing.roleId,
+      workspaceAppId: screen.workspaceAppId,
+    })
+  }
 
   const pluginAdded = await sdk.plugins.addUsedPluginsForScreen(
     screen.props,

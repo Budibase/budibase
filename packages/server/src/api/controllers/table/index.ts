@@ -141,7 +141,7 @@ export async function find(ctx: UserCtx<void, FindTableResponse>) {
   ctx.body = result
 }
 
-async function saveUnlocked(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
+async function persistTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   const table = ctx.request.body
   const renaming = ctx.request.body._rename
 
@@ -192,7 +192,7 @@ async function saveTable(ctx: UserCtx<SaveTableRequest, SaveTableResponse>) {
   ctx.request.body = table
   const result = await sdk.projects.saveTable({
     table,
-    save: () => saveUnlocked(ctx),
+    save: () => persistTable(ctx),
   })
   let { savedTable } = result
   if (rows && !isExternalTable(savedTable)) {
@@ -320,7 +320,7 @@ export async function migrate(
   ctx.body = { message: `Column ${oldColumn} migrated.` }
 }
 
-async function duplicateUnlocked(ctx: UserCtx<void, SaveTableResponse>) {
+export async function duplicate(ctx: UserCtx<void, SaveTableResponse>) {
   const tableId = ctx.params.tableId as string
   const table = await sdk.tables.getTable(tableId)
 
@@ -335,10 +335,6 @@ async function duplicateUnlocked(ctx: UserCtx<void, SaveTableResponse>) {
 
   const processedTable = await processTable(duplicatedTable)
   builderSocket?.emitTableUpdate(ctx, cloneDeep(processedTable))
-}
-
-export async function duplicate(ctx: UserCtx<void, SaveTableResponse>) {
-  await sdk.projects.doWithProjectAssignmentsLock(() => duplicateUnlocked(ctx))
 }
 
 export async function publish(

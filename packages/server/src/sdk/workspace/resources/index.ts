@@ -39,7 +39,6 @@ import { getRowToolNames } from "../../../ai/tools/budibase/rows"
 import { ObjectStoreBuckets } from "../../../constants"
 import { extractTableIdFromRowActionsID, getRowParams } from "../../../db/utils"
 import { getQueryToolBindingsForResource } from "../ai/agents/queryToolReferences"
-import { doWithProjectAssignmentsLock } from "../projects/lock"
 import {
   getProjectIds,
   hasProject,
@@ -1095,10 +1094,7 @@ async function duplicateResourcesToWorkspaceUnlocked({
   copyRows?: boolean
 }) {
   const { documentToCopy, docsToInsert, destinationDb, fromWorkspace } =
-    await doWithProjectAssignmentsLock(
-      () => duplicateResourceDocuments({ resources, toWorkspace }),
-      toWorkspace
-    )
+    await duplicateResourceDocuments({ resources, toWorkspace })
 
   if (copyRows) {
     await duplicateInternalTableRows(

@@ -1,28 +1,11 @@
 import { context, events } from "@budibase/backend-core"
 import { helpers } from "@budibase/shared-core"
-import {
-  type BulkImportResponse,
-  FieldType,
-  JsonFieldSubType,
-  Row,
-  Table,
-} from "@budibase/types"
+import { FieldType, JsonFieldSubType, Row, Table } from "@budibase/types"
 import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import { getRowParams } from "../../../db/utils"
-import * as projectLocks from "../../../sdk/workspace/projects/lock"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { basicTable } from "../../../tests/utilities/structures"
 import { withPublishLock } from "../../controllers/deploy"
-
-jest.mock("../../../sdk/workspace/projects/lock", () => {
-  const actual = jest.requireActual<
-    typeof import("../../../sdk/workspace/projects/lock")
-  >("../../../sdk/workspace/projects/lock")
-  return {
-    ...actual,
-    doWithProjectAssignmentsLock: jest.fn(actual.doWithProjectAssignmentsLock),
-  }
-})
 
 describe("internal table row imports", () => {
   const config = new TestConfiguration()
@@ -252,20 +235,19 @@ describe("internal table row imports", () => {
 
   describe("imports during schema saves", () => {
     it.each(["rename", "delete"] as const)(
-      "reconciles rows inserted after the column %s snapshots existing rows",
+      "reconciles rows inserted or edited after the column %s snapshots existing rows",
       async change => {
         const table = await createTable()
         const { status, ...schema } = table.schema
+        await config.api.row.save(table._id!, {
+          name: "Existing",
+          status: "Done",
+        })
         let snapshotTaken!: () => void
         let releaseSave!: () => void
-        let reconciliationWaiting!: () => void
         const ready = new Promise<void>(resolve => (snapshotTaken = resolve))
         const pending = new Promise<void>(resolve => (releaseSave = resolve))
-        const waiting = new Promise<void>(
-          resolve => (reconciliationWaiting = resolve)
-        )
         let paused = false
-        let rowsInserted = false
         const originalAllDocs = DatabaseImpl.prototype.allDocs
         const allDocs = jest
           .spyOn(DatabaseImpl.prototype, "allDocs")
@@ -281,21 +263,6 @@ describe("internal table row imports", () => {
             }
             return result
           })
-        const actual = jest.requireActual<typeof projectLocks>(
-          "../../../sdk/workspace/projects/lock"
-        )
-        jest
-          .mocked(projectLocks.doWithProjectAssignmentsLock)
-          .mockImplementation(async task => {
-            if (rowsInserted) {
-              reconciliationWaiting()
-            }
-            return await actual.doWithProjectAssignmentsLock(task)
-          })
-        jest.mocked(events.rows.imported).mockImplementationOnce(async () => {
-          rowsInserted = true
-        })
-
         const saving = config.api.table.save({
           ...table,
           ...(change === "rename"
@@ -308,27 +275,25 @@ describe("internal table row imports", () => {
               : {}),
           },
         })
-        let importing: Promise<BulkImportResponse> | undefined
         try {
           await helpers.withTimeout(5000, () => ready)
-          importing = config.api.table.import(table._id!, {
-            rows: [{ name: "Imported", status: "Done" }],
-          })
-          // Let an unprotected import finish against the old schema, or
-          // release the save once reconciliation is waiting for its lock.
           await helpers.withTimeout(5000, () =>
-            Promise.race([importing!, waiting])
+            config.api.table.import(table._id!, {
+              identifierFields: ["name"],
+              rows: [
+                {
+                  name: "Existing",
+                  status: "Done",
+                  description: "Edited during import",
+                },
+                { name: "Imported", status: "Done" },
+              ],
+            })
           )
         } finally {
           releaseSave()
-          try {
-            await Promise.all([saving, importing])
-          } finally {
-            allDocs.mockRestore()
-            jest
-              .mocked(projectLocks.doWithProjectAssignmentsLock)
-              .mockImplementation(actual.doWithProjectAssignmentsLock)
-          }
+          allDocs.mockRestore()
+          await saving
         }
 
         const savedTable = await config.api.table.get(table._id!)
@@ -337,10 +302,21 @@ describe("internal table row imports", () => {
           const result = await context
             .getWorkspaceDB()
             .allDocs<Row>(getRowParams(table._id, null, { include_docs: true }))
-          expect(result.rows).toHaveLength(1)
-          const row = result.rows[0].doc!
-          expect(row.status).toBeUndefined()
-          expect(row.state).toBe(change === "rename" ? "Done" : undefined)
+          const rows = result.rows.map(row => row.doc!)
+          expect(rows).toHaveLength(2)
+          expect(rows).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                name: "Existing",
+                description: "Edited during import",
+              }),
+              expect.objectContaining({ name: "Imported" }),
+            ])
+          )
+          for (const row of rows) {
+            expect(row.status).toBeUndefined()
+            expect(row.state).toBe(change === "rename" ? "Done" : undefined)
+          }
         })
       }
     )

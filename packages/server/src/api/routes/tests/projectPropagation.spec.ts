@@ -14,7 +14,6 @@ import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseI
 import { createAutomationBuilder } from "../../../automations/tests/utilities/AutomationTestBuilder"
 import sdk from "../../../sdk"
 import { withPublishLock } from "../../controllers/deploy"
-import * as projectLock from "../../../sdk/workspace/projects/lock"
 import { getQueryToolBindingsForResource } from "../../../sdk/workspace/ai/agents/queryToolReferences"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { setupDefaultCompletionsAIConfig } from "../../../tests/utilities/aiConfig"
@@ -24,16 +23,6 @@ import {
   basicTable,
   createQueryScreen,
 } from "../../../tests/utilities/structures"
-
-jest.mock("../../../sdk/workspace/projects/lock", () => {
-  const actual = jest.requireActual<
-    typeof import("../../../sdk/workspace/projects/lock")
-  >("../../../sdk/workspace/projects/lock")
-  return {
-    ...actual,
-    doWithProjectAssignmentsLock: jest.fn(actual.doWithProjectAssignmentsLock),
-  }
-})
 
 describe("project dependency propagation", () => {
   const config = new TestConfiguration()
@@ -235,68 +224,6 @@ describe("project dependency propagation", () => {
   }
 
   describe("propagates project ids to dependencies on save", () => {
-    it("saves unassigned resources while the workspace assignment lock is held", async () => {
-      const automation = await config.createAutomation()
-      const { workspaceApp } = await config.api.workspaceApp.create({
-        name: "Unassigned app",
-        url: "/unassigned",
-      })
-      const datasource = await config.api.datasource.create(
-        basicDatasource().datasource
-      )
-      await config.doInContext(config.getDevWorkspaceId(), () =>
-        projectLock.doWithProjectAssignmentsLock(() =>
-          helpers.withTimeout(5000, async () => {
-            await config.api.table.save(basicTable())
-            await config.api.query.save(basicQuery(datasource._id!))
-            await config.api.screen.save(
-              createAutomationButtonScreen({
-                workspaceAppId: workspaceApp._id!,
-                automationId: automation._id!,
-              })
-            )
-            await config.api.workspaceApp.create({
-              name: "Another app",
-              url: "/another-app",
-            })
-          })
-        )
-      )
-      expect(
-        (await config.api.workspaceApp.fetch()).workspaceApps.map(
-          app => app.name
-        )
-      ).toContain("Another app")
-    })
-
-    it("renames an assigned app without waiting for the workspace assignment lock", async () => {
-      const { project } = await config.api.project.create({
-        name: "Operations",
-      })
-      const { workspaceApp } = await config.api.workspaceApp.create({
-        name: "Assigned app",
-        url: "/assigned",
-        projectIds: [project._id],
-      })
-      const { isDefault: _isDefault, ...update } = workspaceApp
-      await config.doInContext(config.getDevWorkspaceId(), () =>
-        projectLock.doWithProjectAssignmentsLock(() =>
-          helpers.withTimeout(5000, () =>
-            config.api.workspaceApp.update({
-              ...update,
-              name: "Renamed",
-            })
-          )
-        )
-      )
-      expect(
-        await config.api.workspaceApp.find(workspaceApp._id!)
-      ).toMatchObject({
-        name: "Renamed",
-        projectIds: [project._id],
-      })
-    })
-
     it("allows other saves during schema discovery and revalidates projects afterwards", async () => {
       const { project } = await config.api.project.create({
         name: "Operations",
@@ -491,19 +418,25 @@ describe("project dependency propagation", () => {
       )
       const automation = await config.createAutomation()
 
-      jest
-        .mocked(projectLock.doWithProjectAssignmentsLock)
-        .mockImplementationOnce(async task => {
+      const create = sdk.screens.create
+      const screens = jest.replaceProperty(sdk, "screens", {
+        ...sdk.screens,
+        create: async screen => {
+          const saved = await create(screen)
           await config.api.project.delete(project._id, project._rev)
-          return await task()
-        })
-
-      await config.api.screen.save(
-        createAutomationButtonScreen({
-          workspaceAppId: workspaceApp._id!,
-          automationId: automation._id!,
-        })
-      )
+          return saved
+        },
+      })
+      try {
+        await config.api.screen.save(
+          createAutomationButtonScreen({
+            workspaceAppId: workspaceApp._id!,
+            automationId: automation._id!,
+          })
+        )
+      } finally {
+        screens.restore()
+      }
       expect(
         (await config.api.automation.get(automation._id!)).projectIds
       ).toBeUndefined()

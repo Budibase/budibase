@@ -11,7 +11,6 @@ import {
 } from "@budibase/types"
 import isEqual from "lodash/isEqual"
 import sdk from "../.."
-import { doWithProjectAssignmentsLock } from "./lock"
 import {
   collectTransitiveResourceDependencies,
   type ResourceDependencyAnalysis,
@@ -50,7 +49,6 @@ export interface SelectiveProjectPropagationInput {
 }
 
 export interface ProjectDependencyChangeInput {
-  lockHeld: boolean
   rootResourceId: string
   currentProjectIds?: string[]
   previousProjectIds?: string[]
@@ -463,7 +461,6 @@ const propagateNewResourceDependencies = async ({
 }
 
 export const propagateProjectDependencyChanges = async ({
-  lockHeld,
   rootResourceId,
   currentProjectIds = [],
   previousProjectIds = [],
@@ -500,36 +497,6 @@ export const propagateProjectDependencyChanges = async ({
     })
   } catch (error) {
     return incompletePropagation({ resourceIds: [rootResourceId], error })
-  }
-  // Ordinary saves only need the lock if they introduce dependencies. Recheck
-  // membership and the graph after waiting so a deletion cannot be undone.
-  if (!lockHeld) {
-    if (
-      !addedProjectIds.length &&
-      !getNewDependencyIds({
-        analysis,
-        rootResourceId,
-        previousResource,
-        savedResource,
-      }).length
-    ) {
-      return { status: "complete" }
-    }
-    return doWithProjectAssignmentsLock(async () => {
-      const current = await context
-        .getWorkspaceDB()
-        .tryGet<ProjectAssignable>(rootResourceId)
-      return propagateProjectDependencyChanges({
-        lockHeld: true,
-        rootResourceId,
-        currentProjectIds: currentProjectIds.filter(id =>
-          current?.projectIds?.includes(id)
-        ),
-        previousProjectIds,
-        previousResource,
-        savedResource,
-      })
-    })
   }
   const { graph } = analysis
 

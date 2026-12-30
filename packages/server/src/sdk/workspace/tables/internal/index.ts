@@ -5,6 +5,7 @@ import {
   FieldType,
   RenameColumn,
   Row,
+  type RowValue,
   Table,
   TableSourceType,
   ViewStatisticsSchema,
@@ -18,6 +19,7 @@ import {
   hasTypeChanged,
   internalTableCleanup,
   mergePendingColumnRenames,
+  reconcileImportedRows,
   TableSaveFunctions,
 } from "../../../../api/controllers/table/utils"
 import { EventType, updateLinks } from "../../../../db/linkedRows"
@@ -181,11 +183,26 @@ export async function save(
   // don't perform any updates until relationships have been
   // checked by the updateLinks function
   const updatedRows = tableSaveFunctions.getUpdatedRows()
-  if (updatedRows && updatedRows.length !== 0) {
-    await db.bulkDocs(updatedRows)
-  }
+  const writes = updatedRows?.length ? await db.bulkDocs(updatedRows) : []
   let result = await db.put(table)
   table._rev = result.rev
+
+  // Imports that finished before the schema write saw the old columns. Check
+  // revisions only on renames and deletions, then repair new or conflicting rows.
+  if (oldTable && updatedRows) {
+    const revisions = new Map(writes.map(write => [write.id, write.rev]))
+    const { rows } = await db.allDocs<RowValue>(
+      getRowParams(table._id!, null, { include_docs: false })
+    )
+    const rowIds = rows
+      .filter(row => revisions.get(row.id) !== row.value.rev)
+      .map(row => row.id)
+    await reconcileImportedRows({
+      importedTable: oldTable,
+      currentTable: table,
+      rowIds,
+    })
+  }
   const savedTable = cloneDeep(table)
 
   table = await tableSaveFunctions.after(table, {

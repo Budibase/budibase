@@ -706,7 +706,7 @@ export async function toggleAgentSlackDeployment(
   ctx.status = 200
 }
 
-async function duplicateAgentUnlocked(
+export async function duplicateAgent(
   ctx: UserCtx<void, CreateAgentResponse, { agentId: string }>
 ) {
   const sourceAgent = await sdk.ai.agents.getOrThrow(ctx.params.agentId)
@@ -717,14 +717,6 @@ async function duplicateAgentUnlocked(
 
   ctx.body = toAgentResponse(duplicated)
   ctx.status = 201
-}
-
-export async function duplicateAgent(
-  ctx: UserCtx<void, CreateAgentResponse, { agentId: string }>
-) {
-  await sdk.projects.doWithProjectAssignmentsLock(() =>
-    duplicateAgentUnlocked(ctx)
-  )
 }
 
 export async function deleteAgent(

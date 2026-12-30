@@ -13,23 +13,12 @@ import {
 import { DatabaseImpl } from "../../../../../backend-core/src/db/couch/DatabaseImpl"
 import { buildExternalTableId } from "../../../integrations/utils"
 import sdk from "../../../sdk"
-import * as projectLock from "../../../sdk/workspace/projects/lock"
 import TestConfiguration from "../../../tests/utilities/TestConfiguration"
 import { setupDefaultCompletionsAIConfig } from "../../../tests/utilities/aiConfig"
 import {
   basicDatasource,
   basicQuery,
 } from "../../../tests/utilities/structures"
-
-jest.mock("../../../sdk/workspace/projects/lock", () => {
-  const actual = jest.requireActual<
-    typeof import("../../../sdk/workspace/projects/lock")
-  >("../../../sdk/workspace/projects/lock")
-  return {
-    ...actual,
-    doWithProjectAssignmentsLock: jest.fn(actual.doWithProjectAssignmentsLock),
-  }
-})
 
 describe("project dependency assignments", () => {
   const config = new TestConfiguration()
@@ -50,7 +39,7 @@ describe("project dependency assignments", () => {
     return workspaceApp
   }
 
-  it("revalidates the project when it is deleted before the assignment callback runs", async () => {
+  it("rejects a project deleted after the assignment preview", async () => {
     const { project } = await config.api.project.create({
       name: "Operations",
     })
@@ -60,12 +49,7 @@ describe("project dependency assignments", () => {
       projectIds: [project._id],
     })
 
-    jest
-      .mocked(projectLock.doWithProjectAssignmentsLock)
-      .mockImplementationOnce(async task => {
-        await config.api.project.delete(project._id, project._rev)
-        return await task()
-      })
+    await config.api.project.delete(project._id, project._rev)
 
     await config.api.project.updateAssignment(
       workspaceApp._id!,
@@ -458,6 +442,40 @@ describe("project dependency assignments", () => {
     expect(
       (await config.api.workspaceApp.find(workspaceApp._id!)).projectIds
     ).toBeUndefined()
+  })
+
+  it("accepts only one assignment when two saves use the same revision", async () => {
+    const workspaceApp = await createApp()
+    const { project: first } = await config.api.project.create({
+      name: "First",
+    })
+    const { project: second } = await config.api.project.create({
+      name: "Second",
+    })
+    const responses = await Promise.all(
+      [first, second].map(async project => {
+        const projectIds = [project._id]
+        const resourceId = workspaceApp._id!
+        const { dependencyFingerprint } =
+          await config.api.project.previewAssignment({ resourceId, projectIds })
+        return config
+          .request!.put(`/api/projects/assignments/${resourceId}`)
+          .set(config.defaultHeaders())
+          .send({
+            resourceRev: workspaceApp._rev,
+            dependencyFingerprint,
+            projectIds,
+            dependencyIds: [],
+          })
+      })
+    )
+    expect(responses.map(response => response.status).sort()).toEqual([
+      200, 409,
+    ])
+    const winner = responses.find(response => response.status === 200)
+    expect(
+      (await config.api.workspaceApp.find(workspaceApp._id!)).projectIds
+    ).toEqual(winner?.body.projectIds)
   })
 
   it("rejects a mismatched root revision", async () => {
