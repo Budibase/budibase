@@ -1,4 +1,5 @@
-<script>
+<script lang="ts">
+  import { onMount } from "svelte"
   import { notifications, FancyButton } from "@budibase/bbui"
   import OidcLogo from "assets/oidc-logo.png"
   import Auth0Logo from "assets/auth0-logo.png"
@@ -7,14 +8,15 @@
   import OneLoginLogo from "assets/onelogin-logo.png"
 
   import { oidc, organisation, auth } from "@/stores/portal"
-  import { onMount } from "svelte"
 
-  export let samePage
-  export let loginWith = "Log in with"
+  interface Props {
+    samePage?: boolean
+    loginWith?: string
+  }
 
-  $: show = $organisation.oidc
+  let { samePage, loginWith = "Log in with" }: Props = $props()
 
-  let preDefinedIcons = {
+  const preDefinedIcons: Record<string, string> = {
     Oidc: OidcLogo,
     Auth0: Auth0Logo,
     Microsoft: MicrosoftLogo,
@@ -30,17 +32,20 @@
     }
   })
 
-  $: oidcLogoImageURL = preDefinedIcons[$oidc.logo] ?? $oidc.logo
-  $: logoSrc = oidcLogoImageURL ?? OidcLogo
+  const logoSrc = $derived.by(() => {
+    const logo = $oidc.logo
+    return logo ? (preDefinedIcons[logo] ?? logo) : OidcLogo
+  })
 </script>
 
-{#if show}
+{#if $organisation.oidc}
   <FancyButton
+    disabled={false}
     icon={logoSrc}
     on:click={() => {
       const url = `/api/global/auth/${$auth.tenantId}/oidc/configs/${$oidc.uuid}`
       if (samePage) {
-        window.location = url
+        window.location.href = url
       } else {
         window.open(url, "_blank")
       }
