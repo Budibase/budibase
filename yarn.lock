@@ -2753,7 +2753,7 @@ __metadata:
     safe-regex: "npm:2.1.1"
     sanitize-s3-objectkey: "npm:0.0.1"
     semver: "npm:^7.5.4"
-    tar: "npm:8.1.6"
+    tar: "npm:8.2.2"
     timekeeper: "npm:2.2.0"
     typescript: "npm:6.0.3"
     undici: "npm:^8.5.0"
@@ -2906,7 +2906,7 @@ __metadata:
     posthog-node: "npm:4.0.1"
     pouchdb: "npm:9.0.0"
     randomstring: "npm:1.1.5"
-    tar: "npm:8.1.6"
+    tar: "npm:8.2.2"
     ts-node: "npm:10.8.1"
     typescript: "npm:6.0.3"
     yaml: "npm:^2.8.3"
@@ -3201,7 +3201,7 @@ __metadata:
     supertest: "npm:6.3.3"
     svelte: "npm:5.59.1"
     swagger-jsdoc: "npm:6.1.0"
-    tar: "npm:8.1.6"
+    tar: "npm:8.2.2"
     timekeeper: "npm:2.2.0"
     tmp: "npm:0.2.7"
     to-json-schema: "npm:0.2.5"
@@ -4278,12 +4278,12 @@ __metadata:
   linkType: hard
 
 "@grpc/grpc-js@npm:^1.10.9, @grpc/grpc-js@npm:^1.11.1":
-  version: 1.14.5
-  resolution: "@grpc/grpc-js@npm:1.14.5"
+  version: 1.14.7
+  resolution: "@grpc/grpc-js@npm:1.14.7"
   dependencies:
     "@grpc/proto-loader": "npm:^0.8.0"
     "@js-sdsl/ordered-map": "npm:^4.4.2"
-  checksum: 10c0/25a44d80127ed166181fc3db25d9815a62081e33331938bdae31830296ec94a1c8ed3ade79fae26642ec3158e97a79936145c680f95c19528ffff334cca491e0
+  checksum: 10c0/9f6dd28237edbd868f4aeb775f2c9f51a57b1b5ed35cc8dad36cd7b1c7d40010abe3bcba525035fea99dbbffa800a2ead88f57f08af2f623c0962861b68a059a
   languageName: node
   linkType: hard
 
@@ -28477,10 +28477,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.1.6":
-  version: 8.1.6
-  resolution: "tar@npm:8.1.6"
-  checksum: 10c0/847b303cc8c59c2f74372e46bbd4379b2742881a153c45c6b0ee23bc697f1e32803f1f90b04ecc3bc1216e9c16c826ee9839df9dbaff84b7ba69f3323ef2547e
+"tar@npm:8.2.2":
+  version: 8.2.2
+  resolution: "tar@npm:8.2.2"
+  checksum: 10c0/9a1e16ef4807cdb84dba9629dd55a23fa96fb1031cc2f6a51df464b58fe70a330c5d7cf9dd52fdd64948a2c996ca1dd7f4373247906637462b1e70f6572a29ba
   languageName: node
   linkType: hard
 
