@@ -162,6 +162,43 @@ describe("screen component validation", () => {
     ).resolves.toBeUndefined()
   })
 
+  describe("editing a customised field", () => {
+    const previousComponent = newComponent({
+      type: library + "/formblock",
+      name: "Form",
+      settings: {
+        dataSource,
+        fields: [{ field: "name", active: true, label: "Original" }],
+      },
+    })
+    it("does not copy settings from a different table", async () => {
+      const settings = {
+        dataSource: { type: "table", tableId: "two", resourceId: "two" },
+        fields: [{ field: "name", active: true }],
+      }
+      const component = { ...previousComponent, ...settings }
+      await validator.validateSettings({
+        component,
+        previousComponent,
+        settings,
+      })
+      expect(component.fields).toEqual(settings.fields)
+    })
+
+    it("rejects extra properties on incoming fields", async () => {
+      const settings = {
+        fields: [{ field: "name", active: false, label: "Override" }],
+      }
+      await expect(
+        validator.validateSettings({
+          component: { ...previousComponent, ...settings },
+          previousComponent,
+          settings,
+        })
+      ).rejects.toThrow("field, active")
+    })
+  })
+
   it.each(["missing", { field: "missing", name: "name", active: true }])(
     "checks existing field %j against a replacement table",
     async field => {

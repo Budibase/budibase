@@ -113,11 +113,13 @@ export const createComponentValidator = ({
 
   const validateSettings = async ({
     component,
+    previousComponent,
     settings,
     creating = false,
     ancestors = [],
   }: {
     component: Component
+    previousComponent?: Component
     creating?: boolean
     ancestors?: Component[]
     settings: Record<string, unknown>
@@ -187,7 +189,23 @@ export const createComponentValidator = ({
           `"${fieldSetting.key}" must be an array of { field, active } or { name, active } objects.`
         )
       }
-      component[fieldSetting.key] = parsed.data
+      const previousFields = previousComponent?.[fieldSetting.key]
+      const previousSource = previousComponent?.[source.key]
+      const savedByColumn = new Map<string, Record<string, unknown>>()
+      if (
+        Array.isArray(previousFields) &&
+        previousSource?.type === "table" &&
+        previousSource.tableId === component[source.key]?.tableId
+      ) {
+        for (const entry of previousFields) {
+          const config = normalizeFieldConfiguration(entry)
+          if (config.field) savedByColumn.set(config.field, config)
+        }
+      }
+      component[fieldSetting.key] = parsed.data.map(field => ({
+        ...savedByColumn.get(field.field),
+        ...field,
+      }))
     }
     const columns = new Set<string>()
     for (const setting of declared) {
