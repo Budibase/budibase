@@ -7,6 +7,7 @@
     workspaceStore,
     workspaceFavouriteStore,
     dataEnvironmentStore,
+    viewsV2,
   } from "@/stores/builder"
   import IntegrationIcon from "@/components/backend/DatasourceNavigator/IntegrationIcon.svelte"
   import {
@@ -17,7 +18,7 @@
     notifications,
     AbsTooltip,
   } from "@budibase/bbui"
-  import { params, url } from "@roxi/routify"
+  import { goto as gotoStore, params, url } from "@roxi/routify"
   import EditViewModal from "./EditViewModal.svelte"
   import EditTableModal from "@/components/backend/TableNavigator/TableNavItem/EditModal.svelte"
   import DeleteConfirmationModal from "@/components/backend/modals/DeleteDataConfirmationModal.svelte"
@@ -33,6 +34,7 @@
 
   $params
   $url
+  $: goto = $gotoStore
 
   const favourites = workspaceFavouriteStore.lookup
 
@@ -167,6 +169,14 @@
           callback: editViewModal?.show,
         },
         {
+          icon: "copy",
+          name: "Duplicate",
+          keyBind: null,
+          visible: view.version === 2,
+          disabled: false,
+          callback: () => duplicateView(view),
+        },
+        {
           icon: "trash",
           name: "Delete",
           keyBind: null,
@@ -180,6 +190,16 @@
         y: e.clientY,
       }
     )
+  }
+
+  const duplicateView = async view => {
+    try {
+      const duplicatedView = await viewsV2.duplicate(view.id)
+      notifications.success(`View ${duplicatedView.name} created`)
+      goto($viewUrl(duplicatedView.id))
+    } catch (error) {
+      notifications.error("Error duplicating view")
+    }
   }
 
   const editOverflowView = async view => {
@@ -365,6 +385,9 @@
           </div>
           <MenuItem icon="pencil" on:click={() => editOverflowView(view)}>
             Edit
+          </MenuItem>
+          <MenuItem icon="copy" on:click={() => duplicateView(view)}>
+            Duplicate
           </MenuItem>
           <MenuItem icon="trash" on:click={() => deleteOverflowView(view)}>
             Delete
