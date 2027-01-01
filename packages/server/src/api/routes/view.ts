@@ -33,6 +33,7 @@ publicRoutes.get(
 builderRoutes
   .get("/api/v2/views", viewController.v2.fetch)
   .post("/api/v2/views", viewController.v2.create)
+  .post("/api/v2/views/:viewId/duplicate", viewController.v2.duplicate)
   .put(`/api/v2/views/:viewId`, viewController.v2.update)
   .delete(`/api/v2/views/:viewId`, viewController.v2.remove)
   .get("/api/views/export", viewController.v1.exportView)

@@ -26,6 +26,22 @@ export class ViewV2API extends TestAPI {
     return resp.data
   }
 
+  duplicate = async (
+    viewId: string,
+    expectations?: Expectations
+  ): Promise<ViewV2> => {
+    const resp = await this._post<{ data: ViewV2 }>(
+      `/api/v2/views/${encodeURIComponent(viewId)}/duplicate`,
+      {
+        expectations: {
+          status: 201,
+          ...expectations,
+        },
+      }
+    )
+    return resp.data
+  }
+
   update = async (
     view: UpdateViewRequest,
     expectations?: Expectations
