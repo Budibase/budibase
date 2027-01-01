@@ -331,13 +331,46 @@ export async function create(
   const view = await pickApi(tableId).create(tableId, viewRequest)
 
   // Set permissions to be the same as the table
-  const tablePerms = await sdk.permissions.getResourcePerms(tableId)
-  await sdk.permissions.setPermissions(view.id, {
-    writeRole: tablePerms[PermissionLevel.WRITE].role,
-    readRole: tablePerms[PermissionLevel.READ].role,
-  })
+  await copyPermissions({ fromId: tableId, toId: view.id })
 
   return view
+}
+
+export async function duplicate(viewId: string): Promise<ViewV2> {
+  const tableId = getTableIdFromViewId(viewId)
+  const table = await sdk.tables.getTable(tableId)
+  const views = table.views || {}
+  const source = Object.values(views)
+    .filter(isV2)
+    .find(view => view.id === viewId)
+  if (!source) {
+    throw new HTTPError(`View ${viewId} not found`, 404)
+  }
+
+  await guardViewSchema(tableId, source)
+  const view = await pickApi(tableId).create(tableId, {
+    ...source,
+    name: helpers.duplicateName(source.name, Object.keys(views)),
+  })
+
+  // The source view can be more restricted than its table
+  await copyPermissions({ fromId: source.id, toId: view.id })
+
+  return view
+}
+
+async function copyPermissions({
+  fromId,
+  toId,
+}: {
+  fromId: string
+  toId: string
+}) {
+  const perms = await sdk.permissions.getResourcePerms(fromId)
+  await sdk.permissions.setPermissions(toId, {
+    writeRole: perms[PermissionLevel.WRITE].role,
+    readRole: perms[PermissionLevel.READ].role,
+  })
 }
 
 export async function update(

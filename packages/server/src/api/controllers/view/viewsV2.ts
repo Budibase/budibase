@@ -15,6 +15,7 @@ import {
   CountDistinctCalculationFieldMetadata,
   CountCalculationFieldMetadata,
   CreateViewResponse,
+  DuplicateViewResponse,
   UpdateViewResponse,
 } from "@budibase/types"
 import { events } from "@budibase/backend-core"
@@ -171,6 +172,21 @@ export async function create(ctx: Ctx<CreateViewRequest, CreateViewResponse>) {
   }
 
   const table = await sdk.tables.getTable(tableId)
+  builderSocket?.emitTableUpdate(ctx, table)
+  gridSocket?.emitViewUpdate(ctx, result)
+}
+
+export async function duplicate(ctx: Ctx<void, DuplicateViewResponse>) {
+  const result = await sdk.views.duplicate(ctx.params.viewId)
+
+  await events.view.created(result)
+
+  ctx.status = 201
+  ctx.body = {
+    data: result,
+  }
+
+  const table = await sdk.tables.getTable(result.tableId)
   builderSocket?.emitTableUpdate(ctx, table)
   gridSocket?.emitViewUpdate(ctx, result)
 }

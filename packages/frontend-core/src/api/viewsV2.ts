@@ -1,6 +1,7 @@
 import {
   CreateViewRequest,
   CreateViewResponse,
+  DuplicateViewResponse,
   PaginatedSearchRowResponse,
   SearchRowResponse,
   SearchViewRowRequest,
@@ -13,6 +14,7 @@ import { BaseAPIClient } from "./types"
 export interface ViewV2Endpoints {
   fetchDefinition: (viewId: string) => Promise<ViewResponseEnriched>
   create: (view: CreateViewRequest) => Promise<CreateViewResponse>
+  duplicate: (viewId: string) => Promise<DuplicateViewResponse>
   update: (view: UpdateViewRequest) => Promise<UpdateViewResponse>
   fetch: <T extends SearchViewRowRequest>(
     viewId: string,
@@ -45,6 +47,16 @@ export const buildViewV2Endpoints = (API: BaseAPIClient): ViewV2Endpoints => ({
     return await API.post({
       url: `/api/v2/views`,
       body: view,
+    })
+  },
+
+  /**
+   * Duplicates a view
+   * @param viewId the ID of the view to duplicate
+   */
+  duplicate: async viewId => {
+    return await API.post({
+      url: `/api/v2/views/${encodeURIComponent(viewId)}/duplicate`,
     })
   },
 

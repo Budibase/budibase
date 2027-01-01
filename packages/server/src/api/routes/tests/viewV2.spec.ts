@@ -2054,6 +2054,105 @@ if (descriptions.length) {
           })
         })
 
+        describe("duplicate", () => {
+          it("copies the view definition under a new name", async () => {
+            const { id, ...definition } = await config.api.viewV2.create({
+              tableId: table._id!,
+              name: generator.guid(),
+              primaryDisplay: "Category",
+              queryUI: {
+                groups: [
+                  {
+                    filters: [
+                      {
+                        operator: BasicOperator.EQUAL,
+                        field: "Category",
+                        value: "food",
+                      },
+                    ],
+                  },
+                ],
+              },
+              sort: {
+                field: "Price",
+                order: SortOrder.DESCENDING,
+                type: SortType.NUMBER,
+              },
+              schema: {
+                id: { visible: true },
+                Price: { visible: false },
+                Category: { visible: true, readonly: true, width: 200 },
+              },
+            })
+            jest.clearAllMocks()
+
+            const duplicated = await config.api.viewV2.duplicate(id)
+
+            expect(duplicated).toEqual({
+              ...definition,
+              id: expect.any(String),
+              name: `${definition.name} 1`,
+            })
+            expect(duplicated.id).not.toEqual(id)
+            expect(events.view.created).toHaveBeenCalledTimes(1)
+
+            expect(await config.api.viewV2.get(duplicated.id)).toEqual({
+              ...(await config.api.viewV2.get(id)),
+              id: duplicated.id,
+              name: duplicated.name,
+            })
+          })
+
+          it("does not overwrite a previous duplicate", async () => {
+            const view = await config.api.viewV2.create({
+              tableId: table._id!,
+              name: `${generator.guid()} (EU)`,
+              schema: { id: { visible: true } },
+            })
+
+            const first = await config.api.viewV2.duplicate(view.id)
+            const second = await config.api.viewV2.duplicate(view.id)
+
+            expect(first.name).toEqual(`${view.name} 1`)
+            expect(second.name).toEqual(`${view.name} 2`)
+          })
+
+          it("keeps the permissions of the source view", async () => {
+            const view = await config.api.viewV2.create({
+              tableId: table._id!,
+              name: generator.guid(),
+              schema: { id: { visible: true } },
+            })
+            await config.api.permission.add({
+              roleId: roles.BUILTIN_ROLE_IDS.POWER,
+              resourceId: view.id,
+              level: PermissionLevel.READ,
+            })
+
+            const duplicated = await config.api.viewV2.duplicate(view.id)
+
+            const { permissions: expected } = await config.api.permission.get(
+              view.id
+            )
+            const { permissions } = await config.api.permission.get(
+              duplicated.id
+            )
+            expect(permissions).toEqual(expected)
+            expect(permissions.read.role).toEqual(roles.BUILTIN_ROLE_IDS.POWER)
+          })
+
+          it("returns not found for an unknown view", async () => {
+            const view = await config.api.viewV2.create({
+              tableId: table._id!,
+              name: generator.guid(),
+              schema: { id: { visible: true } },
+            })
+            await config.api.viewV2.delete(view.id)
+
+            await config.api.viewV2.duplicate(view.id, { status: 404 })
+          })
+        })
+
         describe("delete", () => {
           let view: ViewV2
 

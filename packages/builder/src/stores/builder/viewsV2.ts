@@ -68,6 +68,13 @@ export class ViewV2Store extends DerivedBudiStore<
     return savedView
   }
 
+  async duplicate(viewId: string) {
+    const duplicatedViewResponse = await API.viewV2.duplicate(viewId)
+    const duplicatedView = duplicatedViewResponse.data
+    this.replaceView(duplicatedView.id, duplicatedView)
+    return duplicatedView
+  }
+
   async save(view: UpdateViewRequest) {
     const res = await API.viewV2.update(view)
     const savedView = res?.data

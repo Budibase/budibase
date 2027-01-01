@@ -37,6 +37,24 @@ describe("duplicate", () => {
 
       expect(duplicate).toBe("foo 1")
     })
+
+    it("with special characters", async () => {
+      const names = ["foo (bar)", "foo (bar) 1"]
+      const name = "foo (bar)"
+
+      const duplicate = duplicateName(name, names)
+
+      expect(duplicate).toBe("foo (bar) 2")
+    })
+
+    it("with another name ending in the same way", async () => {
+      const names = ["foo", "foo 1", "foo 2", "my foo 1"]
+      const name = "foo"
+
+      const duplicate = duplicateName(name, names)
+
+      expect(duplicate).toBe("foo 3")
+    })
   })
 })
 
