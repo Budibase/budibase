@@ -1,7 +1,7 @@
 import { generator, structures } from "../../../tests"
 import { DBTestConfiguration, testEnv } from "../../../tests/extra"
 import { ConfigType } from "@budibase/types"
-import env from "../../environment"
+import env, { setEnv } from "../../environment"
 import * as configs from "../configs"
 
 const DEFAULT_URL = "http://localhost:10000"
@@ -177,6 +177,41 @@ describe("configs", () => {
             clientSecret: "test",
           })
         })
+      })
+    })
+  })
+  describe("getSMTPConfig", () => {
+    let resetEnv: () => void
+
+    beforeEach(() => {
+      testEnv.selfHosted()
+    })
+
+    afterEach(() => {
+      resetEnv?.()
+    })
+
+    it("uses a secure connection for the env fallback on port 465", async () => {
+      resetEnv = setEnv({
+        SMTP_FALLBACK_ENABLED: "true",
+        SMTP_HOST: "smtp.example.com",
+        SMTP_PORT: 465,
+      })
+      await config.doInTenant(async () => {
+        const smtp = await configs.getSMTPConfig()
+        expect(smtp?.secure).toBe(true)
+      })
+    })
+
+    it("does not use a secure connection for the env fallback on port 587", async () => {
+      resetEnv = setEnv({
+        SMTP_FALLBACK_ENABLED: "true",
+        SMTP_HOST: "smtp.example.com",
+        SMTP_PORT: 587,
+      })
+      await config.doInTenant(async () => {
+        const smtp = await configs.getSMTPConfig()
+        expect(smtp?.secure).toBe(false)
       })
     })
   })
