@@ -534,7 +534,24 @@
           />
         {/if}
 
-        <div class="onboarding">
+        <div
+          class="onboarding"
+          role="presentation"
+          onmousedown={event => {
+            // Committing a pill on blur can move the radio before mouseup.
+            if (
+              pendingEmailInput.trim() &&
+              event.target instanceof HTMLInputElement
+            ) {
+              event.preventDefault()
+            }
+          }}
+          onclick={event => {
+            if (event.target instanceof HTMLInputElement) {
+              event.target.focus()
+            }
+          }}
+        >
           <Label size="L">Select onboarding</Label>
           <RadioGroup
             bind:value={onboardingType}

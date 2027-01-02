@@ -1,6 +1,6 @@
 <script>
   import CodeMirror from "./codemirror"
-  import { Label } from "@budibase/bbui"
+  import { Label, Modal, ModalContent } from "@budibase/bbui"
   import { onMount, createEventDispatcher } from "svelte"
   import { themeStore } from "@/stores/portal"
   import { Theme } from "@budibase/types"
@@ -20,9 +20,27 @@
   export let mode
   export let editorHeight = 500
   export let editorWidth = 640
+  export let inModal = false
+  export let expandable = false
+  export let modalTitle = "Edit query"
 
   let width
   let height
+  let modal
+
+  export function expand() {
+    modal?.show()
+  }
+
+  const syncExpandedValue = () => {
+    if (!editor || editor.getValue() === value) return
+
+    const selections = editor.listSelections()
+    const { left, top } = editor.getScrollInfo()
+    set(value, mode)
+    editor.setSelections(selections, 0, { scroll: false })
+    editor.scrollTo(left, top)
+  }
 
   // We have to expose set and update methods, rather
   // than making this state-driven through props,
@@ -92,17 +110,20 @@
   }
 
   onMount(() => {
+    const opener = inModal ? document.activeElement : null
     createEditor(mode).then(() => {
-      if (editor) editor.setValue(value || "")
+      if (editor && !inModal) editor.setValue(value || "")
     })
 
     return () => {
       destroyed = true
       if (editor) editor.toTextArea()
+      opener?.focus({ preventScroll: true })
     }
   })
 
-  let first = true
+  // Pop-outs need keyboard focus as soon as the modal opens.
+  let deferMount = !inModal
 
   async function createEditor(mode) {
     if (destroyed || !CodeMirror) return
@@ -110,6 +131,7 @@
     if (editor) editor.toTextArea()
 
     const opts = {
+      autofocus: inModal || undefined,
       lineNumbers,
       lineWrapping: true,
       indentWithTabs: true,
@@ -134,7 +156,7 @@
 
     // Creating a text editor is a lot of work, so we yield
     // the main thread for a moment. This helps reduce jank
-    if (first) await sleep(50)
+    if (deferMount) await sleep(50)
 
     if (destroyed) return
 
@@ -146,7 +168,7 @@
 
     editor.on("change", instance => {
       if (!updating_externally) {
-        const value = instance.getValue()
+        value = instance.getValue()
         dispatch("change", { value })
       }
     })
@@ -163,10 +185,10 @@
     //   })
     // })
 
-    if (first) await sleep(50)
+    if (deferMount) await sleep(50)
     editor.refresh()
 
-    first = false
+    deferMount = false
   }
 
   function sleep(ms) {
@@ -182,6 +204,31 @@
 >
   <textarea tabindex="0" bind:this={refs.editor} readonly {value}></textarea>
 </div>
+
+{#if expandable}
+  <Modal bind:this={modal} on:hide={syncExpandedValue}>
+    <ModalContent
+      size="XL"
+      title={modalTitle}
+      showConfirmButton={false}
+      showCancelButton={false}
+    >
+      <svelte:self
+        {mode}
+        {readOnly}
+        {lineNumbers}
+        {tab}
+        {value}
+        editorHeight={Math.max(300, Math.min(window.innerHeight - 250, 650))}
+        inModal
+        on:change={({ detail }) => {
+          value = detail.value
+          dispatch("change", detail)
+        }}
+      />
+    </ModalContent>
+  </Modal>
+{/if}
 
 <style>
   textarea {

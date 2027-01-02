@@ -2726,7 +2726,7 @@ __metadata:
     ioredis: "npm:5.3.2"
     ioredis-mock: "npm:8.13.1"
     ip-address: "npm:10.7.5"
-    jest: "catalog:"
+    jest: "npm:^30.5.2"
     joi: "npm:18.3.1"
     jsonwebtoken: "npm:9.0.2"
     knex: "npm:2.4.2"
@@ -2753,9 +2753,9 @@ __metadata:
     safe-regex: "npm:2.1.1"
     sanitize-s3-objectkey: "npm:0.0.1"
     semver: "npm:^7.5.4"
-    tar: "npm:8.0.5"
+    tar: "npm:8.1.6"
     timekeeper: "npm:2.2.0"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     undici: "npm:^8.5.0"
     uuid: "npm:^14.0.0"
   languageName: unknown
@@ -2810,17 +2810,17 @@ __metadata:
     "@spectrum-css/typography": "npm:3.0.1"
     "@spectrum-css/underlay": "npm:2.0.9"
     "@spectrum-css/vars": "npm:3.0.1"
-    "@sveltejs/vite-plugin-svelte": "catalog:"
+    "@sveltejs/vite-plugin-svelte": "npm:^6.1.3"
     "@types/sanitize-html": "npm:^2.13.0"
     atrament: "npm:^4.3.0"
     dayjs: "npm:^1.10.8"
     easymde: "npm:^2.16.1"
     nanoid: "npm:6.0.2"
-    sanitize-html: "npm:^2.13.0"
-    svelte: "catalog:"
+    sanitize-html: "npm:^2.18.2"
+    svelte: "npm:5.59.1"
     svelte-portal: "npm:^2.2.1"
-    typescript: "catalog:"
-    vite: "catalog:"
+    typescript: "npm:6.0.3"
+    vite: "npm:7.3.8"
     vite-plugin-css-injected-by-js: "npm:3.5.2"
     vitest: "npm:^5.0.0"
   languageName: unknown
@@ -2850,7 +2850,7 @@ __metadata:
     "@roxi/routify": "npm:2.18.19"
     "@spectrum-css/page": "npm:^3.0.1"
     "@spectrum-css/vars": "npm:^3.0.1"
-    "@sveltejs/vite-plugin-svelte": "catalog:"
+    "@sveltejs/vite-plugin-svelte": "npm:^6.1.3"
     "@testing-library/jest-dom": "npm:6.4.2"
     "@testing-library/svelte": "npm:^5.2.8"
     "@types/sanitize-html": "npm:^2.13.0"
@@ -2866,16 +2866,16 @@ __metadata:
     posthog-js: "npm:^1.118.0"
     remixicon: "npm:2.5.0"
     resize-observer-polyfill: "npm:^1.5.1"
-    sanitize-html: "npm:^2.13.0"
-    svelte: "catalog:"
-    svelte-check: "catalog:"
+    sanitize-html: "npm:^2.18.2"
+    svelte: "npm:5.59.1"
+    svelte-check: "npm:^4.4.8"
     svelte-dnd-action: "npm:^0.9.64"
     svelte-loading-spinners: "npm:^0.3.6"
     svelte-portal: "npm:^2.2.1"
     to-json-schema: "npm:0.2.5"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     uuid: "npm:^14.0.0"
-    vite: "catalog:"
+    vite: "npm:7.3.8"
     vite-plugin-static-copy: "npm:^3.1.2"
     vitest: "npm:^5.0.0"
     yup: "npm:^0.32.11"
@@ -2906,9 +2906,9 @@ __metadata:
     posthog-node: "npm:4.0.1"
     pouchdb: "npm:9.0.0"
     randomstring: "npm:1.1.5"
-    tar: "npm:8.0.5"
+    tar: "npm:8.1.6"
     ts-node: "npm:10.8.1"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     yaml: "npm:^2.8.3"
   bin:
     budi: dist/index.js
@@ -2935,7 +2935,7 @@ __metadata:
     "@spectrum-css/typography": "npm:3.0.1"
     "@spectrum-css/vars": "npm:3.0.1"
     "@svelte-put/qr": "npm:^1.2.1"
-    "@sveltejs/vite-plugin-svelte": "catalog:"
+    "@sveltejs/vite-plugin-svelte": "npm:^6.1.3"
     apexcharts: "npm:^3.48.0"
     dayjs: "npm:^1.10.8"
     downloadjs: "npm:1.4.7"
@@ -2943,14 +2943,14 @@ __metadata:
     html5-qrcode: "npm:^2.3.8"
     jsbarcode: "npm:^3.11.6"
     leaflet: "npm:^1.9.4"
-    sanitize-html: "npm:^2.13.0"
+    sanitize-html: "npm:^2.18.2"
     screenfull: "npm:^6.0.1"
-    svelte: "catalog:"
-    svelte-check: "catalog:"
+    svelte: "npm:5.59.1"
+    svelte-check: "npm:^4.4.8"
     svelte-legacy: "npm:svelte@4.2.20"
     svelte-spa-router: "npm:^4.0.1"
-    typescript: "catalog:"
-    vite: "catalog:"
+    typescript: "npm:6.0.3"
+    vite: "npm:7.3.8"
     vite-plugin-css-injected-by-js: "npm:3.5.2"
     vitest: "npm:^5.0.0"
   languageName: unknown
@@ -2964,16 +2964,16 @@ __metadata:
     "@budibase/bbui": "workspace:^"
     "@budibase/shared-core": "workspace:^"
     "@budibase/types": "workspace:^"
-    "@sveltejs/vite-plugin-svelte": "catalog:"
+    "@sveltejs/vite-plugin-svelte": "npm:^6.1.3"
     ai: "npm:^7.0.181"
     dayjs: "npm:^1.10.8"
     highlight.js: "npm:^11.11.1"
     lodash: "npm:4.18.1"
     socket.io-client: "npm:^4.8.4"
-    svelte: "catalog:"
-    svelte-check: "catalog:"
-    typescript: "catalog:"
-    vite: "catalog:"
+    svelte: "npm:5.59.1"
+    svelte-check: "npm:^4.4.8"
+    typescript: "npm:6.0.3"
+    vite: "npm:7.3.8"
     vitest: "npm:^5.0.0"
     zod: "npm:^4.2.1"
   languageName: unknown
@@ -3044,7 +3044,7 @@ __metadata:
     bull: "npm:4.10.1"
     dd-trace: "npm:5.131.1"
     isolated-vm: "npm:^7.0.2"
-    jest: "catalog:"
+    jest: "npm:^30.5.2"
     jsonwebtoken: "npm:9.0.2"
     koa: "npm:3.3.1"
     lru-cache: "npm:^7.14.1"
@@ -3055,7 +3055,7 @@ __metadata:
     scim2-parse-filter: "npm:^0.2.8"
     timekeeper: "npm:^2.2.0"
     ts-node: "npm:10.8.1"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     zod: "npm:^4.2.1"
   languageName: unknown
   linkType: soft
@@ -3106,6 +3106,7 @@ __metadata:
     "@google-cloud/firestore": "npm:7.8.0"
     "@koa/cors": "npm:5.0.0"
     "@koa/router": "npm:15.6.0"
+    "@modelcontextprotocol/sdk": "npm:^1.32.2"
     "@slack/types": "npm:^2.21.0"
     "@slack/web-api": "npm:^7.15.0"
     "@socket.io/redis-adapter": "npm:^8.2.1"
@@ -3147,7 +3148,7 @@ __metadata:
     dd-trace: "npm:5.131.1"
     docker-compose: "npm:1.2.0"
     dotenv: "npm:8.2.0"
-    esbuild: "catalog:"
+    esbuild: "npm:^0.28.1"
     execa: "npm:^5.1.1"
     extract-zip: "npm:^2.0.1"
     global-agent: "npm:3.0.0"
@@ -3159,12 +3160,12 @@ __metadata:
     ioredis: "npm:5.3.2"
     ioredis-mock: "npm:8.13.1"
     isolated-vm: "npm:^7.0.2"
-    jest: "catalog:"
+    jest: "npm:^30.5.2"
     jest-extended: "npm:^4.0.2"
     jest-mock: "npm:^30.0.5"
     jest-openapi: "npm:0.14.2"
     joi: "npm:18.3.1"
-    js-yaml: "npm:5.6.1"
+    js-yaml: "npm:5.6.2"
     jsonschema: "npm:1.4.0"
     jsonwebtoken: "npm:9.0.2"
     knex: "npm:2.4.2"
@@ -3198,14 +3199,14 @@ __metadata:
     socket.io: "npm:4.8.4"
     socket.io-adapter: "npm:~2.5.2"
     supertest: "npm:6.3.3"
-    svelte: "catalog:"
+    svelte: "npm:5.59.1"
     swagger-jsdoc: "npm:6.1.0"
-    tar: "npm:8.0.5"
+    tar: "npm:8.1.6"
     timekeeper: "npm:2.2.0"
     tmp: "npm:0.2.7"
     to-json-schema: "npm:0.2.5"
     ts-node: "npm:10.8.1"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     undici: "npm:^8.5.0"
     uuid: "npm:^14.0.0"
     validate.js: "npm:0.13.1"
@@ -3223,10 +3224,10 @@ __metadata:
     "@budibase/types": "workspace:^"
     "@types/sanitize-html": "npm:^2.13.0"
     cron-validate: "npm:1.4.5"
-    jest: "catalog:"
+    jest: "npm:^30.5.2"
     rimraf: "npm:3.0.2"
-    sanitize-html: "npm:2.18.1"
-    typescript: "catalog:"
+    sanitize-html: "npm:^2.18.2"
+    typescript: "npm:6.0.3"
   languageName: unknown
   linkType: soft
 
@@ -3246,11 +3247,11 @@ __metadata:
     dayjs: "npm:^1.10.8"
     doctrine: "npm:^3.0.0"
     handlebars: "npm:4.7.10"
-    jest: "catalog:"
+    jest: "npm:^30.5.2"
     marked: "npm:^4.0.10"
     rollup: "npm:4.59.0"
     rollup-plugin-polyfill-node: "npm:^0.13.0"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
   languageName: unknown
   linkType: soft
 
@@ -3268,7 +3269,7 @@ __metadata:
     openai: "npm:6.32.0"
     rimraf: "npm:3.0.2"
     scim-patch: "npm:^0.9.1"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     zod: "npm:^4.2.1"
   languageName: unknown
   linkType: soft
@@ -3309,7 +3310,7 @@ __metadata:
     http-graceful-shutdown: "npm:^3.1.12"
     ical-generator: "npm:4.1.0"
     isolated-vm: "npm:^7.0.2"
-    jest: "catalog:"
+    jest: "npm:^30.5.2"
     joi: "npm:18.3.1"
     jsonwebtoken: "npm:9.0.2"
     keygrip: "npm:~1.1.0"
@@ -3335,7 +3336,7 @@ __metadata:
     superagent: "npm:^10.1.1"
     supertest: "npm:6.3.3"
     timekeeper: "npm:2.2.0"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     uuid: "npm:^14.0.0"
     yaml: "npm:^2.8.3"
   languageName: unknown
@@ -4364,6 +4365,15 @@ __metadata:
   dependencies:
     "@hapi/hoek": "npm:^11.0.2"
   checksum: 10c0/5a0079805e9a542bdb852912ce6ed3221ddd0a58569354b3900e165faabe50fb1d2d488067db97c494194835684b055828b6267be3064ac42cf2ce28db02edfc
+  languageName: node
+  linkType: hard
+
+"@hono/node-server@npm:^1.19.9 || ^2.0.5":
+  version: 2.1.12
+  resolution: "@hono/node-server@npm:2.1.12"
+  peerDependencies:
+    hono: ^4 || ^5.0.0-0
+  checksum: 10c0/cf114327532e8890ce3d51c5620ae92d899c5a4a6295edf421755899c3bf5a49f727a95f1e41bedf4de1e494ae65e0d27d6161ff878e3ee0937a919e3fd1ea03
   languageName: node
   linkType: hard
 
@@ -5831,6 +5841,39 @@ __metadata:
     "@microsoft/teams.common": "npm:2.3.0"
     qs: "npm:^6.17.1"
   checksum: 10c0/7a337ef2d8bf6739412b6b0e02a12042a475eeeb8649cc30b82c6a77e0b5a3700c9361b04ef7740a8997aad19fa25a0af2600bbcc5d9fade542aa7a1f208a5d1
+  languageName: node
+  linkType: hard
+
+"@modelcontextprotocol/sdk@npm:^1.32.2":
+  version: 1.32.2
+  resolution: "@modelcontextprotocol/sdk@npm:1.32.2"
+  dependencies:
+    "@hono/node-server": "npm:^1.19.9 || ^2.0.5"
+    ajv: "npm:^8.17.1"
+    ajv-formats: "npm:^3.0.1"
+    content-type: "npm:^1.0.5"
+    cors: "npm:^2.8.5"
+    cross-spawn: "npm:^7.0.5"
+    eventsource: "npm:^3.0.2"
+    eventsource-parser: "npm:^3.0.0"
+    express: "npm:^5.2.1"
+    express-rate-limit: "npm:^8.2.1"
+    hono: "npm:^4.11.4"
+    jose: "npm:^6.1.3"
+    json-schema-typed: "npm:^8.0.2"
+    pkce-challenge: "npm:^5.0.0"
+    raw-body: "npm:^3.0.0"
+    zod: "npm:^3.25 || ^4.0"
+    zod-to-json-schema: "npm:^3.25.1"
+  peerDependencies:
+    "@cfworker/json-schema": ^4.1.1
+    zod: ^3.25 || ^4.0
+  peerDependenciesMeta:
+    "@cfworker/json-schema":
+      optional: true
+    zod:
+      optional: false
+  checksum: 10c0/31d045fe1121242ee7871f5fc9d5dc1f2ad622d9a9750fab5c14d1a1da227dd7225b16df0e8f22783356981255b22f5da84d1f74985df264ad79f2f00cc6ac7b
   languageName: node
   linkType: hard
 
@@ -11786,6 +11829,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"ajv-formats@npm:^3.0.1":
+  version: 3.0.1
+  resolution: "ajv-formats@npm:3.0.1"
+  dependencies:
+    ajv: "npm:^8.0.0"
+  peerDependencies:
+    ajv: ^8.0.0
+  peerDependenciesMeta:
+    ajv:
+      optional: true
+  checksum: 10c0/168d6bca1ea9f163b41c8147bae537e67bd963357a5488a1eaf3abe8baa8eec806d4e45f15b10767e6020679315c7e1e5e6803088dfb84efa2b4e9353b83dd0a
+  languageName: node
+  linkType: hard
+
 "ajv@npm:^6.12.4, ajv@npm:^6.14.0":
   version: 6.14.0
   resolution: "ajv@npm:6.14.0"
@@ -14060,7 +14117,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cross-spawn@npm:^7.0.2, cross-spawn@npm:^7.0.3, cross-spawn@npm:^7.0.6":
+"cross-spawn@npm:^7.0.2, cross-spawn@npm:^7.0.3, cross-spawn@npm:^7.0.5, cross-spawn@npm:^7.0.6":
   version: 7.1.2
   resolution: "cross-spawn@npm:7.1.2"
   dependencies:
@@ -14121,15 +14178,6 @@ __metadata:
   version: 1.5.1
   resolution: "css.escape@npm:1.5.1"
   checksum: 10c0/5e09035e5bf6c2c422b40c6df2eb1529657a17df37fda5d0433d722609527ab98090baf25b13970ca754079a0f3161dd3dfc0e743563ded8cfa0749d861c1525
-  languageName: node
-  linkType: hard
-
-"cssesc@npm:^3.0.0":
-  version: 3.0.0
-  resolution: "cssesc@npm:3.0.0"
-  bin:
-    cssesc: bin/cssesc
-  checksum: 10c0/6bcfd898662671be15ae7827120472c5667afb3d7429f1f917737f3bf84c4176003228131b643ae74543f17a394446247df090c597bb9a728cce298606ed0aa7
   languageName: node
   linkType: hard
 
@@ -16279,7 +16327,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eventsource-parser@npm:^3.0.8":
+"eventsource-parser@npm:^3.0.0, eventsource-parser@npm:^3.0.1, eventsource-parser@npm:^3.0.8":
   version: 3.1.1
   resolution: "eventsource-parser@npm:3.1.1"
   checksum: 10c0/dd3236c61140587253dcaaf947de528ac0e7371caffdc53c77afaeee36a17661f00e251a6ea16af56c99be5ac138303e67b5d750630e7c41b02e3564e8ad8c44
@@ -16290,6 +16338,15 @@ __metadata:
   version: 2.0.2
   resolution: "eventsource@npm:2.0.2"
   checksum: 10c0/0b8c70b35e45dd20f22ff64b001be9d530e33b92ca8bdbac9e004d0be00d957ab02ef33c917315f59bf2f20b178c56af85c52029bc8e6cc2d61c31d87d943573
+  languageName: node
+  linkType: hard
+
+"eventsource@npm:^3.0.2":
+  version: 3.0.7
+  resolution: "eventsource@npm:3.0.7"
+  dependencies:
+    eventsource-parser: "npm:^3.0.1"
+  checksum: 10c0/c48a73c38f300e33e9f11375d4ee969f25cbb0519608a12378a38068055ae8b55b6e0e8a49c3f91c784068434efe1d9f01eb49b6315b04b0da9157879ce2f67d
   languageName: node
   linkType: hard
 
@@ -16374,6 +16431,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"express-rate-limit@npm:^8.2.1":
+  version: 8.7.6
+  resolution: "express-rate-limit@npm:8.7.6"
+  dependencies:
+    debug: "npm:^4.4.3"
+    ip-address: "npm:^10.2.0"
+  peerDependencies:
+    express: ">= 4.11"
+  checksum: 10c0/723afc9c03c1450bb3b9de0ce06ce52a4e4895adc9c68289a62d344c0b5df08d269f4cdec820b4879f5b0d46d99e8abc5304c49ee959383f429ec0a26714b76a
+  languageName: node
+  linkType: hard
+
 "express-useragent@npm:^1.0.15":
   version: 1.0.15
   resolution: "express-useragent@npm:1.0.15"
@@ -16381,7 +16450,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"express@npm:^5.3.0":
+"express@npm:^5.2.1, express@npm:^5.3.0":
   version: 5.3.0
   resolution: "express@npm:5.3.0"
   dependencies:
@@ -17847,6 +17916,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"hono@npm:^4.11.4":
+  version: 4.13.27
+  resolution: "hono@npm:4.13.27"
+  checksum: 10c0/280b7ad701362840608c1fc0a705d36d1a73c844dfc429ffed133780ea8e5dc98db77cce004ba8ec11c491d0d490183aae67c574b9234cefebc77fffbe02de25
+  languageName: node
+  linkType: hard
+
 "hosted-git-info@npm:^10.1.0, hosted-git-info@npm:^10.1.1":
   version: 10.1.1
   resolution: "hosted-git-info@npm:10.1.1"
@@ -18584,6 +18660,13 @@ __metadata:
   version: 10.7.5
   resolution: "ip-address@npm:10.7.5"
   checksum: 10c0/0213462eada955051a4d5927a62f6613b7bf0f4b426347641491ef9c8498ee6e1ef0bcbe1455382de6d61771b0ab4a344919102d4b614d284161ed8df620125f
+  languageName: node
+  linkType: hard
+
+"ip-address@npm:^10.2.0":
+  version: 10.7.7
+  resolution: "ip-address@npm:10.7.7"
+  checksum: 10c0/e5a26726370aeea07c096fd996ad27cf34e73854e866c0ef06239af4b00d418e44b1608cbc5cd1101e247ffbd2c0c3fb03cc103a162c79a5d43769c0e9d0921c
   languageName: node
   linkType: hard
 
@@ -19950,14 +20033,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"js-yaml@npm:5.6.1":
-  version: 5.6.1
-  resolution: "js-yaml@npm:5.6.1"
+"js-yaml@npm:5.6.2":
+  version: 5.6.2
+  resolution: "js-yaml@npm:5.6.2"
   dependencies:
     argparse: "npm:^3.0.3"
   bin:
     js-yaml: bin/js-yaml.mjs
-  checksum: 10c0/6b73683797aa43b6cc2aacbf6ab1fb1e3e59d9731ebf83d516921ccb2c5b05f19d4ccd296be8b2d3a70d517182cf68acb69a995bc1925cdf284442b16da36fc9
+  checksum: 10c0/46cdc8ccc80f8670d071e1a598a37a4a524db3a8b00ce9aacb3062ba8c6718aa3377171988ffd3f3cfd35e1e4840e6ae6c2ff2c306449d69bb82581636fce569
   languageName: node
   linkType: hard
 
@@ -20127,6 +20210,13 @@ __metadata:
   version: 1.0.0
   resolution: "json-schema-traverse@npm:1.0.0"
   checksum: 10c0/71e30015d7f3d6dc1c316d6298047c8ef98a06d31ad064919976583eb61e1018a60a0067338f0f79cabc00d84af3fcc489bd48ce8a46ea165d9541ba17fb30c6
+  languageName: node
+  linkType: hard
+
+"json-schema-typed@npm:^8.0.2":
+  version: 8.0.2
+  resolution: "json-schema-typed@npm:8.0.2"
+  checksum: 10c0/89f5e2fb1495483b705c027203c07277ee6bf2665165ad25a9cb55de5af7f72570326d13d32565180781e4083ad5c9688102f222baed7b353c2f39c1e02b0428
   languageName: node
   linkType: hard
 
@@ -24877,6 +24967,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"pkce-challenge@npm:^5.0.0":
+  version: 5.0.2
+  resolution: "pkce-challenge@npm:5.0.2"
+  checksum: 10c0/d34c349220fa4205c256c0160d91a7983bbda6ff31a469f59fccfd759010955fc9f43a26736da84066ee705b7c8d9ba0e3616f1c3d5e2451b8aa03b849f9f86b
+  languageName: node
+  linkType: hard
+
 "pkg-dir@npm:^4.2.0":
   version: 4.2.0
   resolution: "pkg-dir@npm:4.2.0"
@@ -24937,12 +25034,11 @@ __metadata:
   linkType: hard
 
 "postcss-selector-parser@npm:^7.0.0":
-  version: 7.1.6
-  resolution: "postcss-selector-parser@npm:7.1.6"
+  version: 7.2.1
+  resolution: "postcss-selector-parser@npm:7.2.1"
   dependencies:
-    cssesc: "npm:^3.0.0"
     util-deprecate: "npm:^1.0.2"
-  checksum: 10c0/fc8279859896b96ef25b24d0289b2bfff7bce6647b247aa983939ff872e226663788d1ea57bddf9d1695119c071e5cdcb8b2a364ed4313502efe4b0319879154
+  checksum: 10c0/bb82454497a6d2c8ec302cb53fbdc5c4ca36b8874c5c1b61acc6f9a0d6699135b7de6b1852d8d57c0d3404500e14fa9995595cd5d73b3fcdf48d717c2264784c
   languageName: node
   linkType: hard
 
@@ -25849,7 +25945,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"raw-body@npm:^3.0.2":
+"raw-body@npm:^3.0.0, raw-body@npm:^3.0.2":
   version: 3.0.2
   resolution: "raw-body@npm:3.0.2"
   dependencies:
@@ -26647,14 +26743,14 @@ __metadata:
     "@vitest/coverage-v8": "npm:5.0.0"
     "@vitest/eslint-plugin": "npm:1.3.5"
     dotenv: "npm:16.0.1"
-    esbuild: "catalog:"
+    esbuild: "npm:^0.28.1"
     esbuild-node-externals: "npm:^2.0.0"
     eslint: "npm:9.39.5"
     eslint-plugin-jest: "npm:29.17.5"
     eslint-plugin-local-rules: "npm:3.0.2"
     eslint-plugin-svelte: "npm:^3.11.0"
     husky: "npm:^8.0.3"
-    jest: "catalog:"
+    jest: "npm:^30.5.2"
     kill-port: "npm:^1.6.1"
     knip: "npm:^6.40.0"
     lerna: "npm:^10.1.3"
@@ -26666,16 +26762,16 @@ __metadata:
     prettier-plugin-svelte: "npm:^3.4.0"
     proper-lockfile: "npm:^4.1.2"
     rollup-plugin-visualizer: "npm:^6.0.3"
-    svelte: "catalog:"
-    svelte-check: "catalog:"
+    svelte: "npm:5.59.1"
+    svelte-check: "npm:^4.4.8"
     svelte-eslint-parser: "npm:^1.3.1"
     svelte-fullcalendar: "npm:^3.0.0"
     testcontainers: "npm:^12.2.2"
     tsconfig-paths: "npm:^4.2.0"
-    typescript: "catalog:"
+    typescript: "npm:6.0.3"
     typescript-eslint: "npm:8.66.0"
     update-dotenv: "npm:1.1.1"
-    vite: "catalog:"
+    vite: "npm:7.3.8"
     vitest: "npm:5.0.0"
     yargs: "npm:^17.7.2"
   languageName: unknown
@@ -26827,9 +26923,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sanitize-html@npm:2.18.1, sanitize-html@npm:^2.13.0":
-  version: 2.18.1
-  resolution: "sanitize-html@npm:2.18.1"
+"sanitize-html@npm:^2.18.2":
+  version: 2.18.2
+  resolution: "sanitize-html@npm:2.18.2"
   dependencies:
     escape-string-regexp: "npm:^4.0.0"
     htmlparser2: "npm:^12.0.0"
@@ -26837,7 +26933,7 @@ __metadata:
     launder: "npm:^1.7.2"
     parse-srcset: "npm:^1.0.2"
     postcss: "npm:^8.5.27"
-  checksum: 10c0/a79474fbd6f4db7a3c54b2c7ac9de8b3046f77fcb951e3f229f456c0b9ef8903bc606e2c73bf35757f5a3bb1470bd75af051fbe6a906005b2251fd6bfbe5d952
+  checksum: 10c0/3ee90656d12f3e9c51caaf02e50b9a441477646e19ff74c9dc85c220b62f2c4322a6ca98e52cf6f2dc36f68bb922e2c28f273c193a9c48c89a6668724e2db83f
   languageName: node
   linkType: hard
 
@@ -28381,10 +28477,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:8.0.5":
-  version: 8.0.5
-  resolution: "tar@npm:8.0.5"
-  checksum: 10c0/7cd9daf67c4e0892122205185dc76bed338f0c7fde888d87fbb4be3a77dc7ef063eefbf7600da92d12373f0da5d570296ededf201573e09721d83cb225067fc3
+"tar@npm:8.1.6":
+  version: 8.1.6
+  resolution: "tar@npm:8.1.6"
+  checksum: 10c0/847b303cc8c59c2f74372e46bbd4379b2742881a153c45c6b0ee23bc697f1e32803f1f90b04ecc3bc1216e9c16c826ee9839df9dbaff84b7ba69f3323ef2547e
   languageName: node
   linkType: hard
 
@@ -29719,9 +29815,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"vite@npm:7.3.7":
-  version: 7.3.7
-  resolution: "vite@npm:7.3.7"
+"vite@npm:7.3.8":
+  version: 7.3.8
+  resolution: "vite@npm:7.3.8"
   dependencies:
     esbuild: "npm:^0.27.0 || ^0.28.0"
     fdir: "npm:^6.5.0"
@@ -29770,7 +29866,7 @@ __metadata:
       optional: true
   bin:
     vite: bin/vite.js
-  checksum: 10c0/6a3f868a33b849383e29c4e39550155563cf0522b5b6504ab60ff5e44dd07ad472ff87a4d5d2c08f1f70cc6602357f95c38d27371b7612d84801cb790f325a7e
+  checksum: 10c0/e08583f065ca3bfd5620120d04829dcc1dd11af0807ddce64fa3fb3fec553179bed95903c64895d164537f97ca91604eecb287221ff5aeaf26438f807880e7a8
   languageName: node
   linkType: hard
 
@@ -30693,6 +30789,22 @@ __metadata:
     compress-commons: "npm:^6.0.2"
     readable-stream: "npm:^4.0.0"
   checksum: 10c0/50f2fb30327fb9d09879abf7ae2493705313adf403e794b030151aaae00009162419d60d0519e807673ec04d442e140c8879ca14314df0a0192de3b233e8f28b
+  languageName: node
+  linkType: hard
+
+"zod-to-json-schema@npm:^3.25.1":
+  version: 3.25.2
+  resolution: "zod-to-json-schema@npm:3.25.2"
+  peerDependencies:
+    zod: ^3.25.28 || ^4
+  checksum: 10c0/dd300554393903022487688af14fbda5c719ba8179702bb55b3aa86318830467f0f7beb7d654036975ac963dc4843b72e59636448bfff9a0608f277bb6a14939
+  languageName: node
+  linkType: hard
+
+"zod@npm:^3.25 || ^4.0":
+  version: 4.6.7
+  resolution: "zod@npm:4.6.7"
+  checksum: 10c0/4ce2eb14034317b7254e347ca37b5ad591cf8333147030cf05b9b5d31692d45073f7f2747aa50cf8c6b29012194d2b22978cecc89969cf34a0d18e89d0ee7d7b
   languageName: node
   linkType: hard
 
